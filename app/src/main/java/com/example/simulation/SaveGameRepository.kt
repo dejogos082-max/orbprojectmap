@@ -234,6 +234,49 @@ class SaveGameRepository(private val context: Context) {
         put("data_ver", c.initialDataVersion)
         put("flags", JSONArray(c.flags.toList()))
         put("economy", serializeEconomy(c.economy))
+        put("government", serializeGovernment(c.government))
+    }
+
+    private fun serializeGovernment(g: GovernmentState): JSONObject = JSONObject().apply {
+        put("ver", g.governmentVersion)
+        put("origin", g.dataOrigin)
+        put("type", g.governmentType.name)
+        put("leader_title", g.leaderTitle)
+        if (g.leaderName != null) put("leader_name", g.leaderName) else put("leader_name", JSONObject.NULL)
+        put("simplified", g.isSimplifiedScenario)
+        put("approval", g.approvalRating)
+        put("stability", g.stability)
+        put("last_gov_ym", g.lastGovernmentProcessedYearMonth)
+        put("flags", JSONArray(g.flags.toList()))
+
+        val minArr = JSONArray()
+        for (m in g.ministries) {
+            minArr.put(JSONObject().apply {
+                put("id", m.ministryId)
+                put("prio", m.priority.name)
+                put("budget", m.allocatedBudgetMonthly)
+            })
+        }
+        put("ministries", minArr)
+
+        val polArr = JSONArray()
+        for (p in g.activePolicies) {
+            polArr.put(JSONObject().apply {
+                put("id", p.policyId)
+                put("ministry", p.ministryId)
+                put("started_ym", p.startedYearMonth)
+                if (p.remainingMonths != null) put("rem", p.remainingMonths) else put("rem", JSONObject.NULL)
+                put("cost", p.monthlyRecurringCost)
+                put("intensity", p.intensity)
+            })
+        }
+        put("active_policies", polArr)
+
+        val cdObj = JSONObject()
+        for ((pid, months) in g.policyCooldowns) {
+            cdObj.put(pid, months)
+        }
+        put("cooldowns", cdObj)
     }
 
     private fun serializeEconomy(e: EconomyState): JSONObject = JSONObject().apply {
@@ -349,6 +392,32 @@ class SaveGameRepository(private val context: Context) {
                 createMinimalFallbackEconomy(id, calendar.yearMonthKey)
             }
 
+            // Stage 1/2 -> Stage 3 migration: hydrate GovernmentState cleanly if absent or sanitize v3+
+            val govObj = if (saveVersion >= 3) obj.optJSONObject("government") else null
+            val government = if (govObj != null) {
+                deserializeGovernment(
+                    countryId = id,
+                    obj = govObj,
+                    economy = economy,
+                    isPlayer = isPlayer,
+                    fallbackLastYm = lastProcessedYm
+                )
+            } else if (geoCountry != null) {
+                GovernmentSystem.createInitialGovernment(
+                    country = geoCountry,
+                    economy = economy,
+                    isPlayer = isPlayer,
+                    initialYearMonth = lastProcessedYm
+                )
+            } else {
+                GovernmentSystem.createFallbackGovernment(
+                    countryId = id,
+                    economy = economy,
+                    isPlayer = isPlayer,
+                    initialYearMonth = lastProcessedYm
+                )
+            }
+
             countriesMap[id] = CountrySimState(
                 countryId = id,
                 displayName = name,
@@ -356,7 +425,8 @@ class SaveGameRepository(private val context: Context) {
                 population = pop,
                 initialDataVersion = cDataVer,
                 flags = flags,
-                economy = economy
+                economy = economy,
+                government = government
             )
         }
 
@@ -469,6 +539,101 @@ class SaveGameRepository(private val context: Context) {
             economyVersion = obj.optInt("ver", EconomyConfig.ECONOMY_VERSION),
             dataOrigin = obj.optString("origin", EconomyConfig.DATA_ORIGIN)
         )
+    }
+
+    private fun deserializeGovernment(
+        countryId: String,
+        obj: JSONObject,
+        economy: EconomyState,
+        isPlayer: Boolean,
+        fallbackLastYm: Int
+    ): GovernmentState {
+        val govType = GovernmentType.fromNameOrDefault(obj.optString("type", ""))
+        val leaderTitle = obj.optString("leader_title", govType.defaultLeaderTitlePt)
+            .ifBlank { govType.defaultLeaderTitlePt }
+        val leaderName = if (obj.isNull("leader_name")) {
+            null
+        } else {
+            obj.optString("leader_name", "").takeIf { it.isNotBlank() && it != "null" }
+        }
+        val approval = finiteOr(obj.optDouble("approval", 56.0), 56.0)
+            .coerceIn(GovernmentConfig.APPROVAL_MIN, GovernmentConfig.APPROVAL_MAX)
+        val stability = finiteOr(obj.optDouble("stability", 62.0), 62.0)
+            .coerceIn(GovernmentConfig.STABILITY_MIN, GovernmentConfig.STABILITY_MAX)
+        val lastGovYm = obj.optInt("last_gov_ym", fallbackLastYm)
+
+        val flags = HashSet<String>()
+        val flagsArr = obj.optJSONArray("flags")
+        if (flagsArr != null) {
+            for (i in 0 until flagsArr.length()) {
+                flagsArr.optString(i).takeIf { it.isNotBlank() }?.let { flags.add(it) }
+            }
+        }
+
+        val ministries = ArrayList<MinistryState>(MinistryId.entries.size)
+        val minArr = obj.optJSONArray("ministries")
+        if (minArr != null) {
+            for (i in 0 until minArr.length()) {
+                val m = minArr.optJSONObject(i) ?: continue
+                val mId = m.optString("id", "").ifBlank { continue }
+                val prio = MinistryPriority.fromNameOrDefault(m.optString("prio", ""))
+                val budget = finiteOr(m.optDouble("budget", 0.0), 0.0).coerceAtLeast(0.0)
+                ministries.add(MinistryState(ministryId = mId, priority = prio, allocatedBudgetMonthly = budget))
+            }
+        }
+
+        val activePolicies = ArrayList<ActivePolicyState>()
+        val polArr = obj.optJSONArray("active_policies")
+        if (polArr != null) {
+            for (i in 0 until polArr.length()) {
+                val p = polArr.optJSONObject(i) ?: continue
+                val pid = p.optString("id", "").ifBlank { continue }
+                val mid = p.optString("ministry", "")
+                val startedYm = p.optInt("started_ym", fallbackLastYm)
+                val rem = if (p.isNull("rem")) null else p.optInt("rem", 1)
+                val cost = finiteOr(p.optDouble("cost", 0.0), 0.0).coerceAtLeast(0.0)
+                val intensity = finiteOr(p.optDouble("intensity", 1.0), 1.0).coerceIn(0.5, 1.5)
+                activePolicies.add(
+                    ActivePolicyState(
+                        policyId = pid,
+                        ministryId = mid,
+                        startedYearMonth = startedYm,
+                        remainingMonths = rem,
+                        monthlyRecurringCost = cost,
+                        intensity = intensity
+                    )
+                )
+            }
+        }
+
+        val cooldowns = LinkedHashMap<String, Int>()
+        val cdObj = obj.optJSONObject("cooldowns")
+        if (cdObj != null) {
+            val keys = cdObj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val months = cdObj.optInt(key, 0)
+                if (months > 0) cooldowns[key] = months
+            }
+        }
+
+        val raw = GovernmentState(
+            countryId = countryId,
+            governmentType = govType,
+            leaderTitle = leaderTitle,
+            leaderName = leaderName,
+            isSimplifiedScenario = !isPlayer,
+            ministries = ministries,
+            activePolicies = activePolicies,
+            approvalRating = approval,
+            stability = stability,
+            policyCooldowns = cooldowns,
+            flags = flags,
+            lastGovernmentProcessedYearMonth = lastGovYm,
+            governmentVersion = obj.optInt("ver", GovernmentConfig.GOVERNMENT_VERSION),
+            dataOrigin = obj.optString("origin", GovernmentConfig.DATA_ORIGIN)
+        )
+        return GovernmentSystem.sanitizeGovernment(raw, economy, isPlayer)
     }
 
     private fun createMinimalFallbackEconomy(countryId: String, ym: Int): EconomyState {

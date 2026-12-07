@@ -23,6 +23,8 @@ import com.example.graphics.RegionalTileManager
 import com.example.graphics.WorldTextureBaker
 import com.example.simulation.AutosaveBadgeState
 import com.example.simulation.GameState
+import com.example.simulation.PresidentialDecisionFeedback
+import com.example.simulation.PresidentialDecisionRequest
 import com.example.simulation.SaveGameRepository
 import com.example.simulation.SaveLoadResult
 import com.example.simulation.SaveRecoveryNotice
@@ -31,6 +33,7 @@ import com.example.simulation.SimulationEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -100,6 +103,7 @@ data class MapUiState(
     val flyToRequest: FlyToRequest? = null,
     val resetViewToken: Long = 0L,
     val zoomStepRequest: ZoomStepRequest? = null,
+    val openGovernmentTabToken: Long = 0L,
     val startupState: StartupState = StartupState(),
     val cacheDiagnostics: CacheDiagnostics = CacheDiagnostics()
 )
@@ -130,6 +134,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val _reliefAtlasRevision = MutableStateFlow(0)
     val reliefAtlasRevision: StateFlow<Int> = _reliefAtlasRevision.asStateFlow()
 
+    private val _decisionFeedback = MutableStateFlow<PresidentialDecisionFeedback?>(null)
+    val decisionFeedback: StateFlow<PresidentialDecisionFeedback?> = _decisionFeedback.asStateFlow()
+
     private val _uiState = MutableStateFlow(MapUiState())
     val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
 
@@ -143,6 +150,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var initJob: Job? = null
     private var bakeJob: Job? = null
     private var autosaveJob: Job? = null
+    private var feedbackClearJob: Job? = null
     private var lastInitDurationMs: Long = 0L
     private var lastWarmHit: Boolean = false
     private var simulationBootstrapped: Boolean = false
@@ -612,6 +620,57 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onAssumeGovernment(countryId: String) {
         simulationEngine.assumeGovernment(countryId)
+        val state = _uiState.value
+        val doc = state.document
+        val index = state.index
+        if (doc != null && index != null) {
+            val idx = index.byId(countryId)
+            if (idx >= 0) {
+                val target = doc.countries[idx]
+                requestCounter++
+                _uiState.update {
+                    it.copy(
+                        selectedCountry = target,
+                        openGovernmentTabToken = requestCounter
+                    )
+                }
+            }
+        }
+    }
+
+    fun onOpenPlayerGovernment() {
+        val playerId = gameState.value.playerCountryId ?: return
+        val state = _uiState.value
+        val doc = state.document ?: return
+        val index = state.index ?: return
+        val idx = index.byId(playerId)
+        if (idx < 0) return
+        val playerCountry = doc.countries[idx]
+        simulationEngine.selectCountry(playerCountry.id)
+        requestCounter++
+        _uiState.update {
+            it.copy(
+                selectedCountry = playerCountry,
+                openGovernmentTabToken = requestCounter
+            )
+        }
+    }
+
+    fun onExecutePresidentialDecision(request: PresidentialDecisionRequest) {
+        val feedback = simulationEngine.executePresidentialDecision(request)
+        _decisionFeedback.value = feedback
+        feedbackClearJob?.cancel()
+        feedbackClearJob = viewModelScope.launch {
+            delay(3600L)
+            if (_decisionFeedback.value?.id == feedback.id) {
+                _decisionFeedback.value = null
+            }
+        }
+    }
+
+    fun onDismissDecisionFeedback() {
+        feedbackClearJob?.cancel()
+        _decisionFeedback.value = null
     }
 
     fun onSetPlayerTaxRate(newRate: Double) {

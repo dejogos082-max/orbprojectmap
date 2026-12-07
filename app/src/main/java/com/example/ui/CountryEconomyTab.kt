@@ -154,7 +154,8 @@ fun CountryEconomyTab(
                 }
 
                 if (countrySim.isPlayerCountry) {
-                    val previewRev = EconomySystem.previewMonthlyRevenue(econ, sliderRate.toDouble())
+                    val govModifiers = com.example.simulation.GovernmentSystem.computeEconomicModifiers(countrySim.government)
+                    val previewRev = EconomySystem.previewMonthlyRevenue(econ, sliderRate.toDouble(), govModifiers)
                     val previewBal = previewRev.total - econ.expenses.total
                     Slider(
                         value = sliderRate,

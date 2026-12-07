@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +73,8 @@ import com.example.geo.CountryReliefProfile
 import com.example.geo.GeoMath
 import com.example.simulation.AutosaveBadgeState
 import com.example.simulation.GameState
+import com.example.simulation.PresidentialDecisionFeedback
+import com.example.simulation.PresidentialDecisionRequest
 import com.example.simulation.SaveRecoveryNotice
 import com.example.simulation.SimSpeed
 import com.example.ui.theme.OrbeColors
@@ -81,6 +84,7 @@ import java.util.Locale
 enum class CountryCardTab {
     GENERAL,
     ECONOMY,
+    GOVERNMENT,
     RELIEF
 }
 
@@ -100,6 +104,7 @@ fun MapHudOverlay(
     gameStateFlow: StateFlow<GameState>,
     autosaveBadgeFlow: StateFlow<AutosaveBadgeState>,
     saveRecoveryNoticeFlow: StateFlow<SaveRecoveryNotice?>,
+    decisionFeedbackFlow: StateFlow<PresidentialDecisionFeedback?>,
     reliefAtlasRevisionFlow: StateFlow<Int>,
     getReliefProfile: (String) -> CountryReliefProfile?,
     onWorldReset: () -> Unit,
@@ -112,6 +117,9 @@ fun MapHudOverlay(
     onTogglePause: () -> Unit,
     onSetSpeed: (SimSpeed) -> Unit,
     onAssumeGovernment: (String) -> Unit,
+    onOpenPlayerGovernment: () -> Unit,
+    onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
+    onDismissDecisionFeedback: () -> Unit,
     onSetPlayerTaxRate: (Double) -> Unit,
     onDismissSaveNotice: () -> Unit,
     onStartFreshPreservingCorruptSave: () -> Unit,
@@ -181,6 +189,12 @@ fun MapHudOverlay(
                 }
             }
 
+            PlayerQuickGovernmentSlot(
+                gameStateFlow = gameStateFlow,
+                document = uiState.document,
+                onClick = onOpenPlayerGovernment
+            )
+
             AnimatedVisibility(
                 visible = uiState.isLoadingFullMap,
                 enter = fadeIn(),
@@ -211,7 +225,7 @@ fun MapHudOverlay(
             }
         }
 
-        // TOP-CENTER: Floating sleek clock pill (Normal | 2x) + optional save recovery banner
+        // TOP-CENTER: Floating sleek clock pill (Normal | 2x) + optional save recovery / decision feedback
         Column(
             modifier = Modifier.align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -227,6 +241,10 @@ fun MapHudOverlay(
                 noticeFlow = saveRecoveryNoticeFlow,
                 onDismiss = onDismissSaveNotice,
                 onStartFresh = onStartFreshPreservingCorruptSave
+            )
+            DecisionFeedbackSlot(
+                feedbackFlow = decisionFeedbackFlow,
+                onDismiss = onDismissDecisionFeedback
             )
         }
 
@@ -283,8 +301,10 @@ fun MapHudOverlay(
                     country = country,
                     gameStateFlow = gameStateFlow,
                     reliefAtlasRevisionFlow = reliefAtlasRevisionFlow,
+                    openGovernmentTabToken = uiState.openGovernmentTabToken,
                     getReliefProfile = getReliefProfile,
                     onAssumeGovernment = { onAssumeGovernment(country.id) },
+                    onExecutePresidentialDecision = onExecutePresidentialDecision,
                     onSetPlayerTaxRate = onSetPlayerTaxRate,
                     onClose = onCloseCard
                 )
@@ -311,6 +331,49 @@ fun MapHudOverlay(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PlayerQuickGovernmentSlot(
+    gameStateFlow: StateFlow<GameState>,
+    document: com.example.geo.WorldMapDocument?,
+    onClick: () -> Unit
+) {
+    val gameState by gameStateFlow.collectAsStateWithLifecycle()
+    val playerSim = gameState.playerCountry ?: return
+    val code = remember(playerSim.countryId, document) {
+        document?.countries?.firstOrNull { it.id == playerSim.countryId }?.iso2
+            ?.takeIf { it.isNotBlank() }
+            ?: playerSim.countryId
+    }
+    QuickGovernmentHudButton(
+        countryCode = code,
+        approvalRating = playerSim.government.approvalRating,
+        activePoliciesCount = playerSim.government.activePolicies.size,
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun DecisionFeedbackSlot(
+    feedbackFlow: StateFlow<PresidentialDecisionFeedback?>,
+    onDismiss: () -> Unit
+) {
+    val feedback by feedbackFlow.collectAsStateWithLifecycle()
+    AnimatedVisibility(
+        visible = feedback != null,
+        enter = fadeIn() + expandVertically(),
+        exit = fadeOut() + shrinkVertically()
+    ) {
+        feedback?.let { fb ->
+            DecisionFeedbackPill(
+                title = fb.title,
+                message = fb.message,
+                success = fb.success,
+                onDismiss = onDismiss
+            )
         }
     }
 }
@@ -597,8 +660,10 @@ private fun CountryInfoCard(
     country: Country,
     gameStateFlow: StateFlow<GameState>,
     reliefAtlasRevisionFlow: StateFlow<Int>,
+    openGovernmentTabToken: Long,
     getReliefProfile: (String) -> CountryReliefProfile?,
     onAssumeGovernment: () -> Unit,
+    onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
     onSetPlayerTaxRate: (Double) -> Unit,
     onClose: () -> Unit
 ) {
@@ -607,6 +672,15 @@ private fun CountryInfoCard(
     val countrySim = gameState.countries[country.id]
     val isPlayer = countrySim?.isPlayerCountry == true
     var activeTab by remember(country.id) { mutableStateOf(CountryCardTab.GENERAL) }
+    var lastHandledGovToken by remember { mutableStateOf(0L) }
+    var showSwitchGovConfirm by remember(country.id) { mutableStateOf(false) }
+
+    LaunchedEffect(openGovernmentTabToken, isPlayer) {
+        if (openGovernmentTabToken > lastHandledGovToken && isPlayer) {
+            lastHandledGovToken = openGovernmentTabToken
+            activeTab = CountryCardTab.GOVERNMENT
+        }
+    }
     val reliefProfile = remember(country.id, reliefRevision) { getReliefProfile(country.id) }
 
     Surface(
@@ -673,7 +747,7 @@ private fun CountryInfoCard(
                 }
             }
 
-            // Sleek segmented 3-tab selector: Geral | Economia | Relevo
+            // Sleek segmented 4-tab selector: Geral | Economia | Governo | Relevo
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = OrbeColors.InputSurface,
@@ -697,6 +771,13 @@ private fun CountryInfoCard(
                         selected = activeTab == CountryCardTab.ECONOMY,
                         onClick = { activeTab = CountryCardTab.ECONOMY },
                         testTag = "tab_country_economy",
+                        modifier = Modifier.weight(1f)
+                    )
+                    CountryTabChip(
+                        label = stringResource(R.string.tab_country_government),
+                        selected = activeTab == CountryCardTab.GOVERNMENT,
+                        onClick = { activeTab = CountryCardTab.GOVERNMENT },
+                        testTag = "tab_country_government",
                         modifier = Modifier.weight(1f)
                     )
                     CountryTabChip(
@@ -770,14 +851,20 @@ private fun CountryInfoCard(
                             }
                         } else {
                             Surface(
-                                onClick = onAssumeGovernment,
+                                onClick = {
+                                    if (gameState.playerCountryId != null || gameState.tickCount > 0L) {
+                                        showSwitchGovConfirm = true
+                                    } else {
+                                        onAssumeGovernment()
+                                    }
+                                },
                                 shape = RoundedCornerShape(12.dp),
                                 color = OrbeColors.ButtonSurface,
                                 border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.65f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 4.dp)
-                                    .heightIn(min = 44.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("assume_government_button")
                             ) {
                                 Row(
@@ -810,11 +897,31 @@ private fun CountryInfoCard(
                         )
                     }
                 }
+                CountryCardTab.GOVERNMENT -> {
+                    if (countrySim != null) {
+                        CountryGovernmentTab(
+                            countrySim = countrySim,
+                            onExecuteDecision = onExecutePresidentialDecision
+                        )
+                    }
+                }
                 CountryCardTab.RELIEF -> {
                     CountryReliefTab(profile = reliefProfile)
                 }
             }
         }
+    }
+
+    if (showSwitchGovConfirm) {
+        SwitchGovernmentConfirmDialog(
+            targetCountryName = country.name,
+            currentCountryName = gameState.playerCountry?.displayName,
+            onDismiss = { showSwitchGovConfirm = false },
+            onConfirm = {
+                showSwitchGovConfirm = false
+                onAssumeGovernment()
+            }
+        )
     }
 }
 

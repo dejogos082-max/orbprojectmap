@@ -142,6 +142,7 @@ private fun OrbeApp(
             gameStateFlow = viewModel.gameState,
             autosaveBadgeFlow = viewModel.autosaveBadge,
             saveRecoveryNoticeFlow = viewModel.saveRecoveryNotice,
+            decisionFeedbackFlow = viewModel.decisionFeedback,
             reliefAtlasRevisionFlow = viewModel.reliefAtlasRevision,
             getReliefProfile = viewModel::getReliefProfile,
             onWorldReset = viewModel::onWorldReset,
@@ -154,6 +155,9 @@ private fun OrbeApp(
             onTogglePause = viewModel::onTogglePause,
             onSetSpeed = viewModel::onSetSpeed,
             onAssumeGovernment = viewModel::onAssumeGovernment,
+            onOpenPlayerGovernment = viewModel::onOpenPlayerGovernment,
+            onExecutePresidentialDecision = viewModel::onExecutePresidentialDecision,
+            onDismissDecisionFeedback = viewModel::onDismissDecisionFeedback,
             onSetPlayerTaxRate = viewModel::onSetPlayerTaxRate,
             onDismissSaveNotice = viewModel::onDismissSaveNotice,
             onStartFreshPreservingCorruptSave = viewModel::onStartFreshPreservingCorruptSave

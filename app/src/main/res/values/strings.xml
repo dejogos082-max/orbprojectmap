@@ -92,4 +92,39 @@
     <string name="relief_mountains">Montanhas</string>
     <string name="relief_glacial">Glacial</string>
     <string name="relief_loading">Calculando perfil físico do território…</string>
+
+    <!-- Etapa 3: Governo, Ministérios e Políticas Públicas -->
+    <string name="tab_country_government">Governo</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="cd_open_government">Abrir painel do seu governo</string>
+    <string name="gov_head_label">Chefe</string>
+    <string name="gov_mode_player">Seu Governo</string>
+    <string name="gov_mode_simplified">Cenário simplificado</string>
+    <string name="gov_approval">Aprovação</string>
+    <string name="gov_stability">Estabilidade</string>
+    <string name="gov_active_policies_label">Políticas ativas</string>
+    <string name="gov_recurring_cost_label">Recorrente</string>
+    <string name="gov_subtab_policies">Políticas</string>
+    <string name="gov_subtab_ministries">Ministérios</string>
+    <string name="gov_section_active_policies">Em vigor</string>
+    <string name="gov_section_available_policies">Disponíveis</string>
+    <string name="gov_policy_continuous">Contínua</string>
+    <string name="gov_action_review">Decidir</string>
+    <string name="gov_action_deactivate">Encerrar</string>
+    <string name="gov_ministries_budget_note">Compõe despesas da Economia (sem duplicação)</string>
+    <string name="gov_ministry_priority_label">Prioridade</string>
+    <string name="gov_foreign_readonly_hint">Estado simplificado de cenário. Assuma este governo na aba Geral para administrá-lo.</string>
+    <string name="gov_decision_ministry">Ministério</string>
+    <string name="gov_decision_upfront">Custo inicial</string>
+    <string name="gov_decision_recurring">Custo recorrente</string>
+    <string name="gov_decision_duration">Duração</string>
+    <string name="gov_decision_cooldown">Recarga</string>
+    <string name="gov_decision_expected_effects">Efeitos esperados</string>
+    <string name="gov_decision_immediate_note">Vigência imediata na confirmação; custo recorrente mensal.</string>
+    <string name="gov_decision_deactivate_desc">Encerra a política imediatamente e inicia o período de recarga.</string>
+    <string name="gov_decision_confirm">Confirmar</string>
+    <string name="gov_switch_title">Assumir governo de %1$s?</string>
+    <string name="gov_switch_body_existing">Ao trocar o governo de %1$s para %2$s, a partida atual será encerrada e o jogo começará do zero em 01/01/2026.</string>
+    <string name="gov_switch_body_fresh">Iniciar novo governo em %1$s reiniciará o calendário e o cenário do zero em 01/01/2026.</string>
+    <string name="gov_switch_confirm">Começar do zero</string>
 </resources>

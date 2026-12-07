@@ -1,0 +1,164 @@
+ORBE — ETAPA 3 DE 12
+GOVERNO, MINISTÉRIOS E POLÍTICAS PÚBLICAS
+PROMPT PARA GOOGLE AI STUDIO
+
+PAPEL
+Atue como engenheiro sênior de jogos de estratégia e simuladores presidenciais, com experiência em Godot Engine 4.x, Kotlin/Android, sistemas de governo, simulação de políticas públicas, arquitetura de jogos e UI Android.
+
+CONTEXTO
+O ORBE está evoluindo em etapas para se tornar um simulador presidencial estratégico. As etapas anteriores estabeleceram o núcleo da simulação (etapa 1), economia nacional (etapa 2) e atlas de relevo por país (etapa 2.5).
+
+Implemente SOMENTE a ETAPA 3: governo, ministérios e políticas públicas. Integre aos GameState, CountryState, EconomyState, relógio/ticks e save/load existentes.
+
+REGRA ABSOLUTA
+SEM REGREDIR OU MUDAR O QUE JÁ TEM. APENAS APRIMORAR E CORRIGIR.
+Preserve o mapa, relevo e coloração exatamente como aprovados; oceano, texturas, shaders, água animada, fronteiras, labels, câmera, zoom, pan, busca, seleção, coordenadas e cache. Preserve economia, atlas geográfico, IDs e saves existentes. Não aplique efeitos políticos/econômicos sobre o terreno. Não recrie o projeto, não migre de engine, não remova funções e não altere workflow de build/distribuição.
+
+ESCOPO
+Implementar:
+- Estado de governo por país.
+- Governo do país controlado pelo jogador.
+- Ministérios e áreas administrativas.
+- Catálogo de políticas públicas.
+- Decisões presidenciais com custos, requisitos, duração e efeitos.
+- Aprovação e estabilidade políticas básicas, como variáveis de gameplay.
+- Integração correta com orçamento e economia da etapa 2.
+Não implementar ainda população avançada, construção detalhada, comércio internacional, diplomacia completa, forças armadas, guerra, IA estratégica ou eventos globais.
+
+ANTES DE CODIFICAR
+1. Inspecione as etapas 1 e 2 reais: GameState, CountryState, EconomyState, ticks, save/load e painel de país.
+2. Reutilize sistemas existentes; não crie relógio, estado ou economia duplicados.
+3. Verifique como despesas são registradas para evitar duplicação.
+4. Registre build e funcionalidades atuais.
+5. Se uma etapa anterior estiver ausente/incompleta, informe e faça apenas a integração mínima segura, sem reescrever tudo.
+
+1. GOVERNMENT STATE
+Crie GovernmentState vinculado ao country_id estável:
+- government_type, leader_title;
+- leader_name somente se houver dados de cenário; não invente líderes reais atuais;
+- ministries;
+- active_policies;
+- approval_rating e stability em escala documentada, por exemplo 0–100;
+- cooldowns, mandato ou flags necessários;
+- government_version.
+Para países estrangeiros, use estado simplificado de cenário claramente identificado. O jogador administra diretamente seu país selecionado.
+
+2. MINISTÉRIOS
+Implemente um conjunto pequeno e funcional, configurável:
+- Economia e Finanças.
+- Saúde.
+- Educação.
+- Infraestrutura e Transportes.
+- Energia e Meio Ambiente.
+- Defesa (apenas orçamento agregado; unidades militares ficam na etapa 8).
+- Relações Exteriores (estrutura preparatória; diplomacia será etapa 7).
+- Administração Pública.
+- Segurança Interna.
+Cada ministério deve ter ID estável, nome localizado, orçamento, prioridade, políticas associadas e responsabilidade. Evite ministérios decorativos sem função.
+
+3. POLÍTICAS PÚBLICAS
+Cada política deve conter:
+- policy_id estável, nome e descrição;
+- ministério responsável;
+- custo inicial e custo recorrente mensal;
+- duração ou condição de término;
+- requisitos;
+- efeitos econômicos e de gameplay, limitados e explicáveis;
+- efeitos esperados sobre aprovação/estabilidade;
+- ativar/desativar ou intensidade;
+- cooldown, se necessário;
+- versão e parâmetros configuráveis.
+Comece com poucas políticas funcionais: investimento em saúde, educação, manutenção de infraestrutura, incentivo à produção, eficiência administrativa, apoio ao emprego, energia e contenção de gastos.
+Não crie dezenas de opções superficiais.
+
+4. DECISÕES PRESIDENCIAIS
+Fluxo obrigatório:
+- Jogador escolhe uma decisão.
+- UI mostra custo, duração, requisitos e efeitos esperados.
+- Jogador confirma ou cancela.
+- Sistema valida novamente no momento da confirmação.
+- Custo é lançado na economia.
+- Decisão entra em vigor imediatamente ou no próximo tick, conforme configuração.
+- Resultado é comunicado.
+Impedir ações duplicadas por toque rápido/reload. Não faça a UI aplicar diretamente valores econômicos.
+
+5. INTEGRAÇÃO COM ECONOMIA
+- Ministérios distribuem ou compõem despesas sem duplicá-las.
+- Custos de políticas são lançados na categoria correta.
+- Custos recorrentes processados uma única vez por mês.
+- Investimentos geram efeitos graduais, não bônus instantâneos exagerados.
+- Não sobrescrever tesouro, dívida, PIB ou dados da etapa 2.
+- Usar moeda, escala e calendário existentes.
+- Save/load não pode duplicar efeitos ou cobranças.
+Não implementar comércio internacional nesta etapa.
+
+6. APROVAÇÃO E ESTABILIDADE BÁSICAS
+- Escala definida e limites 0–100.
+- Efeitos graduais e limitados.
+- Uma única política não pode causar salto extremo.
+- Atualizar por tick/período, nunca por frame.
+- Considerar custo fiscal e efeitos de política de forma simples.
+- Não implementar demografia, grupos sociais, eleições completas, protestos ou eventos complexos.
+
+7. INTERFACE
+Crie painel de governo no estilo atual do ORBE:
+- Resumo do governo.
+- Ministérios e orçamento.
+- Políticas ativas e disponíveis.
+- Decisões presidenciais.
+- Aprovação e estabilidade.
+- Custos recorrentes.
+Deve ser responsivo em Android, legível e abrir/fechar sem cobrir permanentemente o mapa. Reutilize painel de país se existir. Não redesenhe o HUD inteiro nem remova funções. Todo controle deve ter ação real.
+
+8. TEMPO E TICKS
+- Processar políticas pelo tick/calendário da etapa 1.
+- Cobrar recorrências no período econômico correto.
+- Simulação determinística, independente do FPS.
+- Pausa interrompe efeitos e cobranças.
+- Evitar loops desnecessários por frame.
+- Países estrangeiros usam modelo simplificado, sem IA estratégica.
+
+9. SAVE/LOAD
+- Integrar ministérios, políticas, duração, cooldowns, aprovação e estabilidade ao save.
+- Atualizar save_version e migrar saves da etapa 2 sem apagar progresso.
+- Inicializar dados ausentes por configuração de cenário.
+- Validar IDs e dados.
+- Não salvar referências de UI/renderização.
+- Preservar backup e apresentar erro recuperável quando necessário.
+- Testar continuação no mesmo mês sem duplicar custos.
+
+10. TESTES
+Testar:
+- Inicialização do governo.
+- IDs de ministérios e políticas.
+- Ativar/desativar políticas.
+- Requisitos, custo e duração.
+- Prevenção de ação duplicada.
+- Custos únicos e recorrentes.
+- Integração com orçamento/tesouro.
+- Aprovação e estabilidade limitadas.
+- Tick, pausa e calendário.
+- Save/load e migração.
+- Dados ausentes/inválidos.
+- UI em resoluções Android.
+- Mapa, economia e atlas preservados.
+
+CRITÉRIOS DE ACEITAÇÃO
+- Build Android passa.
+- Governo do país selecionado é funcional.
+- Ministérios têm responsabilidades e dados reais dentro do escopo.
+- Políticas alteram a simulação e possuem custos/efeitos verificáveis.
+- Custos não são duplicados.
+- Aprovação e estabilidade atualizam de forma controlada.
+- Save/load preserva estado e não duplica cobrança.
+- Etapas 1, 2 e 2.5 continuam funcionando.
+- Mapa, relevo, coloração, água e HUD permanecem visualmente intactos.
+- Nenhum sistema completo das etapas 4–12 é implementado.
+
+ENTREGA
+Implemente diretamente no projeto real, não apenas recomendações/pseudocódigo.
+Ao concluir, reporte arquivos alterados, modelo de governo, ministérios, políticas e efeitos, integração econômica, fórmulas de aprovação/estabilidade, migração de save, testes realmente executados, resultado real do build e limitações.
+
+Revise o diff completo e reverta regressões, duplicações ou alterações não solicitadas.
+
+Esta é a ETAPA 3 DE 12. Não avance automaticamente para a etapa 4. Conclua, compile, valide e aguarde minha confirmação.

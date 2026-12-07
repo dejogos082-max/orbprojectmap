@@ -25,7 +25,8 @@ class EconomySystem : SimTickSystem {
 
         val updatedCountries = LinkedHashMap<String, CountrySimState>(state.countries.size)
         for ((id, countryState) in state.countries) {
-            val nextEcon = stepMonthlyEconomy(countryState.economy, currentYm)
+            val govModifiers = GovernmentSystem.computeEconomicModifiers(countryState.government)
+            val nextEcon = stepMonthlyEconomy(countryState.economy, currentYm, govModifiers)
             updatedCountries[id] = countryState.copy(economy = nextEcon)
         }
 
@@ -113,15 +114,37 @@ class EconomySystem : SimTickSystem {
         /**
          * Pure preview helper for UI feedback while the player adjusts the tax slider.
          */
-        fun previewMonthlyRevenue(economy: EconomyState, candidateTaxRate: Double): RevenueBreakdown {
+        fun previewMonthlyRevenue(
+            economy: EconomyState,
+            candidateTaxRate: Double,
+            modifiers: GovernmentEconomicModifiers = GovernmentEconomicModifiers()
+        ): RevenueBreakdown {
             val safeTax = candidateTaxRate.coerceIn(EconomyConfig.MIN_TAX_RATE, EconomyConfig.MAX_TAX_RATE)
-            return computeMonthlyRevenue(economy.gdp, safeTax, economy.resources)
+            return computeMonthlyRevenue(economy.gdp, safeTax, economy.resources, modifiers)
         }
+
+        /**
+         * Pure preview helper computing monthly expenses from current economy + Stage 3 government
+         * modifiers using the exact same formula as the monthly tick (zero duplication).
+         */
+        fun previewMonthlyExpenses(
+            economy: EconomyState,
+            modifiers: GovernmentEconomicModifiers = GovernmentEconomicModifiers()
+        ): ExpenseBreakdown = computeMonthlyExpenses(
+            annualGdp = economy.gdp,
+            publicDebt = economy.publicDebt,
+            annualInterestRate = economy.debtInterestRate,
+            modifiers = modifiers
+        )
 
         /**
          * Advances one country's economy by exactly one simulated month.
          */
-        fun stepMonthlyEconomy(current: EconomyState, yearMonth: Int): EconomyState {
+        fun stepMonthlyEconomy(
+            current: EconomyState,
+            yearMonth: Int,
+            modifiers: GovernmentEconomicModifiers = GovernmentEconomicModifiers()
+        ): EconomyState {
             val safeGdp = sanitizeRange(current.gdp, EconomyConfig.MIN_GDP_MILLIONS, EconomyConfig.MAX_GDP_MILLIONS)
             val safeRealGdp = sanitizeRange(current.realGdp, EconomyConfig.MIN_GDP_MILLIONS, EconomyConfig.MAX_GDP_MILLIONS)
             val safeTax = sanitizeRange(current.taxRate, EconomyConfig.MIN_TAX_RATE, EconomyConfig.MAX_TAX_RATE)
@@ -130,9 +153,11 @@ class EconomySystem : SimTickSystem {
             val prevInflation = sanitizeRange(current.inflationRate, EconomyConfig.MIN_INFLATION_ANNUAL, EconomyConfig.MAX_INFLATION_ANNUAL)
             val prevGrowth = sanitizeRange(current.economicGrowthRate, EconomyConfig.MIN_REAL_GROWTH_ANNUAL, EconomyConfig.MAX_REAL_GROWTH_ANNUAL)
 
-            // 1) Update aggregate national resource stocks
+            // 1) Update aggregate national resource stocks (incorporating bounded policy/ministry bonuses)
             val nextResources = current.resources.map { res ->
-                val prod = sanitizePositive(res.monthlyProduction * (1.0 + prevGrowth / 12.0))
+                val resBonus = modifiers.allResourcesProductionBonus +
+                    if (res.type == NationalResourceType.ENERGY) modifiers.energyProductionBonus else 0.0
+                val prod = sanitizePositive(res.monthlyProduction * (1.0 + prevGrowth / 12.0 + resBonus / 12.0))
                 val cons = sanitizePositive(res.monthlyConsumption * (1.0 + max(0.0, prevGrowth) / 14.0))
                 val maxStock = max(250.0, prod * 24.0)
                 val nextStock = (res.stock + prod - cons).coerceIn(0.0, maxStock)
@@ -143,11 +168,11 @@ class EconomySystem : SimTickSystem {
                 )
             }
 
-            // 2) Compute monthly revenues & expenses (transparent & auditable)
+            // 2) Compute monthly revenues & expenses (ministries compose baseline expenses; policies charge once)
             val debtRatioBefore = debt / max(safeGdp, EconomyConfig.MIN_GDP_MILLIONS)
             val interestRate = computeInterestRate(debtRatioBefore, prevInflation)
-            val revenue = computeMonthlyRevenue(safeGdp, safeTax, nextResources)
-            val expenses = computeMonthlyExpenses(safeGdp, debt, interestRate)
+            val revenue = computeMonthlyRevenue(safeGdp, safeTax, nextResources, modifiers)
+            val expenses = computeMonthlyExpenses(safeGdp, debt, interestRate, modifiers)
             val balance = revenue.total - expenses.total
 
             // 3) Apply fiscal balance to treasury and public debt
@@ -167,22 +192,31 @@ class EconomySystem : SimTickSystem {
                 debt = sanitizeRange(debt + newBorrowing, 0.0, safeGdp * EconomyConfig.MAX_DEBT_TO_GDP_RATIO)
             }
 
-            // 4) Update real growth rate (bounded tax drag/stimulus + debt/inflation headwinds)
+            // 4) Update real growth rate (bounded tax drag/stimulus + debt/inflation + gradual policy effect)
             val taxGrowthEffect = (EconomyConfig.NEUTRAL_TAX_RATE - safeTax) * 0.085
             val debtRatioAfter = debt / max(safeGdp, EconomyConfig.MIN_GDP_MILLIONS)
             val debtDrag = max(0.0, debtRatioAfter - 0.65) * 0.018
             val inflationDrag = max(0.0, prevInflation - 0.06) * 0.14
-            val targetGrowth = (EconomyConfig.BASE_REAL_GROWTH_ANNUAL + taxGrowthEffect - debtDrag - inflationDrag)
-                .coerceIn(EconomyConfig.MIN_REAL_GROWTH_ANNUAL, EconomyConfig.MAX_REAL_GROWTH_ANNUAL)
+            val targetGrowth = (
+                EconomyConfig.BASE_REAL_GROWTH_ANNUAL +
+                    taxGrowthEffect +
+                    modifiers.annualRealGrowthDelta -
+                    debtDrag -
+                    inflationDrag
+                ).coerceIn(EconomyConfig.MIN_REAL_GROWTH_ANNUAL, EconomyConfig.MAX_REAL_GROWTH_ANNUAL)
             val nextGrowth = (prevGrowth * 0.72 + targetGrowth * 0.28)
                 .coerceIn(EconomyConfig.MIN_REAL_GROWTH_ANNUAL, EconomyConfig.MAX_REAL_GROWTH_ANNUAL)
 
-            // 5) Update national inflation (mild deficit & overheating pressure, reverts smoothly to target)
+            // 5) Update national inflation (mild deficit & overheating pressure + gradual policy delta)
             val monthlyGdp = max(safeGdp / 12.0, 1.0)
             val deficitPressure = max(0.0, -balance) / monthlyGdp
             val overheating = max(0.0, nextGrowth - 0.032) * 0.40
-            val targetInflation = (EconomyConfig.TARGET_INFLATION_ANNUAL + deficitPressure * 0.055 + overheating)
-                .coerceIn(EconomyConfig.MIN_INFLATION_ANNUAL, EconomyConfig.MAX_INFLATION_ANNUAL)
+            val targetInflation = (
+                EconomyConfig.TARGET_INFLATION_ANNUAL +
+                    deficitPressure * 0.055 +
+                    overheating +
+                    modifiers.annualInflationDelta
+                ).coerceIn(EconomyConfig.MIN_INFLATION_ANNUAL, EconomyConfig.MAX_INFLATION_ANNUAL)
             val nextInflation = (prevInflation * 0.78 + targetInflation * 0.22)
                 .coerceIn(EconomyConfig.MIN_INFLATION_ANNUAL, EconomyConfig.MAX_INFLATION_ANNUAL)
 
@@ -237,11 +271,13 @@ class EconomySystem : SimTickSystem {
         private fun computeMonthlyRevenue(
             annualGdp: Double,
             taxRate: Double,
-            resources: List<ResourceState>
+            resources: List<ResourceState>,
+            modifiers: GovernmentEconomicModifiers = GovernmentEconomicModifiers()
         ): RevenueBreakdown {
             val monthlyGdp = max(annualGdp, EconomyConfig.MIN_GDP_MILLIONS) / 12.0
             // Gentle diminishing compliance at high tax rates prevents infinite-tax exploits
-            val compliance = (1.0 - max(0.0, taxRate - 0.35) * 0.42).coerceIn(0.80, 1.0)
+            val compliance = (1.0 - max(0.0, taxRate - 0.35) * 0.42 + modifiers.revenueComplianceDelta)
+                .coerceIn(0.80, 1.06)
             val economicActivity = sanitizePositive(monthlyGdp * taxRate * 0.56 * compliance)
             val consumption = sanitizePositive(monthlyGdp * taxRate * 0.36 * compliance)
 
@@ -264,16 +300,32 @@ class EconomySystem : SimTickSystem {
         private fun computeMonthlyExpenses(
             annualGdp: Double,
             publicDebt: Double,
-            annualInterestRate: Double
+            annualInterestRate: Double,
+            modifiers: GovernmentEconomicModifiers = GovernmentEconomicModifiers()
         ): ExpenseBreakdown {
             val monthlyGdp = max(annualGdp, EconomyConfig.MIN_GDP_MILLIONS) / 12.0
             return ExpenseBreakdown(
-                publicAdministration = sanitizePositive(monthlyGdp * EconomyConfig.EXPENSE_ADMIN_GDP_SHARE),
-                basicServices = sanitizePositive(monthlyGdp * EconomyConfig.EXPENSE_SERVICES_GDP_SHARE),
-                infrastructureMaintenance = sanitizePositive(monthlyGdp * EconomyConfig.EXPENSE_INFRA_MAINT_GDP_SHARE),
-                defenseAggregate = sanitizePositive(monthlyGdp * EconomyConfig.EXPENSE_DEFENSE_GDP_SHARE),
+                publicAdministration = sanitizePositive(
+                    monthlyGdp * EconomyConfig.EXPENSE_ADMIN_GDP_SHARE * modifiers.publicAdminMultiplier +
+                        modifiers.recurringFor(ExpenseCategory.PUBLIC_ADMINISTRATION)
+                ),
+                basicServices = sanitizePositive(
+                    monthlyGdp * EconomyConfig.EXPENSE_SERVICES_GDP_SHARE * modifiers.basicServicesMultiplier +
+                        modifiers.recurringFor(ExpenseCategory.BASIC_SERVICES)
+                ),
+                infrastructureMaintenance = sanitizePositive(
+                    monthlyGdp * EconomyConfig.EXPENSE_INFRA_MAINT_GDP_SHARE * modifiers.infraMaintenanceMultiplier +
+                        modifiers.recurringFor(ExpenseCategory.INFRASTRUCTURE_MAINTENANCE)
+                ),
+                defenseAggregate = sanitizePositive(
+                    monthlyGdp * EconomyConfig.EXPENSE_DEFENSE_GDP_SHARE * modifiers.defenseMultiplier +
+                        modifiers.recurringFor(ExpenseCategory.DEFENSE_AGGREGATE)
+                ),
                 debtInterest = sanitizePositive(publicDebt * (annualInterestRate / 12.0)),
-                other = sanitizePositive(monthlyGdp * EconomyConfig.EXPENSE_OTHER_GDP_SHARE)
+                other = sanitizePositive(
+                    monthlyGdp * EconomyConfig.EXPENSE_OTHER_GDP_SHARE * modifiers.otherExpenseMultiplier +
+                        modifiers.recurringFor(ExpenseCategory.OTHER)
+                )
             )
         }
 
