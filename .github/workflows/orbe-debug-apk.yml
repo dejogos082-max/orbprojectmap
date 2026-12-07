@@ -29,35 +29,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Install the SDK manager only; do not pass package lists to the action.
-      - name: Set up Android SDK tools
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      # Each SDK package is a separate quoted argument to sdkmanager.
-      - name: Install Android SDK platform and build tools
+      - name: Accept Android SDK licenses and install required packages
         shell: bash
         run: |
-          echo "SDKMANAGER=$(command -v sdkmanager)"
           yes | sdkmanager --licenses
-          sdkmanager "platform-tools"
-          sdkmanager "platforms;android-36"
-          sdkmanager "build-tools;36.0.0"
-          sdkmanager --list
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Prepare Gradle wrapper
         run: chmod +x ./gradlew
-
-      - name: Generate CI debug keystore
-        run: |
-          keytool -genkeypair \
-            -keystore debug.keystore \
-            -storepass android \
-            -keypass android \
-            -alias androiddebugkey \
-            -dname "CN=Android Debug,O=Android,C=US" \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
@@ -73,4 +55,4 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-# Rebuild trigger: sdkmanager package IDs are passed as separate arguments.
+# SDK packages are passed as separate positional arguments to sdkmanager.
