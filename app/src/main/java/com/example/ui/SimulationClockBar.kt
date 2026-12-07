@@ -50,8 +50,8 @@ import com.example.ui.theme.OrbeColors
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Discreet translucent simulation clock & speed bar (Stage 1).
- * Collects gameStateFlow & autosaveBadgeFlow locally so daily ticks never recompose the full HUD.
+ * Minimalist translucent floating clock & speed pill (Normal / 2x).
+ * Collects gameStateFlow & autosaveBadgeFlow locally so daily ticks never recompose the HUD.
  */
 @Composable
 fun SimulationClockBar(
@@ -65,24 +65,25 @@ fun SimulationClockBar(
     val autosaveBadge by autosaveBadgeFlow.collectAsStateWithLifecycle()
 
     Surface(
-        shape = RoundedCornerShape(13.dp),
+        shape = RoundedCornerShape(24.dp),
         color = OrbeColors.PanelSurface,
         border = BorderStroke(
             1.dp,
-            if (gameState.isPaused) OrbeColors.PanelBorder else OrbeColors.AccentGold.copy(alpha = 0.55f)
+            if (gameState.isPaused) OrbeColors.PanelBorder.copy(alpha = 0.85f)
+            else OrbeColors.AccentGold.copy(alpha = 0.62f)
         ),
-        shadowElevation = 4.dp,
+        shadowElevation = 6.dp,
         modifier = modifier.testTag("sim_clock_bar")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            modifier = Modifier.padding(start = 5.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Play / Pause primary button (48dp touch target)
+            // Circular Play / Pause button
             Surface(
                 onClick = onTogglePause,
-                shape = RoundedCornerShape(9.dp),
+                shape = CircleShape,
                 color = if (gameState.isPaused) {
                     OrbeColors.AccentGold.copy(alpha = 0.22f)
                 } else {
@@ -90,11 +91,11 @@ fun SimulationClockBar(
                 },
                 border = BorderStroke(
                     1.dp,
-                    if (gameState.isPaused) OrbeColors.AccentGold.copy(alpha = 0.75f)
-                    else OrbeColors.AccentEmerald.copy(alpha = 0.75f)
+                    if (gameState.isPaused) OrbeColors.AccentGold.copy(alpha = 0.80f)
+                    else OrbeColors.AccentEmerald.copy(alpha = 0.80f)
                 ),
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(40.dp)
                     .testTag("sim_play_pause_button")
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -109,15 +110,15 @@ fun SimulationClockBar(
                 }
             }
 
-            // Calendar date + status indicator
+            // Date + crisp status line
             Column(
-                modifier = Modifier.padding(horizontal = 4.dp),
+                modifier = Modifier.padding(end = 2.dp),
                 verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 Text(
                     text = gameState.calendar.formatPtBr(),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 13.sp,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 0.4.sp
                     ),
@@ -152,38 +153,47 @@ fun SimulationClockBar(
                 }
             }
 
-            // Speed selectors: 1x · 2x · 5x · 10x
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // Clean segmented speed toggle: Normal | 2x
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = OrbeColors.InputSurface,
+                border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.45f))
             ) {
-                SimSpeed.entries.forEach { sp ->
-                    val selected = gameState.speed == sp
-                    Surface(
-                        onClick = { onSetSpeed(sp) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (selected) OrbeColors.AccentGold.copy(alpha = 0.22f) else OrbeColors.InputSurface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) OrbeColors.AccentGold.copy(alpha = 0.85f)
-                            else OrbeColors.PanelBorder.copy(alpha = 0.45f)
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 38.dp)
-                            .testTag("sim_speed_${sp.label}")
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SimSpeed.entries.forEach { sp ->
+                        val selected = gameState.speed == sp
+                        val tag = if (sp == SimSpeed.X1) "sim_speed_normal" else "sim_speed_2x"
+                        Surface(
+                            onClick = { onSetSpeed(sp) },
+                            shape = RoundedCornerShape(15.dp),
+                            color = if (selected) OrbeColors.AccentGold.copy(alpha = 0.24f) else Color.Transparent,
+                            border = if (selected) {
+                                BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.78f))
+                            } else {
+                                null
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 34.dp)
+                                .testTag(tag)
                         ) {
-                            Text(
-                                text = sp.label,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
-                                ),
-                                color = if (selected) OrbeColors.AccentGold else OrbeColors.TextSecondary
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = sp.label,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = if (selected) OrbeColors.AccentGold else OrbeColors.TextSecondary,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
@@ -267,12 +277,12 @@ fun SaveRecoveryBanner(
     ) {
         notice?.let { n ->
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = OrbeColors.PanelSurface,
                 border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.7f)),
                 shadowElevation = 6.dp,
                 modifier = Modifier
-                    .widthIn(max = 440.dp)
+                    .widthIn(max = 420.dp)
                     .testTag("save_recovery_banner")
             ) {
                 Row(

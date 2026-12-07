@@ -10,7 +10,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,14 +28,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Groups
@@ -48,7 +44,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,9 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -74,7 +67,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.cache.CacheDiagnostics
-import com.example.geo.CatalogRow
 import com.example.geo.Country
 import com.example.geo.CountryReliefProfile
 import com.example.geo.GeoMath
@@ -93,11 +85,12 @@ enum class CountryCardTab {
 }
 
 /**
- * Refined premium translucent HUD for ORBE in landscape mode:
- * - Compact top-left translucent command bar (ORBE, search, Mundo)
- * - Discreet top-center simulation clock & speed pill (Stage 1)
- * - Discreet collapsed diagnostics/quality icon button in top-right by default
- * - Isolated geoFlow, telemetryFlow & gameStateFlow collection so dragging/FPS/ticks never recompose the HUD
+ * Minimalist translucent HUD for ORBE (no country search bar):
+ * - Top-Left: sleek floating ORBE · Mundo pill + subtle background loading chip
+ * - Top-Center: floating SimulationClockBar (Play/Pause · Date · Normal | 2x)
+ * - Top-Right: discreet circular diagnostics/quality trigger (collapsed by default)
+ * - Bottom-Left: isolated geo coordinates pill + floating circular zoom buttons (+ / −)
+ * - Bottom-Right: compact 3-tab country card (Geral | Economia | Relevo)
  */
 @Composable
 fun MapHudOverlay(
@@ -109,8 +102,6 @@ fun MapHudOverlay(
     saveRecoveryNoticeFlow: StateFlow<SaveRecoveryNotice?>,
     reliefAtlasRevisionFlow: StateFlow<Int>,
     getReliefProfile: (String) -> CountryReliefProfile?,
-    onSearchQueryChanged: (String) -> Unit,
-    onSearchResultPicked: (String) -> Unit,
     onWorldReset: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
@@ -125,15 +116,10 @@ fun MapHudOverlay(
     onStartFreshPreservingCorruptSave: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val focusManager = LocalFocusManager.current
     var diagnosticsExpanded by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = uiState.searchQuery.isNotEmpty() || uiState.selectedCountry != null || diagnosticsExpanded) {
+    BackHandler(enabled = uiState.selectedCountry != null || diagnosticsExpanded) {
         when {
-            uiState.searchQuery.isNotEmpty() -> {
-                onSearchQueryChanged("")
-                focusManager.clearFocus()
-            }
             diagnosticsExpanded -> diagnosticsExpanded = false
             uiState.selectedCountry != null -> onCloseCard()
         }
@@ -143,175 +129,66 @@ fun MapHudOverlay(
         modifier = modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        // TOP ROW: Non-overlapping adaptive layout (Command Bar | Clock Pill | Diagnostics)
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+        // TOP-LEFT: Minimalist floating ORBE · Mundo pill (no search bar clutter)
+        Column(
+            modifier = Modifier.align(Alignment.TopStart),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // TOP-LEFT: Compact translucent command bar + dropdown + subtle loading indicator
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .widthIn(min = 240.dp, max = 380.dp)
-            ) {
             Surface(
-                shape = RoundedCornerShape(13.dp),
+                onClick = onWorldReset,
+                shape = RoundedCornerShape(24.dp),
                 color = OrbeColors.PanelSurface,
-                border = BorderStroke(1.dp, OrbeColors.PanelBorder),
-                shadowElevation = 4.dp
+                border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.85f)),
+                shadowElevation = 5.dp,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("world_reset_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.Filled.Public,
+                        contentDescription = stringResource(R.string.cd_world_reset),
+                        tint = OrbeColors.AccentGold,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Text(
                         text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 17.sp,
-                            letterSpacing = 1.6.sp
+                            fontSize = 15.sp,
+                            letterSpacing = 1.8.sp
                         ),
                         color = OrbeColors.TextPrimary,
-                        maxLines = 1,
-                        modifier = Modifier.padding(start = 2.dp, end = 2.dp)
+                        maxLines = 1
                     )
-
-                    // Compact Search field (48dp touch height)
-                    Surface(
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 42.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        color = OrbeColors.InputSurface,
-                        border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.6f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Search,
-                                contentDescription = stringResource(R.string.cd_search_icon),
-                                tint = OrbeColors.TextSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(7.dp))
-                            Box(
-                                modifier = Modifier.weight(1f),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (uiState.searchQuery.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.search_placeholder),
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                                        color = OrbeColors.TextSecondary.copy(alpha = 0.78f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                BasicTextField(
-                                    value = uiState.searchQuery,
-                                    onValueChange = onSearchQueryChanged,
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 13.sp,
-                                        color = OrbeColors.TextPrimary
-                                    ),
-                                    cursorBrush = SolidColor(OrbeColors.AccentGold),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("search_input")
-                                )
-                            }
-                            if (uiState.searchQuery.isNotEmpty()) {
-                                IconButton(
-                                    onClick = {
-                                        onSearchQueryChanged("")
-                                        focusManager.clearFocus()
-                                    },
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .testTag("clear_search_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Close,
-                                        contentDescription = stringResource(R.string.action_clear_search),
-                                        tint = OrbeColors.TextSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Mundo (World Reset) Button
-                    Surface(
-                        onClick = {
-                            focusManager.clearFocus()
-                            onWorldReset()
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        color = OrbeColors.ButtonSurface,
-                        border = BorderStroke(1.dp, OrbeColors.PanelBorder),
-                        modifier = Modifier
-                            .heightIn(min = 42.dp)
-                            .testTag("world_reset_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Public,
-                                contentDescription = stringResource(R.string.cd_world_reset),
-                                tint = OrbeColors.AccentGold,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.action_world),
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                                color = OrbeColors.TextPrimary
-                            )
-                        }
-                    }
+                            .size(width = 1.dp, height = 14.dp)
+                            .background(OrbeColors.PanelBorder.copy(alpha = 0.7f))
+                    )
+                    Text(
+                        text = stringResource(R.string.action_world),
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                        color = OrbeColors.TextSecondary,
+                        maxLines = 1
+                    )
                 }
             }
 
             AnimatedVisibility(
-                visible = uiState.searchQuery.trim().isNotEmpty(),
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
-                SearchResultsPanel(
-                    results = uiState.searchResults,
-                    onPick = { id ->
-                        focusManager.clearFocus()
-                        onSearchResultPicked(id)
-                    },
-                    modifier = Modifier
-                        .padding(top = 6.dp)
-                        .widthIn(min = 260.dp, max = 360.dp)
-                )
-            }
-
-            AnimatedVisibility(
-                visible = uiState.isLoadingFullMap && uiState.searchQuery.isEmpty(),
+                visible = uiState.isLoadingFullMap,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
                 Surface(
-                    modifier = Modifier.padding(top = 6.dp),
                     shape = RoundedCornerShape(18.dp),
                     color = OrbeColors.PanelSurfaceSubtle,
-                    border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.6f))
+                    border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.55f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -319,58 +196,55 @@ fun MapHudOverlay(
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            strokeWidth = 1.8.dp,
+                            modifier = Modifier.size(11.dp),
+                            strokeWidth = 1.6.dp,
                             color = OrbeColors.AccentGold
                         )
                         Text(
                             text = stringResource(R.string.status_loading_natural_earth),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = OrbeColors.TextSecondary
                         )
                     }
                 }
             }
-            }
+        }
 
-            Spacer(Modifier.width(8.dp))
-
-            // TOP-CENTER: Discreet Stage 1 Simulation Clock & Speed Pill + Save Recovery Notice
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                SimulationClockBar(
-                    gameStateFlow = gameStateFlow,
-                    autosaveBadgeFlow = autosaveBadgeFlow,
-                    onTogglePause = onTogglePause,
-                    onSetSpeed = onSetSpeed
-                )
-                SaveRecoveryBanner(
-                    noticeFlow = saveRecoveryNoticeFlow,
-                    onDismiss = onDismissSaveNotice,
-                    onStartFresh = onStartFreshPreservingCorruptSave
-                )
-            }
-
-            Spacer(Modifier.width(8.dp))
-
-            // TOP-RIGHT: Discreet collapsed FPS/Quality diagnostic button (expands on tap)
-            DiagnosticsControl(
-                telemetryFlow = telemetryFlow,
-                qualityMode = uiState.qualityMode,
-                cacheDiagnostics = uiState.cacheDiagnostics,
-                expanded = diagnosticsExpanded,
-                onToggleExpanded = { diagnosticsExpanded = !diagnosticsExpanded },
-                onQualityModeSelected = onQualityModeSelected,
-                onRebuildCache = onRebuildCache
+        // TOP-CENTER: Floating sleek clock pill (Normal | 2x) + optional save recovery banner
+        Column(
+            modifier = Modifier.align(Alignment.TopCenter),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            SimulationClockBar(
+                gameStateFlow = gameStateFlow,
+                autosaveBadgeFlow = autosaveBadgeFlow,
+                onTogglePause = onTogglePause,
+                onSetSpeed = onSetSpeed
+            )
+            SaveRecoveryBanner(
+                noticeFlow = saveRecoveryNoticeFlow,
+                onDismiss = onDismissSaveNotice,
+                onStartFresh = onStartFreshPreservingCorruptSave
             )
         }
 
-        // BOTTOM-LEFT: Isolated Geo Coordinates + Zoom controls (+ / −)
+        // TOP-RIGHT: Discreet circular diagnostics/quality button (expands on tap)
+        DiagnosticsControl(
+            telemetryFlow = telemetryFlow,
+            qualityMode = uiState.qualityMode,
+            cacheDiagnostics = uiState.cacheDiagnostics,
+            expanded = diagnosticsExpanded,
+            onToggleExpanded = { diagnosticsExpanded = !diagnosticsExpanded },
+            onQualityModeSelected = onQualityModeSelected,
+            onRebuildCache = onRebuildCache,
+            modifier = Modifier.align(Alignment.TopEnd)
+        )
+
+        // BOTTOM-LEFT: Isolated Geo Coordinates + floating circular Zoom controls (+ / −)
         Column(
             modifier = Modifier.align(Alignment.BottomStart),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             GeoCoordsPill(geoFlow = geoFlow)
 
@@ -390,7 +264,7 @@ fun MapHudOverlay(
             }
         }
 
-        // BOTTOM-RIGHT: Selected Country Info Card with Geral | Economia | Relevo tabs
+        // BOTTOM-RIGHT: Selected Country Info Card (Geral | Economia | Relevo)
         AnimatedVisibility(
             visible = uiState.selectedCountry != null,
             enter = fadeIn() + slideInVertically { it / 2 },
@@ -412,20 +286,26 @@ fun MapHudOverlay(
             }
         }
 
-        // BOTTOM CENTER HINT (subtle, visible only when card is closed)
+        // BOTTOM CENTER HINT (ultra-subtle, visible only when card is closed)
         AnimatedVisibility(
             visible = uiState.selectedCountry == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            Text(
-                text = stringResource(R.string.map_hint),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                color = OrbeColors.TextSecondary.copy(alpha = 0.78f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = OrbeColors.PanelSurfaceSubtle.copy(alpha = 0.55f)
+            ) {
+                Text(
+                    text = stringResource(R.string.map_hint),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                    color = OrbeColors.TextSecondary.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
         }
     }
 }
@@ -441,25 +321,21 @@ private fun GeoCoordsPill(geoFlow: StateFlow<GeoReadout>) {
         GeoMath.formatGeo(geo.lon, geo.lat)
     }
     Surface(
-        shape = RoundedCornerShape(9.dp),
+        shape = RoundedCornerShape(16.dp),
         color = OrbeColors.PanelSurfaceSubtle,
-        border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.6f))
+        border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.55f))
     ) {
         Text(
             text = geoText,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
             color = OrbeColors.TextSecondary,
             modifier = Modifier
-                .padding(horizontal = 9.dp, vertical = 5.dp)
+                .padding(horizontal = 10.dp, vertical = 5.dp)
                 .testTag("geo_coords_label")
         )
     }
 }
 
-/**
- * Discreet collapsed diagnostic icon by default so debug telemetry never dominates the map.
- * Tapping reveals real measured FPS, frame time (ms), refresh Hz, and quality profile controls.
- */
 @Composable
 private fun DiagnosticsControl(
     telemetryFlow: StateFlow<PerformanceTelemetry>,
@@ -474,17 +350,18 @@ private fun DiagnosticsControl(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Surface(
             onClick = onToggleExpanded,
-            shape = RoundedCornerShape(12.dp),
+            shape = CircleShape,
             color = if (expanded) OrbeColors.PanelSurface else OrbeColors.PanelSurfaceSubtle,
             border = BorderStroke(
                 1.dp,
-                if (expanded) OrbeColors.AccentGold.copy(alpha = 0.75f) else OrbeColors.PanelBorder.copy(alpha = 0.65f)
+                if (expanded) OrbeColors.AccentGold.copy(alpha = 0.78f)
+                else OrbeColors.PanelBorder.copy(alpha = 0.72f)
             ),
-            shadowElevation = if (expanded) 5.dp else 2.dp,
+            shadowElevation = if (expanded) 6.dp else 4.dp,
             modifier = Modifier
                 .size(48.dp)
                 .testTag("fps_telemetry_pill")
@@ -542,13 +419,13 @@ private fun ExpandedDiagnosticsCard(
     )
 
     Surface(
-        shape = RoundedCornerShape(13.dp),
+        shape = RoundedCornerShape(16.dp),
         color = OrbeColors.PanelSurface,
         border = BorderStroke(1.dp, OrbeColors.PanelBorder),
-        shadowElevation = 6.dp
+        shadowElevation = 8.dp
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.End
         ) {
@@ -620,7 +497,7 @@ private fun ExpandedDiagnosticsCard(
                 )
                 Surface(
                     onClick = onRebuildCache,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = OrbeColors.InputSurface,
                     border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.7f)),
                     modifier = Modifier
@@ -659,7 +536,7 @@ private fun QualityChip(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(9.dp),
+        shape = RoundedCornerShape(10.dp),
         color = if (selected) OrbeColors.AccentGold.copy(alpha = 0.22f) else OrbeColors.InputSurface,
         border = BorderStroke(
             1.dp,
@@ -691,10 +568,10 @@ private fun ZoomControlButton(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = CircleShape,
         color = OrbeColors.PanelSurface,
-        border = BorderStroke(1.dp, OrbeColors.PanelBorder),
-        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.85f)),
+        shadowElevation = 5.dp,
         modifier = Modifier
             .size(48.dp)
             .testTag(testTag)
@@ -704,81 +581,8 @@ private fun ZoomControlButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = OrbeColors.TextPrimary,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(21.dp)
             )
-        }
-    }
-}
-
-@Composable
-private fun SearchResultsPanel(
-    results: List<CatalogRow>,
-    onPick: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(13.dp),
-        color = OrbeColors.PanelSurface,
-        border = BorderStroke(1.dp, OrbeColors.PanelBorder),
-        shadowElevation = 6.dp
-    ) {
-        Column(modifier = Modifier.padding(vertical = 4.dp)) {
-            if (results.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.search_no_results),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = OrbeColors.TextSecondary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                )
-            } else {
-                results.forEachIndexed { idx, row ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable { onPick(row.id) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .testTag("search_result_${row.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        val badge = row.iso2.ifEmpty { row.id }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(OrbeColors.ButtonSurface)
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = badge,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                color = OrbeColors.AccentGold
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = row.name,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                color = OrbeColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (row.continent.isNotEmpty()) {
-                                Text(
-                                    text = row.continent,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                                    color = OrbeColors.TextSecondary,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                    if (idx < results.lastIndex) {
-                        HorizontalDivider(color = OrbeColors.PanelBorder.copy(alpha = 0.45f))
-                    }
-                }
-            }
         }
     }
 }
@@ -801,20 +605,21 @@ private fun CountryInfoCard(
     val reliefProfile = remember(country.id, reliefRevision) { getReliefProfile(country.id) }
 
     Surface(
-        shape = RoundedCornerShape(15.dp),
+        shape = RoundedCornerShape(18.dp),
         color = OrbeColors.PanelSurface,
         border = BorderStroke(
             1.dp,
-            if (isPlayer) OrbeColors.AccentGold.copy(alpha = 0.75f) else OrbeColors.PanelBorder
+            if (isPlayer) OrbeColors.AccentGold.copy(alpha = 0.78f)
+            else OrbeColors.PanelBorder.copy(alpha = 0.85f)
         ),
-        shadowElevation = 8.dp,
+        shadowElevation = 10.dp,
         modifier = Modifier.testTag("country_info_card")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 13.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -829,7 +634,7 @@ private fun CountryInfoCard(
                     val code = country.iso2.ifEmpty { country.id }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(OrbeColors.AccentGold.copy(alpha = 0.18f))
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
@@ -858,40 +663,46 @@ private fun CountryInfoCard(
                 ) {
                     Text(
                         text = stringResource(R.string.action_close),
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp)
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp)
                     )
                 }
             }
 
-            // Compact 3-tab selector: Geral | Economia | Relevo
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            // Sleek segmented 3-tab selector: Geral | Economia | Relevo
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = OrbeColors.InputSurface,
+                border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.45f))
             ) {
-                CountryTabChip(
-                    label = stringResource(R.string.tab_country_general),
-                    selected = activeTab == CountryCardTab.GENERAL,
-                    onClick = { activeTab = CountryCardTab.GENERAL },
-                    testTag = "tab_country_general",
-                    modifier = Modifier.weight(1f)
-                )
-                CountryTabChip(
-                    label = stringResource(R.string.tab_country_economy),
-                    selected = activeTab == CountryCardTab.ECONOMY,
-                    onClick = { activeTab = CountryCardTab.ECONOMY },
-                    testTag = "tab_country_economy",
-                    modifier = Modifier.weight(1f)
-                )
-                CountryTabChip(
-                    label = stringResource(R.string.tab_country_relief),
-                    selected = activeTab == CountryCardTab.RELIEF,
-                    onClick = { activeTab = CountryCardTab.RELIEF },
-                    testTag = "tab_country_relief",
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    CountryTabChip(
+                        label = stringResource(R.string.tab_country_general),
+                        selected = activeTab == CountryCardTab.GENERAL,
+                        onClick = { activeTab = CountryCardTab.GENERAL },
+                        testTag = "tab_country_general",
+                        modifier = Modifier.weight(1f)
+                    )
+                    CountryTabChip(
+                        label = stringResource(R.string.tab_country_economy),
+                        selected = activeTab == CountryCardTab.ECONOMY,
+                        onClick = { activeTab = CountryCardTab.ECONOMY },
+                        testTag = "tab_country_economy",
+                        modifier = Modifier.weight(1f)
+                    )
+                    CountryTabChip(
+                        label = stringResource(R.string.tab_country_relief),
+                        selected = activeTab == CountryCardTab.RELIEF,
+                        onClick = { activeTab = CountryCardTab.RELIEF },
+                        testTag = "tab_country_relief",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
-
-            HorizontalDivider(color = OrbeColors.PanelBorder.copy(alpha = 0.45f))
 
             when (activeTab) {
                 CountryCardTab.GENERAL -> {
@@ -923,19 +734,18 @@ private fun CountryInfoCard(
                             )
                         }
 
-                        // Stage 1: Neutral start -> player explicitly assumes government when ready
                         if (isPlayer) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = OrbeColors.AccentGold.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.7f)),
+                                border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.72f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 4.dp)
                                     .testTag("player_government_badge")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
@@ -956,7 +766,7 @@ private fun CountryInfoCard(
                         } else {
                             Surface(
                                 onClick = onAssumeGovernment,
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = OrbeColors.ButtonSurface,
                                 border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.65f)),
                                 modifier = Modifier
@@ -966,7 +776,7 @@ private fun CountryInfoCard(
                                     .testTag("assume_government_button")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
@@ -1013,14 +823,15 @@ private fun CountryTabChip(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(8.dp),
-        color = if (selected) OrbeColors.AccentGold.copy(alpha = 0.22f) else OrbeColors.InputSurface,
-        border = BorderStroke(
-            1.dp,
-            if (selected) OrbeColors.AccentGold.copy(alpha = 0.85f) else OrbeColors.PanelBorder.copy(alpha = 0.45f)
-        ),
+        shape = RoundedCornerShape(9.dp),
+        color = if (selected) OrbeColors.AccentGold.copy(alpha = 0.22f) else Color.Transparent,
+        border = if (selected) {
+            BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.78f))
+        } else {
+            null
+        },
         modifier = modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = 34.dp)
             .testTag(testTag)
     ) {
         Box(
@@ -1029,7 +840,10 @@ private fun CountryTabChip(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                ),
                 color = if (selected) OrbeColors.AccentGold else OrbeColors.TextSecondary,
                 maxLines = 1
             )

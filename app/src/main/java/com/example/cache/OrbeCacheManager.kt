@@ -73,7 +73,7 @@ class OrbeCacheManager(
 
     companion object {
         private const val TAG = "OrbeCacheManager"
-        const val CURRENT_SCHEMA_VERSION = 3
+        const val CURRENT_SCHEMA_VERSION = 4
         private const val MAGIC = 0x4F524242 // "ORBB"
         private const val FORMAT_VERSION: Short = 1
         private const val CONFIG_RGB_565: Short = 0

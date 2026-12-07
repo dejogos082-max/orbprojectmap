@@ -5,7 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.geo.FallbackWorldData
 import com.example.geo.GeoJsonParser
 import com.example.geo.WorldMapDocument
-import com.example.simulation.EconomyConfig
 import com.example.simulation.SaveGameRepository
 import com.example.simulation.SaveLoadResult
 import com.example.simulation.SimCalendarDate
@@ -43,7 +42,7 @@ class OrbeSimulationAndEconomyTest {
     }
 
     @Test
-    fun `neutral start initializes 01-01-2026 paused with 1-to-1 countries and no auto player`() {
+    fun `neutral start initializes 01-01-2026 paused with 1-to-1 countries and Normal-2x speed options`() {
         val engine = SimulationEngine()
         engine.initializeNewMatch(doc)
         val state = engine.gameState.value
@@ -51,6 +50,9 @@ class OrbeSimulationAndEconomyTest {
         assertEquals(SimCalendarDate(2026, 1, 1), state.calendar)
         assertTrue("Match must start paused", state.isPaused)
         assertEquals(SimSpeed.X1, state.speed)
+        assertEquals(listOf(SimSpeed.X1, SimSpeed.X2), SimSpeed.entries)
+        assertEquals(SimSpeed.X2, SimSpeed.fromNameOrDefault("X5"))
+        assertEquals(SimSpeed.X2, SimSpeed.fromNameOrDefault("X10"))
         assertNull("Player country must start neutral (null)", state.playerCountryId)
         assertEquals(doc.countries.size, state.countries.size)
         for (c in doc.countries) {
@@ -72,7 +74,7 @@ class OrbeSimulationAndEconomyTest {
     }
 
     @Test
-    fun `time advancement is strictly FPS-independent across 120 FPS and 15 FPS and respects speeds`() {
+    fun `time advancement is strictly FPS-independent across 120 FPS and 15 FPS and respects Normal and 2x speeds`() {
         val engine120 = SimulationEngine()
         val engine15 = SimulationEngine()
         engine120.initializeNewMatch(doc)
@@ -80,10 +82,8 @@ class OrbeSimulationAndEconomyTest {
         engine120.setPaused(false)
         engine15.setPaused(false)
 
-        // Simulate 50.0 real seconds at 1x (= 10 simulated days at 5.0s/day)
-        // 120 FPS = 6000 frames of 1/120s
+        // Simulate 50.0 real seconds at Normal (1x = 5.0s/day -> 10 simulated days)
         repeat(6000) { engine120.advanceByElapsedSeconds(1.0 / 120.0) }
-        // 15 FPS = 750 frames of 1/15s
         repeat(750) { engine15.advanceByElapsedSeconds(1.0 / 15.0) }
 
         assertEquals(10L, engine120.gameState.value.tickCount)
@@ -91,9 +91,9 @@ class OrbeSimulationAndEconomyTest {
         assertEquals(SimCalendarDate(2026, 1, 11), engine120.gameState.value.calendar)
         assertEquals(engine120.gameState.value.calendar, engine15.gameState.value.calendar)
 
-        // Verify 10x speed advances 10 days in 5.0 real seconds (25 steps of 0.2s)
-        engine120.setSpeed(SimSpeed.X10)
-        repeat(25) { engine120.advanceByElapsedSeconds(0.2) }
+        // Verify 2x speed advances 10 days in 25.0 real seconds (125 steps of 0.2s)
+        engine120.setSpeed(SimSpeed.X2)
+        repeat(125) { engine120.advanceByElapsedSeconds(0.2) }
         assertEquals(20L, engine120.gameState.value.tickCount)
         assertEquals(SimCalendarDate(2026, 1, 21), engine120.gameState.value.calendar)
 
@@ -109,15 +109,14 @@ class OrbeSimulationAndEconomyTest {
         engine.initializeNewMatch(doc)
         engine.assumeGovernment("BRA")
         engine.setPaused(false)
-        engine.setSpeed(SimSpeed.X10)
+        engine.setSpeed(SimSpeed.X2)
 
         val initialBra = engine.gameState.value.countries["BRA"]!!
         assertTrue(initialBra.isPlayerCountry)
         val initialHistoryCount = initialBra.economy.history.size
 
-        // Advance 31 days (Jan 1 -> Feb 1): triggers exactly 1 monthly economy cycle
-        // At 10x, 0.5s real = 1 day. 31 days = 15.5s -> 155 steps of 0.1s
-        repeat(155) { engine.advanceByElapsedSeconds(0.1) }
+        // Advance 31 days (Jan 1 -> Feb 1): at 2x, 2.5s/day -> 77.5s = 388 steps of 0.2s
+        repeat(388) { engine.advanceByElapsedSeconds(0.2) }
         val afterOneMonth = engine.gameState.value
         assertEquals(SimCalendarDate(2026, 2, 1), afterOneMonth.calendar)
         assertEquals(202602, afterOneMonth.lastProcessedYearMonth)
@@ -130,15 +129,16 @@ class OrbeSimulationAndEconomyTest {
             braFeb.economy.budgetBalance,
             1e-6
         )
-        assertTrue("Nominal GDP, real GDP, debt, inflation must stay finite",
+        assertTrue(
+            "Nominal GDP, real GDP, debt, inflation must stay finite",
             braFeb.economy.gdp.isFinite() &&
                 braFeb.economy.realGdp.isFinite() &&
                 braFeb.economy.publicDebt.isFinite() &&
                 braFeb.economy.inflationRate.isFinite()
         )
 
-        // Advance 10 more days inside February (Feb 1 -> Feb 11): MUST NOT duplicate monthly cycle
-        repeat(50) { engine.advanceByElapsedSeconds(0.1) }
+        // Advance 10 more days inside February (25s = 125 steps of 0.2s): MUST NOT duplicate monthly cycle
+        repeat(125) { engine.advanceByElapsedSeconds(0.2) }
         assertEquals(SimCalendarDate(2026, 2, 11), engine.gameState.value.calendar)
         assertEquals(
             "No duplicate monthly cycle inside same month",
@@ -146,26 +146,25 @@ class OrbeSimulationAndEconomyTest {
             engine.gameState.value.countries["BRA"]!!.economy.history.size
         )
 
-        // Tax rate sensitivity: lower tax vs higher tax changes revenue and growth realistically
+        // Tax rate sensitivity over 12 months (~365 days = 4563 steps of 0.2s at 2x)
         val lowTaxEngine = SimulationEngine().apply {
             initializeNewMatch(doc)
             assumeGovernment("BRA")
             setPlayerTaxRate(0.15)
             setPaused(false)
-            setSpeed(SimSpeed.X10)
+            setSpeed(SimSpeed.X2)
         }
         val highTaxEngine = SimulationEngine().apply {
             initializeNewMatch(doc)
             assumeGovernment("BRA")
             setPlayerTaxRate(0.50)
             setPaused(false)
-            setSpeed(SimSpeed.X10)
+            setSpeed(SimSpeed.X2)
         }
 
-        // Simulate 12 months (~365 days = 1825 steps of 0.1s at 10x)
-        repeat(1825) {
-            lowTaxEngine.advanceByElapsedSeconds(0.1)
-            highTaxEngine.advanceByElapsedSeconds(0.1)
+        repeat(4563) {
+            lowTaxEngine.advanceByElapsedSeconds(0.2)
+            highTaxEngine.advanceByElapsedSeconds(0.2)
         }
 
         val lowBra = lowTaxEngine.gameState.value.countries["BRA"]!!.economy
@@ -183,8 +182,8 @@ class OrbeSimulationAndEconomyTest {
         engine.assumeGovernment("BRA")
         engine.setPlayerTaxRate(0.32)
         engine.setPaused(false)
-        engine.setSpeed(SimSpeed.X5)
-        repeat(310) { engine.advanceByElapsedSeconds(0.1) } // 31 days -> Feb 1, 2026
+        engine.setSpeed(SimSpeed.X2)
+        repeat(388) { engine.advanceByElapsedSeconds(0.2) } // 31 days -> Feb 1, 2026
 
         val savedState = engine.gameState.value
         val firstSave = repo.saveAtomically(savedState)
@@ -192,7 +191,7 @@ class OrbeSimulationAndEconomyTest {
         assertTrue(repo.primaryFile.exists())
 
         // Second save creates .bak backup of the previous valid save
-        repeat(50) { engine.advanceByElapsedSeconds(0.1) } // +5 days -> Feb 6
+        repeat(63) { engine.advanceByElapsedSeconds(0.2) } // +5 days -> Feb 6
         val secondState = engine.gameState.value
         assertTrue(repo.saveAtomically(secondState).isSuccess)
         assertTrue("Second save must populate backup .bak file", repo.backupFile.exists())
@@ -227,7 +226,7 @@ class OrbeSimulationAndEconomyTest {
         assertTrue((futureResult as SaveLoadResult.CorruptedOrIncompatible).isVersionTooNew)
         assertTrue("Future save file must NOT be deleted automatically", repo.primaryFile.exists())
 
-        // 4) Stage 1 (v1 without economy block) -> Stage 2 (v2) migration
+        // 4) Stage 1 (v1 without economy block, legacy X10 speed) -> Stage 2 (v2, safe X2 fallback) migration
         repo.backupFile.delete()
         val v1Countries = JSONArray().apply {
             for (c in doc.countries) {
@@ -241,7 +240,7 @@ class OrbeSimulationAndEconomyTest {
             .put("month", 4)
             .put("day", 15)
             .put("is_paused", true)
-            .put("speed", "X2")
+            .put("speed", "X10")
             .put("tick_count", 104)
             .put("countries", v1Countries)
             .toString()
@@ -258,6 +257,7 @@ class OrbeSimulationAndEconomyTest {
         val migLoaded = migrated as SaveLoadResult.Loaded
         assertEquals(1, migLoaded.migratedFromVersion)
         assertEquals(SimCalendarDate(2026, 4, 15), migLoaded.state.calendar)
+        assertEquals(SimSpeed.X2, migLoaded.state.speed)
         assertEquals("BRA", migLoaded.state.playerCountryId)
         assertTrue("Hydrated v2 economy must have valid positive GDP", migLoaded.state.countries["BRA"]!!.economy.gdp > 0.0)
     }

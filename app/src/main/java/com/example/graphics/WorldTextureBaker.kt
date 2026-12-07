@@ -45,9 +45,9 @@ data class BaseMapTextures(
 
 /**
  * Geographically exact world-space core textures baked from Natural Earth polygons:
- * - bathymetry: true coastal shelves hugging continents & islands transitioning into deep navy ocean
- * - terrainRelief: ARGB_8888 alpha-masked coastlines + vibrant biomes + hillshade + polar relief
- *   (eliminates per-frame Canvas.clipPath overhead completely)
+ * - bathymetry: preserved deep navy ocean & smooth coastal shelves (untouched!)
+ * - terrainRelief: ARGB_8888 alpha-masked coastlines + Google Earth-grade satellite biomes
+ *   + sculpted 3D ridged hillshade across all continents (including full Russian relief) + polar relief
  */
 data class BakedWorldTextures(
     val bathymetry: Bitmap,
@@ -73,103 +73,205 @@ object WorldTextureBaker {
         val peakHeight: Float
     )
 
-    private data class BiomeRegion(
+    private data class PlateauRegion(
         val lon: Float,
         val lat: Float,
         val rx: Float,
         val ry: Float,
+        val lift: Float
+    )
+
+    /**
+     * Satellite-calibrated surface zone with target RGB pigment matching Google Earth imagery
+     * (e.g. terracotta Australian Outback, peach-cream Sahara, dark Tibesti/Hoggar massifs,
+     * taupe Andes, cool sandy Gobi/Taklamakan, olive-brown Siberian plateau, emerald Amazon).
+     */
+    private data class SurfacePigmentZone(
+        val lon: Float,
+        val lat: Float,
+        val rx: Float,
+        val ry: Float,
+        val r: Float,
+        val g: Float,
+        val b: Float,
         val strength: Float
     )
 
-    // Major real-world mountain ranges & plateaus in geographic (lon, lat)
+    // Comprehensive real-world mountain ranges (including full Russian & Siberian chains)
     private val MOUNTAIN_RANGES = listOf(
-        // Andes
-        MountainSegment(-77f, 10f, -76f, -12f, 4.0f, 0.94f),
-        MountainSegment(-76f, -12f, -68f, -22f, 5.2f, 0.98f),
-        MountainSegment(-68f, -22f, -70f, -36f, 3.8f, 0.92f),
-        MountainSegment(-70f, -36f, -73f, -53f, 3.4f, 0.80f),
-        // Brazilian Highlands & Guiana Shield
-        MountainSegment(-48f, -12f, -43f, -23f, 5.2f, 0.36f),
-        MountainSegment(-66f, 5f, -58f, 3f, 4.4f, 0.34f),
-        // Rockies, Coast Mountains & Sierra Madre
-        MountainSegment(-153f, 63f, -135f, 59f, 4.8f, 0.86f),
-        MountainSegment(-135f, 59f, -118f, 50f, 6.0f, 0.84f),
-        MountainSegment(-118f, 50f, -108f, 39f, 7.2f, 0.88f),
-        MountainSegment(-108f, 39f, -104f, 29f, 5.8f, 0.72f),
-        MountainSegment(-104f, 29f, -97f, 18f, 4.4f, 0.76f),
-        MountainSegment(-97f, 18f, -84f, 10f, 3.0f, 0.60f),
-        // Appalachians
-        MountainSegment(-84f, 35f, -74f, 42f, 4.0f, 0.42f),
-        MountainSegment(-74f, 42f, -65f, 47f, 3.6f, 0.36f),
-        // Alps, Pyrenees, Apennines, Carpathians, Balkans
-        MountainSegment(-2f, 42.6f, 3f, 42.4f, 2.0f, 0.74f),
-        MountainSegment(6f, 45.2f, 15.5f, 47.0f, 2.6f, 0.92f),
-        MountainSegment(11f, 44f, 16f, 39f, 2.0f, 0.54f),
-        MountainSegment(18.5f, 49.2f, 26f, 45.8f, 2.8f, 0.64f),
-        MountainSegment(19f, 43f, 24f, 40f, 3.0f, 0.58f),
-        // Scandinavian Mountains
-        MountainSegment(6.5f, 60f, 18f, 68.5f, 3.5f, 0.66f),
-        // Caucasus, Anatolia & Zagros
-        MountainSegment(28f, 39f, 43f, 39.5f, 4.0f, 0.66f),
-        MountainSegment(39f, 43.5f, 48.5f, 40.5f, 2.6f, 0.90f),
-        MountainSegment(45f, 35.5f, 56f, 27.5f, 4.4f, 0.74f),
-        MountainSegment(54f, 36.5f, 66f, 35.5f, 4.6f, 0.78f),
-        // Urals
-        MountainSegment(58.5f, 52f, 60.5f, 62f, 3.4f, 0.48f),
-        MountainSegment(60.5f, 62f, 66f, 67.5f, 3.2f, 0.46f),
-        // Himalayas, Karakoram, Kunlun & Tibetan Plateau
-        MountainSegment(72f, 36f, 84f, 28.5f, 4.8f, 1.06f),
-        MountainSegment(84f, 28.5f, 97f, 28.2f, 5.0f, 1.04f),
-        MountainSegment(78f, 35.5f, 99f, 34.5f, 7.0f, 0.92f),
-        MountainSegment(97f, 33f, 102f, 25f, 4.4f, 0.78f),
-        // Tian Shan, Altai & Eastern Siberia
-        MountainSegment(71f, 41.5f, 89f, 43.5f, 4.0f, 0.84f),
-        MountainSegment(84f, 49.5f, 102f, 46.5f, 4.6f, 0.70f),
-        MountainSegment(112f, 53f, 138f, 60f, 7.2f, 0.56f),
-        MountainSegment(138f, 62f, 162f, 66f, 6.2f, 0.58f),
-        // Western Ghats & SE Asia
-        MountainSegment(73.5f, 20f, 77f, 9f, 2.4f, 0.48f),
-        MountainSegment(98f, 24f, 102f, 14f, 3.4f, 0.50f),
-        // Japanese Alps & New Guinea
-        MountainSegment(137f, 35.5f, 141f, 40.5f, 2.0f, 0.66f),
-        MountainSegment(136f, -4f, 146f, -7.5f, 2.6f, 0.78f),
-        // Africa: Atlas, Ethiopian Highlands, East African Rift, Drakensberg
-        MountainSegment(-9f, 31f, 6f, 36f, 3.0f, 0.68f),
-        MountainSegment(37.5f, 14f, 39.5f, 6.5f, 4.6f, 0.82f),
-        MountainSegment(36f, 2f, 34f, -12f, 4.2f, 0.62f),
-        MountainSegment(29.5f, -24f, 26.5f, -32f, 3.6f, 0.64f),
-        MountainSegment(15f, -10f, 16f, -18f, 4.0f, 0.44f),
+        // South America: Andes, Brazilian Highlands, Guiana Shield
+        MountainSegment(-77f, 10f, -76f, -12f, 3.8f, 0.96f),
+        MountainSegment(-76f, -12f, -68f, -22f, 5.2f, 1.02f),
+        MountainSegment(-68f, -22f, -70f, -36f, 3.6f, 0.96f),
+        MountainSegment(-70f, -36f, -73f, -53f, 3.2f, 0.84f),
+        MountainSegment(-48f, -12f, -43f, -23f, 5.0f, 0.36f),
+        MountainSegment(-66f, 5f, -58f, 3f, 4.4f, 0.36f),
+
+        // North & Central America: Alaska, Coast Mts, Rockies, Sierra Nevada, Sierra Madre, Appalachians
+        MountainSegment(-156f, 62.5f, -138f, 60f, 4.6f, 0.94f),
+        MountainSegment(-160f, 68f, -142f, 68.5f, 3.6f, 0.64f), // Brooks Range
+        MountainSegment(-135f, 59f, -118f, 50f, 5.8f, 0.88f),
+        MountainSegment(-123f, 48f, -118.5f, 36f, 3.2f, 0.78f), // Cascades & Sierra Nevada
+        MountainSegment(-118f, 50f, -106f, 37f, 6.8f, 0.92f), // Rockies
+        MountainSegment(-108f, 37f, -104f, 29f, 5.4f, 0.74f),
+        MountainSegment(-108f, 29f, -102f, 19f, 4.2f, 0.78f), // Sierra Madre Occidental
+        MountainSegment(-101f, 26f, -97f, 18f, 3.4f, 0.76f), // Sierra Madre Oriental & Volcanic Axis
+        MountainSegment(-96f, 17f, -83f, 9f, 2.8f, 0.64f),
+        MountainSegment(-84f, 35f, -74f, 42f, 3.8f, 0.42f), // Appalachians
+        MountainSegment(-74f, 42f, -64f, 47f, 3.4f, 0.38f),
+
+        // Europe: Pyrenees, Cantabrian/Betic, Alps, Apennines, Carpathians, Balkans, Scandinavia, Scotland
+        MountainSegment(-6f, 43f, -1f, 43f, 1.8f, 0.56f),
+        MountainSegment(-2f, 42.6f, 3.2f, 42.4f, 2.0f, 0.78f), // Pyrenees
+        MountainSegment(-5f, 37f, -1f, 38f, 1.8f, 0.58f), // Sierra Nevada Spain
+        MountainSegment(6f, 45.2f, 15.8f, 47.0f, 2.6f, 0.96f), // Alps
+        MountainSegment(10.5f, 44.2f, 16f, 38.8f, 2.0f, 0.58f), // Apennines
+        MountainSegment(18.5f, 49.2f, 26f, 45.8f, 2.8f, 0.66f), // Carpathians
+        MountainSegment(15.5f, 44.5f, 24.5f, 40f, 3.0f, 0.62f), // Dinaric & Balkans
+        MountainSegment(6.5f, 60f, 18.5f, 68.5f, 3.4f, 0.72f), // Scandinavian Mts
+        MountainSegment(-5.5f, 56.5f, -3.5f, 58f, 1.8f, 0.46f), // Scottish Highlands
+
+        // Middle East & Caucasus: Pontic, Taurus, Caucasus, Elburz, Zagros, Hindu Kush, Hejaz/Asir
+        MountainSegment(28f, 40.5f, 42.5f, 40.8f, 3.2f, 0.70f), // Pontic / N Anatolia
+        MountainSegment(29f, 37.2f, 43f, 38.2f, 3.2f, 0.68f), // Taurus / S Anatolia
+        MountainSegment(38.5f, 44f, 48.8f, 40.5f, 2.6f, 0.96f), // Caucasus
+        MountainSegment(49f, 36.8f, 58f, 36.2f, 2.6f, 0.84f), // Elburz
+        MountainSegment(44.5f, 36f, 56.5f, 27.5f, 4.2f, 0.78f), // Zagros
+        MountainSegment(62f, 34.5f, 73f, 36.5f, 4.2f, 0.90f), // Hindu Kush / Pamir
+        MountainSegment(36f, 28f, 44f, 14f, 2.6f, 0.64f), // Hejaz & Asir Red Sea Rim
+
+        // RUSSIA & SIBERIA (full detailed relief matching Google Earth screenshots!)
+        MountainSegment(58.5f, 51.5f, 60.5f, 62f, 3.0f, 0.56f), // Southern & Central Urals
+        MountainSegment(60.5f, 62f, 66.5f, 68.5f, 2.8f, 0.58f), // Northern & Polar Urals
+        MountainSegment(54.5f, 71f, 66f, 76.5f, 2.6f, 0.56f), // Novaya Zemlya
+        MountainSegment(82.5f, 49.5f, 92f, 51.2f, 4.4f, 0.84f), // Altai Mountains
+        MountainSegment(92f, 51.2f, 103.5f, 52.5f, 4.0f, 0.78f), // Western & Eastern Sayan
+        MountainSegment(104f, 51.5f, 118.5f, 56.5f, 4.8f, 0.64f), // Baikal & Transbaikal Highlands
+        MountainSegment(90f, 68.5f, 104f, 68.5f, 4.6f, 0.54f), // Putorana Plateau Escarpment
+        MountainSegment(94f, 59f, 112f, 66f, 6.8f, 0.42f), // Central Siberian Plateau Ridges
+        MountainSegment(118.5f, 56.5f, 136f, 55.8f, 4.4f, 0.68f), // Stanovoy Range
+        MountainSegment(127f, 69.5f, 134f, 64.5f, 3.8f, 0.74f), // Verkhoyansk Range North
+        MountainSegment(134f, 64.5f, 139.5f, 61.5f, 3.8f, 0.72f), // Verkhoyansk Range South
+        MountainSegment(135.5f, 68.5f, 149f, 63.5f, 4.2f, 0.82f), // Chersky Range
+        MountainSegment(149f, 62.5f, 166f, 65.5f, 5.2f, 0.66f), // Kolyma Highlands
+        MountainSegment(166f, 65.5f, 178f, 66.5f, 4.2f, 0.60f), // Chukotka Mountains
+        MountainSegment(156.5f, 51.5f, 162.5f, 59.8f, 2.6f, 0.86f), // Kamchatka Volcanic Spine
+        MountainSegment(132.5f, 43.5f, 140f, 51.5f, 2.8f, 0.58f), // Sikhote-Alin
+
+        // Central & High Asia: Himalayas, Karakoram, Kunlun, Tian Shan, Qilian, Hengduan
+        MountainSegment(72f, 36.2f, 84f, 28.5f, 4.4f, 1.12f), // Karakoram & West Himalayas
+        MountainSegment(84f, 28.5f, 97f, 28.2f, 4.6f, 1.10f), // Central & East Himalayas
+        MountainSegment(76f, 36.5f, 98f, 35.8f, 4.6f, 0.96f), // Kunlun & Qilian
+        MountainSegment(97f, 33.5f, 102.5f, 24.5f, 4.2f, 0.86f), // Hengduan Mts
+        MountainSegment(70.5f, 41.2f, 90f, 43.5f, 3.8f, 0.90f), // Tian Shan
+        MountainSegment(98f, 47f, 108f, 46.5f, 4.5f, 0.62f), // Khangai / Mongolian Altai
+
+        // South, East & SE Asia: Western Ghats, Indochina, Japan, Taiwan, Borneo, Sumatra, New Guinea
+        MountainSegment(73.5f, 20f, 77f, 9f, 2.2f, 0.50f), // Western Ghats
+        MountainSegment(98f, 24f, 102f, 14f, 3.4f, 0.54f), // Shan / Annamite
+        MountainSegment(137f, 35.5f, 141.5f, 41f, 2.0f, 0.72f), // Japanese Alps
+        MountainSegment(96f, 4.5f, 105f, -5.8f, 2.0f, 0.62f), // Sumatra Barisan
+        MountainSegment(115f, 2f, 117.5f, 6f, 2.2f, 0.58f), // Borneo Kinabalu / Crocker
+        MountainSegment(135.5f, -3.8f, 147.5f, -8.5f, 2.8f, 0.86f), // New Guinea Central Cordillera
+
+        // Africa: Atlas, Tibesti, Hoggar, Ethiopian Highlands, East African Rift, Drakensberg, Madagascar
+        MountainSegment(-9f, 31f, 7.5f, 36.2f, 2.8f, 0.74f), // Atlas
+        MountainSegment(16.5f, 21.5f, 19.5f, 19.5f, 2.6f, 0.68f), // Tibesti Massif
+        MountainSegment(4.5f, 23.5f, 7.5f, 22.5f, 2.8f, 0.56f), // Hoggar / Ahaggar
+        MountainSegment(37.5f, 14.5f, 39.5f, 6.5f, 4.4f, 0.86f), // Ethiopian Highlands
+        MountainSegment(35.8f, 2f, 33.8f, -12.5f, 4.0f, 0.66f), // East African Rift
+        MountainSegment(29.8f, -23.5f, 26.5f, -32.2f, 3.4f, 0.68f), // Drakensberg
+        MountainSegment(46.5f, -16f, 47.2f, -23.5f, 2.4f, 0.54f), // Madagascar Highlands
+        MountainSegment(14.5f, -10f, 16f, -18f, 3.8f, 0.46f), // Angolan Escarpment
+
         // Australia & New Zealand
-        MountainSegment(145f, -17f, 151.5f, -31f, 3.4f, 0.48f),
-        MountainSegment(151.5f, -31f, 146.5f, -37.5f, 3.0f, 0.54f),
-        MountainSegment(172.5f, -41.5f, 167.5f, -45.5f, 2.1f, 0.76f),
+        MountainSegment(145f, -17f, 151.5f, -31f, 3.2f, 0.50f),
+        MountainSegment(151.5f, -31f, 146.5f, -37.5f, 2.8f, 0.60f),
+        MountainSegment(172.5f, -41.5f, 167.5f, -45.5f, 2.1f, 0.84f), // Southern Alps NZ
+
         // Antarctica: Peninsula, Ellsworth (Vinson), Transantarctic & East Antarctic Dome
-        MountainSegment(-60f, -64f, -72f, -74f, 4.0f, 0.76f),
-        MountainSegment(-86f, -78.5f, -81f, -80.5f, 4.5f, 0.82f),
-        MountainSegment(-42f, -83f, 150f, -84.5f, 6.5f, 0.70f),
-        MountainSegment(152f, -83.5f, 168f, -72f, 5.5f, 0.76f),
+        MountainSegment(-60f, -64f, -72f, -74f, 4.0f, 0.78f),
+        MountainSegment(-86f, -78.5f, -81f, -80.5f, 4.5f, 0.84f),
+        MountainSegment(-42f, -83f, 150f, -84.5f, 6.5f, 0.72f),
+        MountainSegment(152f, -83.5f, 168f, -72f, 5.5f, 0.78f),
         MountainSegment(40f, -76f, 115f, -77f, 9.5f, 0.58f)
     )
 
-    private val ARID_REGIONS = listOf(
-        BiomeRegion(10f, 23f, 28f, 10f, 1.00f),      // Sahara
-        BiomeRegion(45f, 23f, 13f, 10f, 0.98f),      // Arabian Desert
-        BiomeRegion(57f, 31f, 11f, 7f, 0.82f),       // Iranian / Karakum / Kyzylkum
-        BiomeRegion(95f, 42f, 18f, 7f, 0.86f),       // Gobi & Taklamakan
-        BiomeRegion(71f, 27f, 6f, 5f, 0.76f),        // Thar
-        BiomeRegion(131f, -25f, 17f, 8.5f, 0.92f),   // Australian Outback
-        BiomeRegion(18f, -24f, 8.5f, 7.5f, 0.84f),   // Namib & Kalahari
-        BiomeRegion(-112f, 32f, 9f, 7.5f, 0.82f),    // Sonoran / Mojave / Great Basin
-        BiomeRegion(-69f, -23f, 4f, 8f, 0.88f),      // Atacama
-        BiomeRegion(-68f, -44f, 5.5f, 7.5f, 0.62f),  // Patagonia steppe
-        BiomeRegion(45f, 6f, 7f, 6f, 0.72f)          // Horn of Africa arid belt
+    // Elevated continental plateaus & shields (gives authentic Google Earth raised relief blocks)
+    private val PLATEAU_REGIONS = listOf(
+        PlateauRegion(88f, 33.2f, 11.5f, 4.6f, 0.56f),    // Tibetan Plateau
+        PlateauRegion(104f, 64.5f, 14.5f, 5.8f, 0.26f),   // Central Siberian Plateau (Russia!)
+        PlateauRegion(105f, 44.5f, 12.5f, 4.8f, 0.22f),   // Mongolian Plateau
+        PlateauRegion(54f, 32f, 8.5f, 4.5f, 0.28f),       // Iranian Plateau
+        PlateauRegion(34f, 39f, 6.2f, 2.4f, 0.24f),       // Anatolian Plateau
+        PlateauRegion(-112f, 38.5f, 7.5f, 5.0f, 0.26f),   // Colorado Plateau & Great Basin
+        PlateauRegion(-102f, 23.5f, 4.4f, 5.4f, 0.26f),   // Mexican Central Plateau
+        PlateauRegion(-68.5f, -18f, 3.0f, 4.8f, 0.42f),   // Andean Altiplano
+        PlateauRegion(-47f, -15f, 8.8f, 7.6f, 0.14f),     // Brazilian Highlands
+        PlateauRegion(39f, 9.5f, 4.4f, 4.0f, 0.30f),      // Ethiopian Highlands
+        PlateauRegion(24.5f, -26f, 7.2f, 6.2f, 0.20f),    // Southern African Highveld
+        PlateauRegion(77f, 17f, 4.2f, 5.2f, 0.16f),       // Deccan Plateau
+        PlateauRegion(-72f, 54f, 12.5f, 6.0f, 0.14f)      // Canadian Shield Uplands
     )
 
-    private val RAINFOREST_REGIONS = listOf(
-        BiomeRegion(-62f, -4f, 16f, 10f, 1.00f),     // Amazon Basin
-        BiomeRegion(21f, 0f, 12f, 7.5f, 0.96f),      // Congo Basin
-        BiomeRegion(112f, 0f, 22f, 10f, 0.94f),      // Maritime SE Asia & New Guinea
-        BiomeRegion(-84f, 11f, 8f, 6f, 0.82f)        // Central America
+    // Authentic Google Earth satellite surface pigment zones (matched to the 8 screenshots!)
+    private val SURFACE_ZONES = listOf(
+        // --- Deserts & Arid Plateaus ---
+        // Sahara luminous warm peach-sand
+        SurfacePigmentZone(10f, 23.5f, 27.5f, 9.2f, 218f, 188f, 158f, 0.96f),
+        // Sahara dark volcanic massifs (Tibesti, Hoggar/Ahaggar, Aïr)
+        SurfacePigmentZone(18f, 21f, 3.8f, 2.8f, 120f, 102f, 94f, 0.72f),
+        SurfacePigmentZone(6f, 23.5f, 4.2f, 3.0f, 126f, 108f, 98f, 0.65f),
+        // Arabian Peninsula salmon-cream sand + dark basaltic Hejaz/Asir edge
+        SurfacePigmentZone(46f, 22.5f, 11.5f, 8.8f, 214f, 176f, 150f, 0.94f),
+        SurfacePigmentZone(39.5f, 22.5f, 3.2f, 7.2f, 134f, 114f, 104f, 0.56f),
+        // Iranian / Karakum / Kyzylkum / Kazakh steppe
+        SurfacePigmentZone(57f, 32f, 10.5f, 6.8f, 188f, 166f, 142f, 0.84f),
+        SurfacePigmentZone(64f, 44.5f, 15.5f, 6.8f, 184f, 164f, 138f, 0.82f),
+        // Taklamakan & Gobi pale sand-tan (Photos #2 & #7)
+        SurfacePigmentZone(83f, 39.5f, 8.5f, 3.6f, 214f, 194f, 162f, 0.92f),
+        SurfacePigmentZone(103f, 42.5f, 14.5f, 6.2f, 192f, 172f, 146f, 0.84f),
+        // Tibetan Plateau cool dusty tan-gray (Photos #2 & #7)
+        SurfacePigmentZone(88f, 33.2f, 12.2f, 4.8f, 178f, 160f, 144f, 0.82f),
+        // Thar Desert
+        SurfacePigmentZone(71f, 27f, 5.2f, 4.5f, 198f, 174f, 144f, 0.76f),
+        // Australian Outback iconic terracotta-rust red (Photo #5!)
+        SurfacePigmentZone(131.5f, -24.5f, 16.5f, 8.0f, 180f, 114f, 92f, 0.92f),
+        // Lake Eyre / Central Australian pale salt basin
+        SurfacePigmentZone(137.5f, -28.5f, 4.2f, 3.2f, 210f, 190f, 168f, 0.55f),
+        // Southern Africa: Namib, Kalahari, Karoo dusty ochre-rose (Photo #3)
+        SurfacePigmentZone(19.5f, -25.5f, 8.5f, 7.5f, 174f, 138f, 116f, 0.80f),
+        // Horn of Africa arid rose-ochre
+        SurfacePigmentZone(45.5f, 6.5f, 6.5f, 5.5f, 178f, 138f, 118f, 0.76f),
+        // North America: Sonoran / Mojave / Great Basin / Western Plains (Photo #6)
+        SurfacePigmentZone(-111.5f, 33.5f, 9.5f, 8.2f, 176f, 150f, 124f, 0.82f),
+        SurfacePigmentZone(-103f, 41f, 8.5f, 8.0f, 146f, 134f, 108f, 0.56f), // Great Plains dry tan-olive
+        // South America: Andes dry taupe, Atacama, Altiplano/Salar, Patagonia, NE Brazil Caatinga (Photo #1)
+        SurfacePigmentZone(-69.5f, -21.5f, 4.6f, 9.5f, 182f, 158f, 138f, 0.86f),
+        SurfacePigmentZone(-67.5f, -20.2f, 2.2f, 2.2f, 224f, 218f, 206f, 0.62f), // Salar de Uyuni glint
+        SurfacePigmentZone(-68.5f, -43.5f, 5.2f, 7.5f, 142f, 124f, 108f, 0.68f), // Patagonia
+        SurfacePigmentZone(-40f, -9f, 5.8f, 5.2f, 118f, 108f, 82f, 0.54f),       // Caatinga NE Brazil
+
+        // --- Lush Rainforests & River Basins ---
+        // Amazon Basin deep satellite emerald (Photo #1)
+        SurfacePigmentZone(-62f, -4f, 16.5f, 10.5f, 42f, 76f, 48f, 0.94f),
+        // Congo Basin deep equatorial forest (Photo #3)
+        SurfacePigmentZone(21.5f, -0.5f, 11.5f, 7.5f, 46f, 78f, 50f, 0.90f),
+        // Maritime SE Asia, Borneo, Sumatra, New Guinea (Photo #5)
+        SurfacePigmentZone(112f, 0f, 23f, 10.5f, 48f, 82f, 50f, 0.88f),
+        SurfacePigmentZone(141f, -5.5f, 9.5f, 4.5f, 44f, 78f, 48f, 0.90f),
+        // Nile Valley & Delta fertile green strip
+        SurfacePigmentZone(31.2f, 29.8f, 2.0f, 2.8f, 64f, 94f, 56f, 0.72f),
+
+        // --- Russia, Siberia & Boreal Nuances (Photos #2, #4, #7, #8) ---
+        // West Siberian Plain muted cool spruce-moss lowlands
+        SurfacePigmentZone(74f, 61.5f, 13.5f, 6.8f, 58f, 82f, 68f, 0.68f),
+        // Central Siberian Plateau warm olive-brown elevated taiga/rock
+        SurfacePigmentZone(104f, 64.5f, 15.0f, 6.2f, 84f, 86f, 68f, 0.66f),
+        // Eastern Siberia (Verkhoyansk/Chersky/Kolyma) cool brown-slate alpine taiga
+        SurfacePigmentZone(142f, 65f, 18.0f, 6.0f, 92f, 88f, 76f, 0.64f),
+        // Northern Canadian Shield mottled dark olive-gray
+        SurfacePigmentZone(-82f, 56f, 22f, 7.5f, 72f, 82f, 68f, 0.56f)
     )
 
     fun computeDatasetFingerprint(doc: WorldMapDocument): String {
@@ -255,10 +357,6 @@ object WorldTextureBaker {
         )
     }
 
-    /**
-     * Bakes a crisp regional HD tile (1/8 x 1/4 of the globe, equivalent to 4096x2048 global
-     * resolution in Ultra/High) with anti-aliased alpha coastlines and micro-relief built in.
-     */
     suspend fun bakeRegionalTile(
         doc: WorldMapDocument,
         base: BaseMapTextures,
@@ -316,8 +414,7 @@ object WorldTextureBaker {
     }
 
     /**
-     * Bakes true geographic coastal bathymetry directly from Natural Earth polygons:
-     * preserves ORBE's beloved deep navy palette and smooth continental shelves.
+     * PRESERVED UNCHANGED: true geographic coastal bathymetry & deep navy ocean palette.
      */
     private suspend fun bakeBathymetryInternal(doc: WorldMapDocument, w: Int, h: Int): Bitmap {
         val maskBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
@@ -394,12 +491,11 @@ object WorldTextureBaker {
     }
 
     /**
-     * Bakes an arbitrary world-space rectangle (entire globe OR a single HD regional tile)
-     * into an ARGB_8888 bitmap with:
-     * 1. Crisp anti-aliased alpha coastlines (eliminating per-frame Canvas.clipPath)
-     * 2. Azimuthal polar UV mapping for Antarctica (eliminating horizontal stretching)
-     * 3. Geographically faithful mountain ranges, biomes, and directional NW->SE hillshade
-     * 4. Pre-applied subtle per-country shade whisper (eliminating 177 drawPath calls/frame)
+     * Bakes Google Earth-inspired satellite terrain relief with:
+     * 1. Crisp anti-aliased alpha coastlines
+     * 2. Multi-scale eroded mountain ridges + continental plateaus (including full Russian relief)
+     * 3. Natural satellite pigments matched to real continental imagery
+     * 4. Strong 3D directional NW -> SE hillshade + valley crevice occlusion + warm/cool lighting
      */
     private suspend fun bakeTerrainRegionInternal(
         doc: WorldMapDocument,
@@ -412,7 +508,6 @@ object WorldTextureBaker {
         val sx = w / region.width
         val sy = h / region.height
 
-        // Exact anti-aliased coastline alpha mask
         val exactMaskBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
         val exactCanvas = Canvas(exactMaskBmp)
         exactCanvas.scale(sx, sy)
@@ -427,7 +522,6 @@ object WorldTextureBaker {
         exactMaskBmp.getPixels(maskPx, 0, w, 0, 0, w, h)
         exactMaskBmp.recycle()
 
-        // Extract exact alpha and dilate active computation by 1px for smooth coastal hillshade normals
         val exactAlpha = IntArray(w * h) { i -> (maskPx[i] ushr 24) and 0xFF }
         val activeMask = BooleanArray(w * h)
         for (y in 0 until h) {
@@ -458,7 +552,7 @@ object WorldTextureBaker {
         val invSx = region.width / w
         val invSy = region.height / h
 
-        // Pass 1: Elevation + geographically faithful biomes + non-stretched polar mapping
+        // Pass 1: Unified elevation + Google Earth satellite biome color
         for (y in 0 until h) {
             if ((y and 31) == 0) coroutineContext.ensureActive()
             val wy = region.top + (y + 0.5f) * invSy
@@ -470,24 +564,23 @@ object WorldTextureBaker {
                 val wx = region.left + (x + 0.5f) * invSx
                 val (lon, lat) = GeoMath.invert(doc.k, doc.dx, doc.dy, wx, wy)
 
-                // World-locked detail sampling so global map & HD regional tiles align seamlessly
                 val detVal = sampleDetailSeamless(wx, wy, detPx, detW, detH, highDetailPass)
                 val elev = computeElevation(lon, lat, detVal, highDetailPass)
                 heightBuf[idx] = elev
 
                 val isAntarctica = lat < -60.5f
-                val isGreenland = lon in -72f..-14f && lat > 59.5f
+                val isGreenland = lon in -73f..-12f && lat > 59.5f
                 baseRgb[idx] = when {
                     isAntarctica -> computeAntarcticaColor(lon, lat, elev, detVal, icePx, iceW, iceH)
-                    isGreenland -> computeGreenlandColor(lon, lat, elev, detVal, icePx, iceW, iceH)
-                    else -> computeBiomeColor(lon, lat, elev, detVal, highDetailPass)
+                    isGreenland -> computeGreenlandColor(lon, lat, elev, detVal, exactAlpha, x, y, w, h, icePx, iceW, iceH)
+                    else -> computeSatelliteBiomeColor(lon, lat, elev, detVal, highDetailPass)
                 }
             }
         }
 
-        // Pass 2: Directional NW -> SE topographic hillshade + alpha-masked coastlines
+        // Pass 2: Pronounced 3D Google Earth NW -> SE topographic hillshade + valley occlusion
         val outPixels = IntArray(w * h)
-        val slopeScale = if (highDetailPass) 5.2f else 4.5f
+        val slopeScale = if (highDetailPass) 7.4f else 6.4f
         for (y in 0 until h) {
             if ((y and 31) == 0) coroutineContext.ensureActive()
             val rowOff = y * w
@@ -506,34 +599,46 @@ object WorldTextureBaker {
                 val c = baseRgb[idx]
                 val xL = max(0, x - 1)
                 val xR = min(w - 1, x + 1)
-                val dzdx = (heightBuf[rowOff + xR] - heightBuf[rowOff + xL]) * slopeScale
-                val dzdy = (heightBuf[yDn + x] - heightBuf[yUp + x]) * slopeScale
+                val hC = heightBuf[idx]
+                val hL = heightBuf[rowOff + xL]
+                val hR = heightBuf[rowOff + xR]
+                val hU = heightBuf[yUp + x]
+                val hD = heightBuf[yDn + x]
+
+                val dzdx = (hR - hL) * slopeScale
+                val dzdy = (hD - hU) * slopeScale
 
                 val nx = -dzdx
                 val ny = -dzdy
                 val nz = 1.0f
                 val invLen = 1f / sqrt(nx * nx + ny * ny + nz * nz)
-                val ndl = ((nx * -0.62f + ny * -0.62f + nz * 0.48f) * invLen).coerceIn(0f, 1f)
+                // Primary sun from NW (azimuth ~315 deg, altitude ~34 deg) for dramatic 3D ridge definition
+                val ndl = ((nx * -0.64f + ny * -0.64f + nz * 0.42f) * invLen).coerceIn(0f, 1f)
+
+                // Local Laplacian curvature -> subtle ambient darkening in canyons/valleys, crispness on crests
+                val laplacian = (hC - (hL + hR + hU + hD) * 0.25f).coerceIn(-0.08f, 0.08f)
+                val crevice = (laplacian * 2.4f).coerceIn(-0.14f, 0.14f)
 
                 val wx = region.left + (x + 0.5f) * invSx
                 val detLuma = sampleDetailSeamless(wx, wy, detPx, detW, detH, highDetailPass) - 0.5f
+                val detailWeight = if (highDetailPass) 0.26f else 0.19f
 
-                val detailWeight = if (highDetailPass) 0.28f else 0.21f
-                val shadeDelta = (ndl - 0.48f) * 1.15f + detLuma * detailWeight
-                val shadeMul = (1.0f + shadeDelta).coerceIn(0.66f, 1.30f)
+                val shadeDelta = (ndl - 0.43f) * 1.42f + crevice + detLuma * detailWeight
+                val shadeMul = (1.0f + shadeDelta).coerceIn(0.54f, 1.38f)
 
                 var r = ((c shr 16) and 0xFF) * shadeMul
                 var g = ((c shr 8) and 0xFF) * shadeMul
                 var b = (c and 0xFF) * shadeMul
 
-                if (shadeDelta < -0.04f) {
-                    val cool = (-shadeDelta * 16f).coerceAtMost(13f)
+                // Subtle cool sky scatter in deep mountain shadows & warm sun bounce on sunlit slopes
+                if (shadeDelta < -0.05f) {
+                    val cool = (-shadeDelta * 18f).coerceAtMost(16f)
                     b += cool
-                    g += cool * 0.35f
-                } else if (shadeDelta > 0.08f) {
-                    val warm = (shadeDelta * 13f).coerceAtMost(11f)
+                    g += cool * 0.42f
+                } else if (shadeDelta > 0.09f) {
+                    val warm = (shadeDelta * 14f).coerceAtMost(13f)
                     r += warm
-                    g += warm * 0.65f
+                    g += warm * 0.70f
                 }
 
                 outPixels[idx] = (alpha shl 24) or
@@ -546,8 +651,7 @@ object WorldTextureBaker {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(outPixels, 0, w, 0, 0, w, h)
 
-        // Pass 3: Bake ultra-subtle per-country political tint via SRC_ATOP (preserves exact alpha coastlines!)
-        // Eliminates drawing ~177 separate country paths on every pan/zoom frame.
+        // Pass 3: Whisper-subtle per-country political tint via SRC_ATOP (keeps satellite realism clean)
         val outCanvas = Canvas(out)
         outCanvas.scale(sx, sy)
         outCanvas.translate(-region.left, -region.top)
@@ -559,14 +663,14 @@ object WorldTextureBaker {
         for (i in countries.indices) {
             val country = countries[i]
             if (!country.bbox.intersects(region)) continue
-            if (country.id == "ATA") continue // Keep Antarctica glacial sheet pure
+            if (country.id == "ATA" || country.id == "GRL") continue
             val shift = GeoMath.shade(country.id)
             if (shift != 0) {
-                val a = (abs(shift) * 2).coerceIn(4, 15)
+                val a = (abs(shift) * 2).coerceIn(3, 11)
                 tintPaint.color = if (shift > 0) {
-                    (a shl 24) or 0x00F6F2E0
+                    (a shl 24) or 0x00F6F2E4
                 } else {
-                    (a shl 24) or 0x000A1B16
+                    (a shl 24) or 0x000A1614
                 }
                 outCanvas.drawPath(country.fillPath, tintPaint)
             }
@@ -576,10 +680,6 @@ object WorldTextureBaker {
         return out
     }
 
-    /**
-     * World-locked seamless texture sampler (with bilinear interpolation on high-detail pass)
-     * so regional HD tiles match global relief edges without any seam.
-     */
     private fun sampleDetailSeamless(
         wx: Float,
         wy: Float,
@@ -588,16 +688,15 @@ object WorldTextureBaker {
         detH: Int,
         highDetailPass: Boolean
     ): Float {
-        // Primary topographic ridge scale + sharper micro-grain on regional HD tiles
-        val u1 = wx * 0.48f
-        val v1 = wy * 0.48f
+        val u1 = wx * 0.52f
+        val v1 = wy * 0.52f
         val s1 = sampleMirrorBilinearGreen(detPx, detW, detH, u1, v1)
         if (!highDetailPass) return s1
 
-        val u2 = wx * 1.45f + 137f
-        val v2 = wy * 1.45f + 71f
+        val u2 = wx * 1.60f + 137f
+        val v2 = wy * 1.60f + 71f
         val s2 = sampleMirrorBilinearGreen(detPx, detW, detH, u2, v2)
-        return s1 * 0.62f + s2 * 0.38f
+        return s1 * 0.60f + s2 * 0.40f
     }
 
     private fun sampleMirrorBilinearGreen(px: IntArray, w: Int, h: Int, u: Float, v: Float): Float {
@@ -625,8 +724,7 @@ object WorldTextureBaker {
     }
 
     /**
-     * Polar azimuthal Antarctica texturing (zero horizontal stretching at high southern latitudes!),
-     * realistic ice shelves (Ross & Filchner-Ronne), East Antarctic dome, and subtle rock outcrops.
+     * Polar azimuthal Antarctica texturing (zero horizontal stretching at high southern latitudes).
      */
     private fun computeAntarcticaColor(
         lon: Float,
@@ -652,49 +750,53 @@ object WorldTextureBaker {
         val ig = ((ic shr 8) and 0xFF).toFloat()
         val ib = (ic and 0xFF).toFloat()
 
-        // Smooth glacial macro variation in polar azimuthal space (no horizontal banding)
         val polarNoise = fbm(polarX * 0.22f + 3.4f, polarY * 0.22f - 1.7f, 3)
 
-        // Subtle blue-grey tint on major floating ice shelves (Ross & Filchner-Ronne)
         val isRossShelf = (lon > 160f || lon < -148f) && lat < -77.5f && lat > -85.5f
         val isRonneShelf = lon in -65f..-32f && lat < -74.5f && lat > -82.5f
         val shelfFactor = if (isRossShelf || isRonneShelf) 0.34f else 0f
 
-        // Blend polar ice texture into natural muted glacial white-blue (never blinding flat white)
-        var r = lerp(176f, ir * 0.92f, 0.55f) + (polarNoise - 0.5f) * 20f + elev * 16f
-        var g = lerp(196f, ig * 0.95f, 0.55f) + (polarNoise - 0.5f) * 18f + elev * 14f
-        var b = lerp(212f, ib * 0.98f, 0.55f) + (polarNoise - 0.5f) * 14f + elev * 12f
+        var r = lerp(188f, ir * 0.94f, 0.50f) + (polarNoise - 0.5f) * 18f + elev * 14f
+        var g = lerp(204f, ig * 0.96f, 0.50f) + (polarNoise - 0.5f) * 16f + elev * 12f
+        var b = lerp(218f, ib * 0.98f, 0.50f) + (polarNoise - 0.5f) * 14f + elev * 10f
 
         if (shelfFactor > 0f) {
-            r = lerp(r, 154f, shelfFactor)
-            g = lerp(g, 182f, shelfFactor)
-            b = lerp(b, 204f, shelfFactor)
+            r = lerp(r, 158f, shelfFactor)
+            g = lerp(g, 184f, shelfFactor)
+            b = lerp(b, 206f, shelfFactor)
         }
 
-        // Exposed dark slate rock ridges on Antarctic Peninsula & Transantarctic peaks
-        if (elev > 0.62f) {
-            val nunatak = smoothstep(0.62f, 0.92f, elev) * (0.45f + detVal * 0.55f)
-            r = lerp(r, 118f, nunatak * 0.60f)
-            g = lerp(g, 130f, nunatak * 0.60f)
-            b = lerp(b, 144f, nunatak * 0.60f)
+        if (elev > 0.60f) {
+            val nunatak = smoothstep(0.60f, 0.90f, elev) * (0.45f + detVal * 0.55f)
+            r = lerp(r, 108f, nunatak * 0.68f)
+            g = lerp(g, 118f, nunatak * 0.68f)
+            b = lerp(b, 130f, nunatak * 0.68f)
         }
 
         return (0xFF shl 24) or
-            (r.toInt().coerceIn(124, 228) shl 16) or
-            (g.toInt().coerceIn(144, 236) shl 8) or
-            b.toInt().coerceIn(162, 244)
+            (r.toInt().coerceIn(112, 236) shl 16) or
+            (g.toInt().coerceIn(124, 240) shl 8) or
+            b.toInt().coerceIn(138, 244)
     }
 
+    /**
+     * Google Earth-faithful Greenland (Photo #4): luminous ivory-white central ice dome
+     * ringed by crisp dark grey-brown rocky coastal fjords!
+     */
     private fun computeGreenlandColor(
         lon: Float,
         lat: Float,
         elev: Float,
         detVal: Float,
+        exactAlpha: IntArray,
+        x: Int,
+        y: Int,
+        w: Int,
+        h: Int,
         icePx: IntArray,
         iceW: Int,
         iceH: Int
     ): Int {
-        // Cosine-latitude compensation avoids horizontal stretching near 70-82 N
         val cosLat = cos(lat * DEG_TO_RAD).coerceAtLeast(0.18f)
         val u = lon * cosLat * 24f + 256f
         val v = lat * 24f + 256f
@@ -706,24 +808,40 @@ object WorldTextureBaker {
         val ig = ((ic shr 8) and 0xFF).toFloat()
         val ib = (ic and 0xFF).toFloat()
 
-        // Coastal rocky tundra rim around southern Greenland edges
-        val coastalRim = smoothstep(66f, 60f, lat) * 0.55f
-        var r = lerp(172f, ir * 0.91f, 0.55f) + elev * 14f + (detVal - 0.5f) * 14f
-        var g = lerp(192f, ig * 0.94f, 0.55f) + elev * 14f + (detVal - 0.5f) * 14f
-        var b = lerp(206f, ib * 0.97f, 0.55f) + elev * 12f + (detVal - 0.5f) * 10f
+        // Detect proximity to coast for authentic dark rocky fjord rim around Greenland
+        val step = if (w >= 512) 4 else 2
+        var coastHits = 0
+        val dirs = arrayOf(-step to 0, step to 0, 0 to -step, 0 to step, -step to -step, step to step)
+        for ((dx, dy) in dirs) {
+            val sx = (x + dx).coerceIn(0, w - 1)
+            val sy = (y + dy).coerceIn(0, h - 1)
+            if (exactAlpha[sy * w + sx] < 120) coastHits++
+        }
+        val fjordNoise = fbm(lon * cosLat * 0.45f + 2.1f, lat * 0.45f - 1.3f, 2)
+        val coastalRock = ((coastHits / 3.2f) * (0.65f + fjordNoise * 0.6f) + smoothstep(63.5f, 59.8f, lat) * 0.48f)
+            .coerceIn(0f, 1f)
 
-        if (coastalRim > 0.05f) {
-            r = lerp(r, 126f, coastalRim)
-            g = lerp(g, 140f, coastalRim)
-            b = lerp(b, 134f, coastalRim)
+        var r = lerp(228f, ir, 0.28f) + (detVal - 0.5f) * 10f
+        var g = lerp(233f, ig, 0.28f) + (detVal - 0.5f) * 10f
+        var b = lerp(234f, ib, 0.28f) + (detVal - 0.5f) * 8f
+
+        if (coastalRock > 0.08f) {
+            val rockK = smoothstep(0.08f, 0.72f, coastalRock)
+            r = lerp(r, 98f + (detVal - 0.5f) * 26f, rockK)
+            g = lerp(g, 102f + (detVal - 0.5f) * 24f, rockK)
+            b = lerp(b, 98f + (detVal - 0.5f) * 20f, rockK)
         }
 
         return (0xFF shl 24) or
-            (r.toInt().coerceIn(115, 226) shl 16) or
-            (g.toInt().coerceIn(130, 234) shl 8) or
-            b.toInt().coerceIn(136, 240)
+            (r.toInt().coerceIn(78, 244) shl 16) or
+            (g.toInt().coerceIn(82, 246) shl 8) or
+            b.toInt().coerceIn(82, 248)
     }
 
+    /**
+     * Multi-scale continental elevation combining sharp eroded mountain ridges (ridged multifractal),
+     * broad continental plateaus (Tibet, Central Siberia, Iran, Brazil, Rockies), and lowland plains.
+     */
     private fun computeElevation(
         lon: Float,
         lat: Float,
@@ -733,7 +851,7 @@ object WorldTextureBaker {
         var mountain = 0f
         for (i in MOUNTAIN_RANGES.indices) {
             val seg = MOUNTAIN_RANGES[i]
-            val pad = seg.widthDeg * 2.2f
+            val pad = seg.widthDeg * 2.25f
             if (lon < min(seg.lon1, seg.lon2) - pad || lon > max(seg.lon1, seg.lon2) + pad) continue
             if (lat < min(seg.lat1, seg.lat2) - pad || lat > max(seg.lat1, seg.lat2) + pad) continue
 
@@ -745,28 +863,56 @@ object WorldTextureBaker {
             }
         }
 
-        // Latitude-compensated coordinates prevent stretched ridges near poles
+        var plateau = 0f
+        for (i in PLATEAU_REGIONS.indices) {
+            val p = PLATEAU_REGIONS[i]
+            val dx = (lon - p.lon) / p.rx
+            val dy = (lat - p.lat) / p.ry
+            val d2 = dx * dx + dy * dy
+            if (d2 < 2.6f) {
+                // Flat-topped steep-edged plateau curve (super-Gaussian)
+                val w = exp(-(d2 * d2) * 0.95f) * p.lift
+                if (w > plateau) plateau = w
+            }
+        }
+
+        // Keep West Siberian Plain genuinely low and flat for crisp contrast with Urals & Central Siberia
+        var lowlandSuppress = 1f
+        val wspDx = (lon - 74f) / 12.5f
+        val wspDy = (lat - 61.5f) / 6.5f
+        val wspD2 = wspDx * wspDx + wspDy * wspDy
+        if (wspD2 < 1.8f) {
+            lowlandSuppress = 1f - 0.55f * exp(-wspD2 * 1.4f)
+        }
+
         val cosLat = cos(lat * DEG_TO_RAD).coerceAtLeast(0.22f)
         val gx = lon * cosLat
         val gy = lat
 
-        val r1 = 1f - abs(fbm(gx * 0.16f + 5.2f, gy * 0.16f + 1.9f, 3) * 2f - 1f)
-        val r2 = 1f - abs(fbm(gx * 0.42f - 2.1f, gy * 0.42f + 7.4f, if (highDetailPass) 3 else 2) * 2f - 1f)
-        val ridge = r1 * 0.64f + r2 * 0.36f
-        val gentleHills = fbm(gx * 0.09f + 11f, gy * 0.09f - 4f, 3) * 0.21f
+        // Multi-octave ridged multifractal for realistic Google Earth mountain spines & dendritic valleys
+        val r1 = 1f - abs(fbm(gx * 0.17f + 5.2f, gy * 0.17f + 1.9f, 3) * 2f - 1f)
+        val r2 = 1f - abs(fbm(gx * 0.44f - 2.1f, gy * 0.44f + 7.4f, if (highDetailPass) 3 else 2) * 2f - 1f)
+        val r3 = if (highDetailPass) {
+            1f - abs(vnoise(gx * 1.12f + 13.7f, gy * 1.12f - 5.3f) * 2f - 1f)
+        } else {
+            r2
+        }
+        val ridge = r1 * 0.52f + r2 * 0.34f + r3 * 0.14f
+        val sharpRidge = ridge * ridge
 
-        val sculptedMountain = mountain * (0.48f + 0.74f * ridge * ridge)
-        val detailAmp = if (highDetailPass) 0.14f + mountain * 0.22f else 0.10f + mountain * 0.18f
-        return (gentleHills + sculptedMountain + (detVal - 0.5f) * detailAmp).coerceIn(0f, 1.25f)
+        val gentleHills = fbm(gx * 0.095f + 11f, gy * 0.095f - 4f, 3) * 0.16f * lowlandSuppress
+        val plateauCarve = plateau * (0.76f + 0.36f * r1)
+        val sculptedMountain = mountain * (0.44f + 0.84f * sharpRidge)
+        val detailAmp = if (highDetailPass) 0.14f + (mountain + plateau * 0.6f) * 0.24f else 0.10f + (mountain + plateau * 0.5f) * 0.19f
+
+        return (gentleHills + max(plateauCarve, sculptedMountain) + min(plateauCarve, sculptedMountain) * 0.28f + (detVal - 0.5f) * detailAmp)
+            .coerceIn(0f, 1.32f)
     }
 
     /**
      * Read-only elevation estimator in meters derived from ORBE's unified macro relief model.
-     * Used by the Etapa 2.5 Geographic Relief Atlas so physical country profiles stay coherent
-     * with the rendered topographic model without altering a single pixel of the baked map.
      */
     fun sampleModelElevationMeters(lon: Float, lat: Float): Int {
-        // Known major continental endorheic depressions below sea level
         val deadSeaDist = ((lon - 35.5f) * (lon - 35.5f) / 0.35f) + ((lat - 31.4f) * (lat - 31.4f) / 0.65f)
         if (deadSeaDist < 1.0f) return (-420f * (1f - deadSeaDist)).toInt()
 
@@ -780,14 +926,12 @@ object WorldTextureBaker {
         if (afarDist < 1.0f) return (-125f * (1f - afarDist)).toInt()
 
         val norm = computeElevation(lon, lat, detVal = 0.5f, highDetailPass = false)
-        // Non-linear physical hypsometric mapping: plains 0..350m, plateaus 350..1800m, cordilleras up to ~6800m
         val meters = when {
             norm < 0.16f -> (norm / 0.16f) * 210f
-            norm < 0.34f -> 210f + ((norm - 0.16f) / 0.18f) * 590f
-            norm < 0.62f -> 800f + ((norm - 0.34f) / 0.28f) * 1650f
-            else -> 2450f + ((norm - 0.62f) / 0.63f) * 4350f
+            norm < 0.36f -> 210f + ((norm - 0.16f) / 0.20f) * 620f
+            norm < 0.65f -> 830f + ((norm - 0.36f) / 0.29f) * 1650f
+            else -> 2480f + ((norm - 0.65f) / 0.67f) * 4420f
         }
-        // Polar ice sheet domes have high physical surface elevation (Antarctica mean ~2300m, Greenland ~1700m)
         val polarDomeBoost = when {
             lat < -68f -> smoothstep(-68f, -82f, lat) * 2250f
             lon in -58f..-22f && lat in 63f..80f -> smoothstep(63f, 73f, lat) * 1750f
@@ -796,7 +940,12 @@ object WorldTextureBaker {
         return (meters + polarDomeBoost).toInt().coerceIn(-430, 8848)
     }
 
-    private fun computeBiomeColor(
+    /**
+     * Google Earth natural satellite biome palette:
+     * muted realistic forest greens, region-specific deserts (terracotta Australia, peach Sahara,
+     * cool sandy Gobi/Tibet, taupe Andes), alpine rock, and crisp snow-capped high cordilleras.
+     */
+    private fun computeSatelliteBiomeColor(
         lon: Float,
         lat: Float,
         elev: Float,
@@ -806,106 +955,96 @@ object WorldTextureBaker {
         val absLat = abs(lat)
         val cosLat = cos(lat * DEG_TO_RAD).coerceAtLeast(0.22f)
         val gx = lon * cosLat
-        val macroNoise = fbm(gx * 0.055f + 3.1f, lat * 0.055f + 8.4f, 3)
-        val microNoise = fbm(gx * 0.24f - 6.2f, lat * 0.24f + 2.3f, if (highDetailPass) 3 else 2)
+        val macroNoise = fbm(gx * 0.058f + 3.1f, lat * 0.058f + 8.4f, 3)
+        val microNoise = fbm(gx * 0.26f - 6.2f, lat * 0.26f + 2.3f, if (highDetailPass) 3 else 2)
 
-        var aridity = 0f
-        for (i in ARID_REGIONS.indices) {
-            val reg = ARID_REGIONS[i]
-            val dx = (lon - reg.lon) / reg.rx
-            val dy = (lat - reg.lat) / reg.ry
-            val d2 = dx * dx + dy * dy
-            if (d2 < 3.5f) {
-                val w = exp(-d2 * 1.15f) * reg.strength
-                if (w > aridity) aridity = w
-            }
-        }
-
-        var lush = 0f
-        for (i in RAINFOREST_REGIONS.indices) {
-            val reg = RAINFOREST_REGIONS[i]
-            val dx = (lon - reg.lon) / reg.rx
-            val dy = (lat - reg.lat) / reg.ry
-            val d2 = dx * dx + dy * dy
-            if (d2 < 3.5f) {
-                val w = exp(-d2 * 1.1f) * reg.strength
-                if (w > lush) lush = w
-            }
-        }
-
+        // Base natural satellite latitude vegetation gradient (muted & photorealistic, never neon)
         var r: Float
         var g: Float
         var b: Float
         when {
-            absLat < 15f -> {
-                val t = absLat / 15f
-                r = lerp(42f, 64f, t)
-                g = lerp(96f, 118f, t)
+            absLat < 16f -> {
+                val t = absLat / 16f
+                r = lerp(46f, 68f, t)
+                g = lerp(80f, 94f, t)
                 b = lerp(52f, 58f, t)
             }
-            absLat < 35f -> {
-                val t = (absLat - 15f) / 20f
-                r = lerp(64f, 92f, t)
-                g = lerp(118f, 130f, t)
-                b = lerp(58f, 68f, t)
+            absLat < 38f -> {
+                val t = (absLat - 16f) / 22f
+                r = lerp(68f, 84f, t)
+                g = lerp(94f, 102f, t)
+                b = lerp(58f, 66f, t)
             }
             absLat < 56f -> {
-                val t = (absLat - 35f) / 21f
-                r = lerp(92f, 68f, t)
-                g = lerp(130f, 108f, t)
-                b = lerp(68f, 70f, t)
+                val t = (absLat - 38f) / 18f
+                r = lerp(84f, 62f, t)
+                g = lerp(102f, 86f, t)
+                b = lerp(66f, 66f, t)
             }
-            absLat < 68f -> {
-                val t = (absLat - 56f) / 12f
-                r = lerp(68f, 126f, t)
-                g = lerp(108f, 138f, t)
-                b = lerp(70f, 124f, t)
+            absLat < 67f -> {
+                val t = (absLat - 56f) / 11f
+                r = lerp(62f, 96f, t)
+                g = lerp(86f, 98f, t)
+                b = lerp(66f, 86f, t)
             }
             else -> {
-                val t = ((absLat - 68f) / 14f).coerceIn(0f, 1f)
-                r = lerp(126f, 180f, t)
-                g = lerp(138f, 194f, t)
-                b = lerp(124f, 196f, t)
+                val t = ((absLat - 67f) / 13f).coerceIn(0f, 1f)
+                r = lerp(96f, 168f, t)
+                g = lerp(98f, 174f, t)
+                b = lerp(86f, 178f, t)
             }
         }
 
-        if (lush > 0.02f) {
-            val k = (lush * (0.75f + 0.35f * macroNoise)).coerceIn(0f, 1f)
-            r = lerp(r, 34f, k)
-            g = lerp(g, 88f, k)
-            b = lerp(b, 47f, k)
+        // Organic blending of regional Google Earth surface pigment zones
+        val warpLon = lon + (macroNoise - 0.5f) * 3.8f
+        val warpLat = lat + (microNoise - 0.5f) * 2.4f
+        for (i in SURFACE_ZONES.indices) {
+            val z = SURFACE_ZONES[i]
+            val dx = (warpLon - z.lon) / z.rx
+            val dy = (warpLat - z.lat) / z.ry
+            val d2 = dx * dx + dy * dy
+            if (d2 < 3.4f) {
+                val w = (exp(-d2 * 1.18f) * z.strength * (0.82f + 0.34f * macroNoise)).coerceIn(0f, 0.96f)
+                if (w > 0.02f) {
+                    r = lerp(r, z.r, w)
+                    g = lerp(g, z.g, w)
+                    b = lerp(b, z.b, w)
+                }
+            }
         }
 
-        val dry = (aridity + (macroNoise - 0.52f) * 0.22f).coerceIn(0f, 1f)
-        if (dry > 0.15f) {
-            val sav = smoothstep(0.15f, 0.52f, dry)
-            r = lerp(r, 154f, sav * 0.72f)
-            g = lerp(g, 146f, sav * 0.62f)
-            b = lerp(b, 84f, sav * 0.65f)
+        // Natural satellite mottling (river basins, agricultural patchwork, dune streaks, soil variation)
+        val varShift = (macroNoise - 0.5f) * 20f + (microNoise - 0.5f) * 13f + (detVal - 0.5f) * 15f
+        r += varShift * 0.92f
+        g += varShift * 0.95f
+        b += varShift * 0.72f
 
-            val des = smoothstep(0.45f, 0.88f, dry)
-            r = lerp(r, 206f + (microNoise - 0.5f) * 20f, des)
-            g = lerp(g, 170f + (microNoise - 0.5f) * 16f, des)
-            b = lerp(b, 112f + (microNoise - 0.5f) * 14f, des)
+        // Mountain rock exposure (warm taupe-slate alpine rock)
+        if (elev > 0.42f) {
+            val rock = smoothstep(0.42f, 0.80f, elev)
+            val rockR = 138f + (microNoise - 0.5f) * 24f
+            val rockG = 128f + (microNoise - 0.5f) * 22f
+            val rockB = 118f + (microNoise - 0.5f) * 20f
+            r = lerp(r, rockR, rock * 0.78f)
+            g = lerp(g, rockG, rock * 0.78f)
+            b = lerp(b, rockB, rock * 0.78f)
         }
 
-        val varShift = (macroNoise - 0.5f) * 18f + (microNoise - 0.5f) * 10f + (detVal - 0.5f) * 16f
-        r += varShift * 0.9f
-        g += varShift
-        b += varShift * 0.6f
-
-        if (elev > 0.44f) {
-            val rock = smoothstep(0.44f, 0.78f, elev)
-            r = lerp(r, 134f, rock * 0.78f)
-            g = lerp(g, 127f, rock * 0.78f)
-            b = lerp(b, 118f, rock * 0.78f)
-        }
-        val snowLine = (0.86f - (absLat / 90f) * 0.30f).coerceIn(0.54f, 0.90f)
+        // Crisp snow-dusted alpine peaks (Himalayas, Andes, Rockies, Alps, Caucasus, Kamchatka, Chersky, Arctic islands)
+        val snowLine = (0.84f - (absLat / 90f) * 0.36f).coerceIn(0.48f, 0.88f)
         if (elev > snowLine) {
-            val snow = smoothstep(snowLine, snowLine + 0.20f, elev)
-            r = lerp(r, 224f, snow * 0.88f)
-            g = lerp(g, 234f, snow * 0.88f)
-            b = lerp(b, 240f, snow * 0.88f)
+            val snow = smoothstep(snowLine, snowLine + 0.18f, elev)
+            r = lerp(r, 230f, snow * 0.90f)
+            g = lerp(g, 236f, snow * 0.90f)
+            b = lerp(b, 240f, snow * 0.90f)
+        }
+
+        // High-Arctic snow cover on Novaya Zemlya, Svalbard, Ellesmere & Severnaya Zemlya (>73 N)
+        if (lat > 73.5f) {
+            val arcticIce = smoothstep(73.5f, 78.5f, lat) * (0.55f + 0.45f * elev)
+            r = lerp(r, 224f, arcticIce * 0.85f)
+            g = lerp(g, 230f, arcticIce * 0.85f)
+            b = lerp(b, 236f, arcticIce * 0.85f)
         }
 
         return (0xFF shl 24) or

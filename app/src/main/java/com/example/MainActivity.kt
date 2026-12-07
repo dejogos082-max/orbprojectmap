@@ -144,8 +144,6 @@ private fun OrbeApp(
             saveRecoveryNoticeFlow = viewModel.saveRecoveryNotice,
             reliefAtlasRevisionFlow = viewModel.reliefAtlasRevision,
             getReliefProfile = viewModel::getReliefProfile,
-            onSearchQueryChanged = viewModel::onSearchQueryChanged,
-            onSearchResultPicked = viewModel::onSearchResultPicked,
             onWorldReset = viewModel::onWorldReset,
             onZoomIn = viewModel::onZoomIn,
             onZoomOut = viewModel::onZoomOut,

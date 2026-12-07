@@ -81,14 +81,15 @@ data class SimCalendarDate(
 }
 
 enum class SimSpeed(val label: String, val multiplier: Double) {
-    X1("1x", 1.0),
-    X2("2x", 2.0),
-    X5("5x", 5.0),
-    X10("10x", 10.0);
+    X1("Normal", 1.0),
+    X2("2x", 2.0);
 
     companion object {
-        fun fromNameOrDefault(name: String?): SimSpeed =
-            entries.firstOrNull { it.name == name } ?: X1
+        fun fromNameOrDefault(name: String?): SimSpeed = when (name) {
+            "X1", "NORMAL" -> X1
+            "X2", "X5", "X10", "FAST" -> X2
+            else -> X1
+        }
     }
 }
 

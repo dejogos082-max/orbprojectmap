@@ -177,6 +177,39 @@ object ReliefAtlasCatalog {
             sourceAttribution = "SRTM"
         ),
         GlobalLandform(
+            id = "central_siberian_plateau",
+            name = "Planalto da Sibéria Central e Montes Putorana",
+            category = LandformCategory.PLATEAU_SHIELD,
+            countryIds = setOf("RUS"),
+            lon1 = 92f, lat1 = 68f, lon2 = 114f, lat2 = 62f, widthDeg = 9.5f,
+            maxElevationMeters = 1701, highestPeakName = "Monte Kamen (Putorana)",
+            orientation = "Planalto tabular entre Ienissei e Lena",
+            continuityNote = "Vasto escudo elevado em basaltos e chapadas boreais contrastando com a Planície da Sibéria Ocidental.",
+            sourceAttribution = "ETOPO / SRTM"
+        ),
+        GlobalLandform(
+            id = "altai_sayan",
+            name = "Montes Altai e Sayan",
+            category = LandformCategory.MOUNTAIN_RANGE,
+            countryIds = setOf("RUS", "MNG", "KAZ", "CHN"),
+            lon1 = 82.5f, lat1 = 49.5f, lon2 = 103.5f, lat2 = 52.5f, widthDeg = 4.2f,
+            maxElevationMeters = 4506, highestPeakName = "Monte Belukha",
+            orientation = "Oeste–Leste (Sibéria Meridional)",
+            continuityNote = "Cadeia alpina fronteiriça contínua com a Mongólia e entorno do Lago Baikal.",
+            sourceAttribution = "USGS / SRTM"
+        ),
+        GlobalLandform(
+            id = "verkhoyansk_chersky_kamchatka",
+            name = "Cadeias Verkhoyansk, Chersky, Stanovoy e Kamchatka",
+            category = LandformCategory.MOUNTAIN_RANGE,
+            countryIds = setOf("RUS"),
+            lon1 = 127f, lat1 = 68f, lon2 = 160f, lat2 = 55f, widthDeg = 6.5f,
+            maxElevationMeters = 4750, highestPeakName = "Klyuchevskaya Sopka (Kamchatka)",
+            orientation = "Arcos do Nordeste Siberiano e Pacífico",
+            continuityNote = "Extenso complexo de cordilheiras dobradas a leste do rio Lena culminando no arco vulcânico de Kamchatka.",
+            sourceAttribution = "USGS / SRTM"
+        ),
+        GlobalLandform(
             id = "caspian_depression",
             name = "Depressão do Cáspio",
             category = LandformCategory.DEPRESSION,
@@ -387,11 +420,12 @@ object ReliefAtlasCatalog {
         "RUS" to CuratedCountrySpec(
             minM = -28, meanM = 600, maxM = 5642, highestPointLabel = "Monte Elbrus (5.642 m)",
             subregions = listOf(
-                PhysicalSubregion("Planície Europeia e Sibéria Ocidental", "Oeste e Centro-Oeste", LandformCategory.PLAIN_BASIN, "-28–300 m", "Duas das maiores planícies da Terra, divididas pelos Urais.", "Vastas terras baixas boreais e depressão do Cáspio."),
-                PhysicalSubregion("Planalto da Sibéria Central", "Centro-Leste", LandformCategory.PLATEAU_SHIELD, "500–1700 m", "Platôs dissecados entre os rios Ienissei e Lena.", "Relevo tabular elevado na taiga siberiana."),
-                PhysicalSubregion("Cáucaso, Altai e Arco de Kamchatka", "Sul e Extremo Oriente", LandformCategory.MOUNTAIN_RANGE, "1000–5642 m", "Cadeias alpinas meridionais e arcos vulcânicos no Pacífico.", "Cristas elevadas no sul e península vulcânica a leste.")
+                PhysicalSubregion("Planície Europeia e Sibéria Ocidental", "Oeste e Centro-Oeste", LandformCategory.PLAIN_BASIN, "-28–300 m", "Vastas planícies sedimentares e depressão do Cáspio, separadas pela espinha Norte–Sul dos Montes Urais.", "Terras baixas verde-oliva/musgo contrastando com os Urais."),
+                PhysicalSubregion("Planalto da Sibéria Central e Putorana", "Centro-Norte", LandformCategory.PLATEAU_SHIELD, "500–1701 m", "Imenso platô elevado entalhado entre os rios Ienissei e Lena.", "Bloco elevado em tons oliva-amarronzados com forte relevo tabular."),
+                PhysicalSubregion("Montes Altai, Sayan e Transbaikal", "Sul da Sibéria", LandformCategory.MOUNTAIN_RANGE, "1000–4506 m", "Cordilheiras meridionais alpinas cercando a depressão do Lago Baikal.", "Cristas acentuadas com neve em altitude na fronteira sul."),
+                PhysicalSubregion("Verkhoyansk, Chersky, Stanovoy e Kamchatka", "Nordeste e Extremo Oriente", LandformCategory.VOLCANIC_ARC, "1000–4750 m", "Cinturões montanhosos do extremo nordeste siberiano e arco vulcânico ativo de Kamchatka.", "Relevo rugoso contínuo até o Pacífico e ilhas árticas (Novaya Zemlya).")
             ),
-            note = "Extensão transcontinental cobrindo depressões abaixo do nível do mar até vulcões e picos glaciais."
+            note = "Extensão transcontinental completa: planícies ocidentais, Urais, Planalto da Sibéria Central, Cáucaso, Altai/Sayan e cordilheiras orientais."
         ),
         "ARG" to CuratedCountrySpec(
             minM = -105, meanM = 595, maxM = 6961, highestPointLabel = "Aconcágua (6.961 m)",
