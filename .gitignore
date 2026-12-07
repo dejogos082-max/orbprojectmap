@@ -4,6 +4,7 @@
 export.cfg
 export_presets.cfg
 *.translation
+
 # Editor/OS
 .DS_Store
 Thumbs.db

@@ -1,9 +1,18 @@
-# ORBE
+# ORBE — Godot project
 
-Godot project repository. The complete extracted project is in [ORBE/](ORBE/).
+The Godot project is stored directly in the repository root.
 
-- Open `ORBE/project.godot` with Godot 4.x.
-- Original source archive: [ORBE-godot (7).zip](ORBE-godot%20(7).zip).
-- The workflow **Organize ORBE project from ZIP** can re-extract the archive into `ORBE/`.
+## Open the project
+1. Install a compatible Godot 4.x editor.
+2. Open Godot and choose **Import**.
+3. Select this repository's `project.godot`.
+4. Run the main scene.
 
-Runtime validation must be performed in the Godot editor; GitHub Actions here organizes the files only.
+## Project layout
+- `scenes/`: Godot scenes
+- `scripts/`: gameplay, map and UI scripts
+- `data/`: geographic dataset
+- `shaders/`: sea and cloud shaders
+- `tools/`: map data build utility
+
+This repository organization workflow only extracts and commits files. Runtime validation must be performed in Godot.
