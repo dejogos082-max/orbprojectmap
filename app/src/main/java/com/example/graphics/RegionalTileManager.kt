@@ -49,10 +49,18 @@ class RegionalTileManager(
     private var memoryBudget: DeviceMemoryBudget
 ) {
 
+    companion object {
+        const val MIN_STREAM_ZOOM_REL = 2.35f
+    }
+
     private val lock = Any()
     private val lruCache = LinkedHashMap<RegionalTileKey, LoadedRegionalTile>(24, 0.75f, true)
     private val inFlight = HashMap<RegionalTileKey, Job>()
-    private val bakeSemaphore = Semaphore(permits = 2)
+    // Single gentle worker avoids starving UI/RenderThread CPU cores while tiles settle
+    private val bakeSemaphore = Semaphore(permits = 1)
+
+    @Volatile
+    private var cameraMoving: Boolean = false
 
     private var activeFingerprint: String = ""
     private var activeQualityTier: Int = 1
@@ -88,8 +96,20 @@ class RegionalTileManager(
     }
 
     /**
-     * Schedules on-demand loading/baking for visible regional HD tiles and predictive
-     * neighbor tiles along the current pan direction. Never blocks the caller.
+     * Immediately halts pending HD tile baking while the user is actively panning, pinching,
+     * or flinging so zero background CPU work competes with frame delivery.
+     */
+    fun setCameraMoving(moving: Boolean) {
+        if (cameraMoving == moving) return
+        cameraMoving = moving
+        if (moving) {
+            cancelAllInFlight()
+        }
+    }
+
+    /**
+     * Schedules on-demand loading/baking for visible regional HD tiles strictly after
+     * the camera has settled at close zoom (>= 2.35x). Never blocks the caller.
      */
     fun requestViewportTiles(
         visibleWorld: WorldRect,
@@ -102,8 +122,8 @@ class RegionalTileManager(
         datasetFingerprint: String,
         onCacheMutated: (() -> Unit)? = null
     ) {
-        // Global zoom relies purely on the pre-baked global terrain bitmap
-        if (zoomRel < 1.65f) return
+        // High-res global terrain covers wide/medium zoom; never stream while camera is moving
+        if (cameraMoving || zoomRel < MIN_STREAM_ZOOM_REL) return
 
         val cols = WorldTextureBaker.TILE_GRID_COLS
         val rows = WorldTextureBaker.TILE_GRID_ROWS
@@ -160,12 +180,15 @@ class RegionalTileManager(
 
             val job = scope.launch(Dispatchers.Default) {
                 try {
+                    if (cameraMoving) return@launch
                     val diskKey = cacheManager.regionalTileKey(r, c, qualityTier)
                     var bmp = cacheManager.loadBitmap(diskKey)
                     if (bmp == null) {
+                        if (cameraMoving) return@launch
                         bmp = bakeSemaphore.withPermit {
+                            if (cameraMoving) return@withPermit null
                             WorldTextureBaker.bakeRegionalTile(doc, base, r, c, qualityTier)
-                        }
+                        } ?: return@launch
                         cacheManager.saveBitmapAtomic(
                             key = diskKey,
                             bitmap = bmp,

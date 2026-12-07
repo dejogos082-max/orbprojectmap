@@ -114,7 +114,6 @@ private fun OrbeApp(
     viewModel: MapViewModel
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val tileRevision by viewModel.regionalTileManager.tileRevision.collectAsStateWithLifecycle()
 
     Box(modifier = Modifier.fillMaxSize()) {
         WorldMapCanvas(
@@ -122,7 +121,7 @@ private fun OrbeApp(
             baseTextures = uiState.baseTextures,
             bakedTextures = uiState.bakedTextures,
             regionalTileManager = viewModel.regionalTileManager,
-            tileRevision = tileRevision,
+            tileRevisionFlow = viewModel.regionalTileManager.tileRevision,
             selectedCountryId = uiState.selectedCountry?.id,
             qualityMode = uiState.qualityMode,
             displayRefreshHz = displayRefreshHz,
@@ -131,6 +130,7 @@ private fun OrbeApp(
             zoomStepRequest = uiState.zoomStepRequest,
             onMapTapped = viewModel::onMapTapped,
             onGeoMoved = viewModel::onGeoMoved,
+            onCameraMovingChanged = viewModel::onCameraMovingChanged,
             onViewportChanged = viewModel::onViewportChanged,
             onTelemetryUpdated = viewModel::onTelemetryUpdated
         )
@@ -150,6 +150,7 @@ private fun OrbeApp(
             onCloseCard = viewModel::onClearSelection,
             onQualityModeSelected = viewModel::onQualityModeSelected,
             onRebuildCache = viewModel::onRebuildCache,
+            onDiagnosticsOpened = viewModel::onDiagnosticsPanelOpened,
             onTogglePause = viewModel::onTogglePause,
             onSetSpeed = viewModel::onSetSpeed,
             onAssumeGovernment = viewModel::onAssumeGovernment,

@@ -5,10 +5,10 @@ import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.RenderNode
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.exponentialDecay
@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.geo.Country
 import com.example.geo.GeoMath
 import com.example.geo.WorldMapDocument
@@ -56,6 +57,8 @@ import com.example.graphics.RegionalTileManager
 import com.example.graphics.WorldTextureBaker
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.floor
@@ -80,8 +83,10 @@ private class PlacedLabel(
 )
 
 /**
- * Reusable zero-allocation cache for dynamic label placement so 60-120 FPS frames
- * never recompute text collisions or allocate RectF/String/List objects.
+ * Reusable zero-allocation cache for dynamic label placement.
+ * During active panning at constant zoom, shifts existing labels by simple screen-delta
+ * translation in O(N) with zero collision recalculations; performs full placement when zoom
+ * changes, drift exceeds threshold, or the camera settles.
  */
 private class LabelLayoutCache {
     val placed = ArrayList<PlacedLabel>(144)
@@ -90,6 +95,8 @@ private class LabelLayoutCache {
 
     var lastCamX = Float.NaN
     var lastCamY = Float.NaN
+    var layoutCamX = Float.NaN
+    var layoutCamY = Float.NaN
     var lastCamZoom = Float.NaN
     var lastW = 0f
     var lastH = 0f
@@ -105,17 +112,38 @@ private class LabelLayoutCache {
         h: Float,
         density: Float,
         selectedCountryId: String?,
-        visibleWorld: WorldRect
+        visibleWorld: WorldRect,
+        isCameraMoving: Boolean
     ) {
-        if (lastDoc === doc &&
+        val sameContext = lastDoc === doc &&
             lastSelectedId == selectedCountryId &&
             lastW == w &&
             lastH == h &&
-            abs(lastCamX - camX) < 0.15f &&
-            abs(lastCamY - camY) < 0.15f &&
             abs(lastCamZoom - camZoom) < 0.0001f
-        ) {
-            return
+
+        if (sameContext) {
+            if (abs(lastCamX - camX) < 0.15f && abs(lastCamY - camY) < 0.15f) {
+                // If stationary after a fast-pan shift, refresh once so newly entered labels appear
+                val settledDriftPx = hypot((camX - layoutCamX) * camZoom, (camY - layoutCamY) * camZoom)
+                if (isCameraMoving || settledDriftPx < 24f * density) {
+                    return
+                }
+            } else {
+                val driftPx = hypot((camX - layoutCamX) * camZoom, (camY - layoutCamY) * camZoom)
+                val maxFastPanDrift = if (isCameraMoving) 160f * density else 24f * density
+                if (driftPx < maxFastPanDrift) {
+                    val shiftX = (lastCamX - camX) * camZoom
+                    val shiftY = (lastCamY - camY) * camZoom
+                    for (i in 0 until count) {
+                        val slot = placed[i]
+                        slot.sx += shiftX
+                        slot.baselineY += shiftY
+                    }
+                    lastCamX = camX
+                    lastCamY = camY
+                    return
+                }
+            }
         }
 
         lastDoc = doc
@@ -124,6 +152,8 @@ private class LabelLayoutCache {
         lastH = h
         lastCamX = camX
         lastCamY = camY
+        layoutCamX = camX
+        layoutCamY = camY
         lastCamZoom = camZoom
 
         count = 0
@@ -216,80 +246,12 @@ private class LabelLayoutCache {
 }
 
 /**
- * Hardware RenderNode cache for the continents, regional HD tiles, coastline shadow,
- * and refined borders (API 29+). Replays the entire landmass in 1 GPU call while stationary.
- */
-private class VectorLayerCache {
-    val renderNode: RenderNode? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) RenderNode("orbe_strategy_land") else null
-
-    var lastCamX = Float.NaN
-    var lastCamY = Float.NaN
-    var lastCamZoom = Float.NaN
-    var lastW = -1
-    var lastH = -1
-    var lastSelectedId: String? = null
-    var lastDoc: WorldMapDocument? = null
-    var lastBaked: BakedWorldTextures? = null
-    var lastQuality: Int = -1
-    var lastTileRevision: Int = -1
-
-    fun needsRecord(
-        doc: WorldMapDocument,
-        baked: BakedWorldTextures?,
-        qualityLevel: Int,
-        tileRevision: Int,
-        camX: Float,
-        camY: Float,
-        camZoom: Float,
-        w: Int,
-        h: Int,
-        selectedCountryId: String?
-    ): Boolean {
-        return lastDoc !== doc ||
-            lastBaked !== baked ||
-            lastQuality != qualityLevel ||
-            lastTileRevision != tileRevision ||
-            lastSelectedId != selectedCountryId ||
-            lastW != w ||
-            lastH != h ||
-            lastCamX != camX ||
-            lastCamY != camY ||
-            lastCamZoom != camZoom
-    }
-
-    fun markRecorded(
-        doc: WorldMapDocument,
-        baked: BakedWorldTextures?,
-        qualityLevel: Int,
-        tileRevision: Int,
-        camX: Float,
-        camY: Float,
-        camZoom: Float,
-        w: Int,
-        h: Int,
-        selectedCountryId: String?
-    ) {
-        lastDoc = doc
-        lastBaked = baked
-        lastQuality = qualityLevel
-        lastTileRevision = tileRevision
-        lastSelectedId = selectedCountryId
-        lastW = w
-        lastH = h
-        lastCamX = camX
-        lastCamY = camY
-        lastCamZoom = camZoom
-    }
-}
-
-/**
- * High-performance ORBE strategy-map world surface (60-120 FPS):
- * 1. Animated deep-navy ocean with real bathymetry & restored multi-scale currents/swells
- * 2. Pre-masked ARGB_8888 alpha-coastline continents (ZERO per-frame clipPath or OVERLAY!)
- * 3. On-demand 8x4 Regional HD Terrain Tiles seamlessly overlaid on close zoom
- * 4. Thin, subtle national borders, clean single-pass shoreline, and warm gold selection highlight
- * 5. Android Lifecycle-aware VSync loop that suspends cleanly in background
+ * High-performance ORBE strategy-map world surface (60-120 FPS zero-stutter pan):
+ * 1. Animated deep-navy ocean with real bathymetry & fluid currents/swells (untouched)
+ * 2. High-resolution pre-baked ARGB_8888 continents with baked coastline shadow, shoreline & borders
+ * 3. Settled-camera 8x4 Regional HD Tiles (paused during pan/pinch/fling; stream only after stop)
+ * 4. Crisp luminous gold vector highlight strictly on the single selected country
+ * 5. Fast-pan label translation + 12 Hz throttled geo readout + lifecycle-aware VSync loop
  */
 @Composable
 fun WorldMapCanvas(
@@ -297,7 +259,7 @@ fun WorldMapCanvas(
     baseTextures: BaseMapTextures?,
     bakedTextures: BakedWorldTextures?,
     regionalTileManager: RegionalTileManager?,
-    tileRevision: Int,
+    tileRevisionFlow: StateFlow<Int>,
     selectedCountryId: String?,
     qualityMode: QualityMode,
     displayRefreshHz: Float,
@@ -306,6 +268,7 @@ fun WorldMapCanvas(
     zoomStepRequest: ZoomStepRequest?,
     onMapTapped: (Float, Float) -> Unit,
     onGeoMoved: (Float, Float) -> Unit,
+    onCameraMovingChanged: (Boolean) -> Unit,
     onViewportChanged: (visibleWorld: WorldRect, zoomRel: Float, panDirX: Float, panDirY: Float) -> Unit,
     onTelemetryUpdated: (fps: Int, frameMs: Float, refreshHz: Int, activeQualityLevel: Int) -> Unit,
     modifier: Modifier = Modifier
@@ -313,9 +276,11 @@ fun WorldMapCanvas(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current.density
     val lifecycleOwner = LocalLifecycleOwner.current
+    val tileRevision by tileRevisionFlow.collectAsStateWithLifecycle()
 
     val latestOnTap by rememberUpdatedState(onMapTapped)
     val latestOnGeoMoved by rememberUpdatedState(onGeoMoved)
+    val latestOnCameraMoving by rememberUpdatedState(onCameraMovingChanged)
     val latestOnViewportChanged by rememberUpdatedState(onViewportChanged)
     val latestOnTelemetry by rememberUpdatedState(onTelemetryUpdated)
     val latestDoc by rememberUpdatedState(document)
@@ -329,7 +294,26 @@ fun WorldMapCanvas(
     var camY by remember { mutableFloatStateOf(GeoMath.WORLD_H * 0.5f) }
     var camZoom by remember { mutableFloatStateOf(0.15f) }
 
+    var isGestureActive by remember { mutableStateOf(false) }
+    var isAnimatingCamera by remember { mutableStateOf(false) }
+    var settledZoomTrigger by remember { mutableIntStateOf(0) }
+    val isCameraMoving = isGestureActive || isAnimatingCamera
+
     var flyJob by remember { mutableStateOf<Job?>(null) }
+
+    // Throttle geo coordinate readout to ~12 Hz while actively panning/pinching/flinging
+    val lastGeoEmitMs = remember { longArrayOf(0L) }
+    fun emitGeo(wx: Float, wy: Float, force: Boolean = false) {
+        val now = SystemClock.uptimeMillis()
+        if (force || now - lastGeoEmitMs[0] >= 80L) {
+            lastGeoEmitMs[0] = now
+            latestOnGeoMoved(wx, wy)
+        }
+    }
+
+    LaunchedEffect(isCameraMoving) {
+        latestOnCameraMoving(isCameraMoving)
+    }
 
     // Lifecycle-aware pause/resume so ocean animation suspends cleanly when app is paused
     var isAppResumed by remember { mutableStateOf(true) }
@@ -396,7 +380,6 @@ fun WorldMapCanvas(
         }
     }
 
-    val vectorCache = remember { VectorLayerCache() }
     val labelCache = remember { LabelLayoutCache() }
 
     val normalTypeface = remember { Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL) }
@@ -425,31 +408,13 @@ fun WorldMapCanvas(
             color = Color(0x4EE0B15A).toArgb()
         }
     }
-    // Delicate grounded coastal shadow (never thick muddy ring)
-    val coastShadowPaint = remember {
+    // Fallback border stroke used ONLY briefly before pre-baked global terrain bitmap finishes loading
+    val fallbackBorderPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
-            color = Color(0x4604101B).toArgb()
-        }
-    }
-    // Clean single-pass shoreline contour
-    val coastEdgePaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-            color = Color(0x64091E2A).toArgb()
-        }
-    }
-    // Thinner, lower-contrast national borders in normal state
-    val borderStrokePaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-            color = Color(0x4415262A).toArgb()
+            color = Color(0x4815262A).toArgb()
         }
     }
     // Crisp luminous gold border for selected country
@@ -619,6 +584,7 @@ fun WorldMapCanvas(
 
     fun zoomAt(screenX: Float, screenY: Float, factor: Float) {
         flyJob?.cancel()
+        isAnimatingCamera = false
         val (beforeX, beforeY) = screenToWorld(screenX, screenY)
         val newZ = (camZoom * factor).coerceIn(minZoom(viewSize, latestDoc), maxZoom(viewSize, latestDoc))
         camZoom = newZ
@@ -633,25 +599,30 @@ fun WorldMapCanvas(
         camX = clampedX
         camY = clampedY
         val (wx, wy) = screenToWorld(screenX, screenY)
-        latestOnGeoMoved(wx, wy)
+        emitGeo(wx, wy, force = true)
+        settledZoomTrigger++
     }
 
     fun resetCameraNow() {
         flyJob?.cancel()
+        isAnimatingCamera = false
         camZoom = fitZoom(viewSize, latestDoc)
         camX = (latestDoc?.width ?: GeoMath.WORLD_W) * 0.5f
         camY = (latestDoc?.height ?: GeoMath.WORLD_H) * 0.5f
     }
 
-    // Track pan direction & trigger on-demand regional HD tile streaming off the draw thread
+    // Stream regional HD tiles STRICTLY AFTER camera stops moving (260ms settle debounce; zero CPU work while panning!)
     var prevStreamCamX by remember { mutableFloatStateOf(GeoMath.WORLD_W * 0.5f) }
     var prevStreamCamY by remember { mutableFloatStateOf(GeoMath.WORLD_H * 0.5f) }
-    LaunchedEffect(camX, camY, camZoom, viewSize, document, bakedTextures) {
+    LaunchedEffect(isCameraMoving, settledZoomTrigger, viewSize, document, bakedTextures) {
+        if (isCameraMoving) return@LaunchedEffect
         val doc = document ?: return@LaunchedEffect
         if (viewSize.width < 2 || viewSize.height < 2) return@LaunchedEffect
+        delay(260L)
+        if (isCameraMoving) return@LaunchedEffect
         val baseFit = fitZoom(viewSize, doc)
         val zoomRel = camZoom / max(baseFit, 0.0001f)
-        if (zoomRel >= 1.65f) {
+        if (zoomRel >= RegionalTileManager.MIN_STREAM_ZOOM_REL) {
             val invZ = 1f / max(camZoom, 0.00001f)
             val halfW = (viewSize.width * 0.5f) * invZ
             val halfH = (viewSize.height * 0.5f) * invZ
@@ -695,15 +666,20 @@ fun WorldMapCanvas(
             val startY = camY
             val startZ = camZoom
             flyJob = scope.launch {
-                val anim = Animatable(0f)
-                anim.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 380, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
-                ) {
-                    val t = value
-                    camX = startX + (targetX - startX) * t
-                    camY = startY + (targetY - startY) * t
-                    camZoom = startZ + (targetZ - startZ) * t
+                isAnimatingCamera = true
+                try {
+                    val anim = Animatable(0f)
+                    anim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 380, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+                    ) {
+                        val t = value
+                        camX = startX + (targetX - startX) * t
+                        camY = startY + (targetY - startY) * t
+                        camZoom = startZ + (targetZ - startZ) * t
+                    }
+                } finally {
+                    isAnimatingCamera = false
                 }
             }
         }
@@ -731,15 +707,20 @@ fun WorldMapCanvas(
         val startZ = camZoom
         flyJob?.cancel()
         flyJob = scope.launch {
-            val anim = Animatable(0f)
-            anim.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 420, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
-            ) {
-                val t = value
-                camX = startX + (targetX - startX) * t
-                camY = startY + (targetY - startY) * t
-                camZoom = startZ + (targetZ - startZ) * t
+            isAnimatingCamera = true
+            try {
+                val anim = Animatable(0f)
+                anim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 420, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+                ) {
+                    val t = value
+                    camX = startX + (targetX - startX) * t
+                    camY = startY + (targetY - startY) * t
+                    camZoom = startZ + (targetZ - startZ) * t
+                }
+            } finally {
+                isAnimatingCamera = false
             }
         }
     }
@@ -760,23 +741,14 @@ fun WorldMapCanvas(
         target.scale(camZoom, camZoom)
         target.translate(-camX, -camY)
 
-        // 1) Delicate coastal contact shadow (soft depth without dark heavy rim)
-        if (effectiveQualityLevel >= 1) {
-            target.save()
-            target.translate(0.95f * density * invZoom, 1.15f * density * invZoom)
-            coastShadowPaint.strokeWidth = 1.75f * density * invZoom
-            target.drawPath(doc.allLandPath, coastShadowPaint)
-            target.restore()
-        }
-
-        // 2) Pre-masked ARGB_8888 continents (ZERO clipPath, ZERO OVERLAY, ZERO 177 tint paths!)
+        // 1) High-res pre-baked ARGB_8888 continents (already includes coastline shadow, shoreline & borders!)
         val baked = bakedTextures
         val terrainBmp = baked?.terrainRelief
         if (terrainBmp != null && !terrainBmp.isRecycled) {
             target.drawBitmap(terrainBmp, null, worldDestRect, bitmapDrawPaint)
 
-            // Seamlessly composite streamed 8x4 Regional HD Tiles when zoomed in
-            if (zoomRel >= 1.55f && regionalTileManager != null) {
+            // Composite any already-cached 8x4 Regional HD Tiles on close zoom (zero disk/CPU work in draw!)
+            if (zoomRel >= 2.20f && regionalTileManager != null) {
                 val cols = WorldTextureBaker.TILE_GRID_COLS
                 val rows = WorldTextureBaker.TILE_GRID_ROWS
                 val tileW = doc.width / cols
@@ -801,18 +773,21 @@ fun WorldMapCanvas(
                 }
             }
 
-            // Warm translucent gold wash strictly on the single selected country
+            // 2) Warm translucent gold wash + luminous gold border strictly on the single selected country
             if (selectedCountryId != null) {
                 val countries = doc.countries
                 for (i in countries.indices) {
                     val country = countries[i]
                     if (country.id == selectedCountryId) {
                         target.drawPath(country.fillPath, selectedWashPaint)
+                        selectedBorderPaint.strokeWidth = (1.95f * density) * invZoom
+                        target.drawPath(country.strokePath, selectedBorderPaint)
                         break
                     }
                 }
             }
         } else {
+            // Brief startup fallback before baked terrain texture is ready
             val countries = doc.countries
             for (i in countries.indices) {
                 val country = countries[i]
@@ -821,31 +796,12 @@ fun WorldMapCanvas(
                 fillPaint.color = (if (isSelected) country.selectedColor else country.baseColor).toArgb()
                 target.drawPath(country.fillPath, fillPaint)
             }
-        }
-
-        // 3) Thin, refined national borders (reduced contrast in normal state)
-        borderStrokePaint.strokeWidth = max(0.58f * density, 0.58f) * invZoom
-        val tiles = doc.borderTiles
-        for (i in tiles.indices) {
-            val tile = tiles[i]
-            if (!tile.bbox.intersects(visibleWorld)) continue
-            target.drawPath(tile.borderPath, borderStrokePaint)
-        }
-
-        // 4) Crisp, subtle single-pass shoreline contour
-        coastEdgePaint.strokeWidth = max(0.75f * density, 0.75f) * invZoom
-        target.drawPath(doc.allLandPath, coastEdgePaint)
-
-        // 5) Prominent luminous gold highlight on selected country
-        if (selectedCountryId != null) {
-            val countries = doc.countries
-            for (i in countries.indices) {
-                val c = countries[i]
-                if (c.id == selectedCountryId) {
-                    selectedBorderPaint.strokeWidth = (1.95f * density) * invZoom
-                    target.drawPath(c.strokePath, selectedBorderPaint)
-                    break
-                }
+            fallbackBorderPaint.strokeWidth = max(0.58f * density, 0.58f) * invZoom
+            val tiles = doc.borderTiles
+            for (i in tiles.indices) {
+                val tile = tiles[i]
+                if (!tile.bbox.intersects(visibleWorld)) continue
+                target.drawPath(tile.borderPath, fallbackBorderPaint)
             }
         }
 
@@ -868,6 +824,7 @@ fun WorldMapCanvas(
                 awaitEachGesture {
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
                     flyJob?.cancel()
+                    isAnimatingCamera = false
                     velocityTracker.resetTracking()
 
                     var phase = GesturePhase.SINGLE_DOWN
@@ -887,6 +844,7 @@ fun WorldMapCanvas(
                         }
 
                         if (pressedCount == 0) {
+                            isGestureActive = false
                             val releaseMs = changes.maxOfOrNull { it.uptimeMillis } ?: lastSingleMoveMs
                             when (phase) {
                                 GesturePhase.SINGLE_DOWN -> {
@@ -894,6 +852,7 @@ fun WorldMapCanvas(
                                     latestOnTap(wx, wy)
                                 }
                                 GesturePhase.SINGLE_PAN -> {
+                                    emitGeo(camX, camY, force = true)
                                     if (releaseMs - lastSingleMoveMs <= 90L) {
                                         val vel = velocityTracker.calculateVelocity()
                                         val speed = hypot(vel.x, vel.y)
@@ -903,44 +862,52 @@ fun WorldMapCanvas(
                                             val dirY = vel.y / speed
                                             flyJob?.cancel()
                                             flyJob = scope.launch {
-                                                val decay = exponentialDecay<Float>(
-                                                    frictionMultiplier = 2.4f,
-                                                    absVelocityThreshold = 8f
-                                                )
-                                                val anim = Animatable(0f)
-                                                var lastDist = 0f
-                                                anim.animateDecay(
-                                                    initialVelocity = clampedSpeed,
-                                                    animationSpec = decay
-                                                ) {
-                                                    val deltaDist = value - lastDist
-                                                    lastDist = value
-                                                    if (deltaDist != 0f) {
-                                                        val invZ = 1f / max(camZoom, 0.00001f)
-                                                        val nextX = camX - (dirX * deltaDist) * invZ
-                                                        val nextY = camY - (dirY * deltaDist) * invZ
-                                                        val (cx, cy) = clampCenter(
-                                                            nextX,
-                                                            nextY,
-                                                            camZoom,
-                                                            viewSize,
-                                                            latestDoc
-                                                        )
-                                                        val hitBothBounds = (cx == camX && cy == camY)
-                                                        camX = cx
-                                                        camY = cy
-                                                        latestOnGeoMoved(cx, cy)
-                                                        if (hitBothBounds) {
-                                                            coroutineContext.cancel()
+                                                isAnimatingCamera = true
+                                                try {
+                                                    val decay = exponentialDecay<Float>(
+                                                        frictionMultiplier = 2.4f,
+                                                        absVelocityThreshold = 8f
+                                                    )
+                                                    val anim = Animatable(0f)
+                                                    var lastDist = 0f
+                                                    anim.animateDecay(
+                                                        initialVelocity = clampedSpeed,
+                                                        animationSpec = decay
+                                                    ) {
+                                                        val deltaDist = value - lastDist
+                                                        lastDist = value
+                                                        if (deltaDist != 0f) {
+                                                            val invZ = 1f / max(camZoom, 0.00001f)
+                                                            val nextX = camX - (dirX * deltaDist) * invZ
+                                                            val nextY = camY - (dirY * deltaDist) * invZ
+                                                            val (cx, cy) = clampCenter(
+                                                                nextX,
+                                                                nextY,
+                                                                camZoom,
+                                                                viewSize,
+                                                                latestDoc
+                                                            )
+                                                            val hitBothBounds = (cx == camX && cy == camY)
+                                                            camX = cx
+                                                            camY = cy
+                                                            emitGeo(cx, cy, force = false)
+                                                            if (hitBothBounds) {
+                                                                coroutineContext.cancel()
+                                                            }
                                                         }
                                                     }
+                                                } finally {
+                                                    isAnimatingCamera = false
+                                                    emitGeo(camX, camY, force = true)
                                                 }
                                             }
                                         }
                                     }
                                 }
                                 GesturePhase.PINCH_ZOOM,
-                                GesturePhase.PINCH_LOCKED -> Unit
+                                GesturePhase.PINCH_LOCKED -> {
+                                    emitGeo(camX, camY, force = true)
+                                }
                             }
                             velocityTracker.resetTracking()
                             break
@@ -956,6 +923,7 @@ fun WorldMapCanvas(
                         if (pressedCount >= 2) {
                             if (phase != GesturePhase.PINCH_ZOOM) {
                                 phase = GesturePhase.PINCH_ZOOM
+                                isGestureActive = true
                                 velocityTracker.resetTracking()
                                 prevPinchCount = 0
                             }
@@ -1040,7 +1008,7 @@ fun WorldMapCanvas(
                                     camY = cy
 
                                     val (wx, wy) = screenToWorld(currCx, currCy)
-                                    latestOnGeoMoved(wx, wy)
+                                    emitGeo(wx, wy, force = false)
                                 }
                             }
 
@@ -1081,6 +1049,7 @@ fun WorldMapCanvas(
                                 )
                                 if (distFromDown > touchSlopPx) {
                                     phase = GesturePhase.SINGLE_PAN
+                                    isGestureActive = true
                                 }
                             }
 
@@ -1105,7 +1074,7 @@ fun WorldMapCanvas(
                                             activeChange.position.x,
                                             activeChange.position.y
                                         )
-                                        latestOnGeoMoved(wx, wy)
+                                        emitGeo(wx, wy, force = false)
                                         activeChange.consume()
                                     }
                                 }
@@ -1185,46 +1154,11 @@ fun WorldMapCanvas(
         val baseFitZoom = fitZoom(IntSize(iw, ih), doc)
         val zoomRel = camZoom / max(baseFitZoom, 0.0001f)
 
-        // 2) Continents, Regional HD Tiles & Refined Borders (cached in hardware RenderNode)
+        // 2) Continents & Already-Cached Regional HD Tiles (direct GPU quad draws — zero per-frame vector thrash!)
+        @Suppress("UNUSED_VARIABLE")
+        val observedTileRev = tileRevision
         drawIntoCanvas { canvas ->
-            val native = canvas.nativeCanvas
-            val node = vectorCache.renderNode
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && node != null && native.isHardwareAccelerated) {
-                if (!node.hasDisplayList() ||
-                    vectorCache.needsRecord(
-                        doc,
-                        bakedTextures,
-                        effectiveQualityLevel,
-                        tileRevision,
-                        camX,
-                        camY,
-                        camZoom,
-                        iw,
-                        ih,
-                        selectedCountryId
-                    )
-                ) {
-                    node.setPosition(0, 0, iw, ih)
-                    val recCanvas = node.beginRecording(iw, ih)
-                    drawLandLayer(recCanvas, doc, w, h, zoomRel, visibleWorld)
-                    node.endRecording()
-                    vectorCache.markRecorded(
-                        doc,
-                        bakedTextures,
-                        effectiveQualityLevel,
-                        tileRevision,
-                        camX,
-                        camY,
-                        camZoom,
-                        iw,
-                        ih,
-                        selectedCountryId
-                    )
-                }
-                native.drawRenderNode(node)
-            } else {
-                drawLandLayer(native, doc, w, h, zoomRel, visibleWorld)
-            }
+            drawLandLayer(canvas.nativeCanvas, doc, w, h, zoomRel, visibleWorld)
         }
 
         // 3) Drastically reduced atmospheric veil ONLY at wide global zoom (keeps ocean crystal clean)
@@ -1249,7 +1183,7 @@ fun WorldMapCanvas(
             }
         }
 
-        // 4) Zero-allocation cached country labels with crisp dark halo
+        // 4) Zero-allocation cached country labels (fast delta-translated during pan!)
         labelCache.ensureUpToDate(
             doc = doc,
             camX = camX,
@@ -1259,7 +1193,8 @@ fun WorldMapCanvas(
             h = h,
             density = density,
             selectedCountryId = selectedCountryId,
-            visibleWorld = visibleWorld
+            visibleWorld = visibleWorld,
+            isCameraMoving = isCameraMoving
         )
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas

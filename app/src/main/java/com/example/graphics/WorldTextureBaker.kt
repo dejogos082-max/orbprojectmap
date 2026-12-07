@@ -377,9 +377,9 @@ object WorldTextureBaker {
         qualityTier: Int
     ): Bitmap = withContext(Dispatchers.Default) {
         val (terrainW, terrainH) = when (qualityTier) {
-            2 -> 1600 to 834
-            1 -> 1280 to 667
-            else -> 960 to 500
+            2 -> 2400 to 1250
+            1 -> 2048 to 1067
+            else -> 1440 to 750
         }
         bakeTerrainRegionInternal(
             doc = doc,
@@ -689,7 +689,7 @@ object WorldTextureBaker {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(outPixels, 0, w, 0, 0, w, h)
 
-        // Pass 3: Whisper-subtle per-country political tint via SRC_ATOP (keeps satellite realism clean)
+        // Pass 3: Whisper-subtle per-country political tint + pre-baked borders & coastline (ZERO per-frame vector stroking!)
         val outCanvas = Canvas(out)
         outCanvas.scale(sx, sy)
         outCanvas.translate(-region.left, -region.top)
@@ -713,6 +713,47 @@ object WorldTextureBaker {
                 outCanvas.drawPath(country.fillPath, tintPaint)
             }
         }
+
+        // Crisp hairline national borders baked directly inside land silhouette
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = (0.95f / sx).coerceIn(1.2f, 6.0f)
+            color = 0x5215262A
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+        }
+        val borderTiles = doc.borderTiles
+        for (i in borderTiles.indices) {
+            val bt = borderTiles[i]
+            if (!bt.bbox.intersects(region)) continue
+            outCanvas.drawPath(bt.borderPath, borderPaint)
+        }
+
+        // Crisp shoreline contour along land edges
+        val coastEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = (1.05f / sx).coerceIn(1.2f, 6.2f)
+            color = 0x62091E2A
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+        }
+        outCanvas.drawPath(doc.allLandPath, coastEdgePaint)
+
+        // Grounded coastal contact shadow drawn strictly BEHIND land alpha (blends over animated ocean)
+        outCanvas.save()
+        outCanvas.translate(1.15f / sx, 1.35f / sy)
+        val coastShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = (1.95f / sx).coerceIn(2.0f, 10.0f)
+            color = 0x4204101B
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER)
+        }
+        outCanvas.drawPath(doc.allLandPath, coastShadowPaint)
+        outCanvas.restore()
 
         out.setHasMipMap(true)
         return out

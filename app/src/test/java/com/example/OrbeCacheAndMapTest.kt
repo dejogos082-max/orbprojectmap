@@ -167,9 +167,27 @@ class OrbeCacheAndMapTest {
 
             // Request tiles covering South America & Africa at close zoom
             val visible = WorldRect(2400f, 1600f, 6200f, 3800f)
+
+            // While camera is moving, zero HD tiles should be scheduled/baked
+            streamer.setCameraMoving(true)
             streamer.requestViewportTiles(
                 visibleWorld = visible,
-                zoomRel = 2.4f,
+                zoomRel = 2.6f,
+                panDirX = 1f,
+                panDirY = 0f,
+                doc = doc,
+                base = base,
+                qualityTier = 1,
+                datasetFingerprint = fp
+            )
+            delay(150)
+            assertEquals("Zero tiles may stream while camera is moving", 0, streamer.loadedTileCount)
+
+            // Once camera settles, visible HD tiles stream cleanly within LRU budget
+            streamer.setCameraMoving(false)
+            streamer.requestViewportTiles(
+                visibleWorld = visible,
+                zoomRel = 2.6f,
                 panDirX = 1f,
                 panDirY = 0f,
                 doc = doc,
@@ -178,13 +196,13 @@ class OrbeCacheAndMapTest {
                 datasetFingerprint = fp
             )
 
-            // Wait up to 8s for background workers to bake & persist tiles
+            // Wait up to 8s for background worker to bake & persist tiles
             var waited = 0
             while (streamer.loadedTileCount == 0 && waited < 80) {
                 delay(100)
                 waited++
             }
-            assertTrue("Regional HD tiles should stream in on close zoom", streamer.loadedTileCount > 0)
+            assertTrue("Regional HD tiles should stream in after camera settles", streamer.loadedTileCount > 0)
             assertTrue("RAM LRU cap must never be exceeded", streamer.loadedTileCount <= budget.maxRegionalTilesInRam)
 
             // Simulate Android memory pressure: CRITICAL trim must release all RAM tiles cleanly

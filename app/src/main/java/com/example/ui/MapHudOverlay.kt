@@ -108,6 +108,7 @@ fun MapHudOverlay(
     onCloseCard: () -> Unit,
     onQualityModeSelected: (QualityMode) -> Unit,
     onRebuildCache: () -> Unit,
+    onDiagnosticsOpened: () -> Unit,
     onTogglePause: () -> Unit,
     onSetSpeed: (SimSpeed) -> Unit,
     onAssumeGovernment: (String) -> Unit,
@@ -235,7 +236,11 @@ fun MapHudOverlay(
             qualityMode = uiState.qualityMode,
             cacheDiagnostics = uiState.cacheDiagnostics,
             expanded = diagnosticsExpanded,
-            onToggleExpanded = { diagnosticsExpanded = !diagnosticsExpanded },
+            onToggleExpanded = {
+                val next = !diagnosticsExpanded
+                diagnosticsExpanded = next
+                if (next) onDiagnosticsOpened()
+            },
             onQualityModeSelected = onQualityModeSelected,
             onRebuildCache = onRebuildCache,
             modifier = Modifier.align(Alignment.TopEnd)

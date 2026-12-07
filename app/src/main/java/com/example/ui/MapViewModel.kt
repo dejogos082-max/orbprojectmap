@@ -438,6 +438,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         initializeOrbe(forceRebuild = true)
     }
 
+    fun onCameraMovingChanged(moving: Boolean) {
+        regionalTileManager.setCameraMoving(moving)
+    }
+
     fun onViewportChanged(visibleWorld: WorldRect, zoomRel: Float, panDirX: Float, panDirY: Float) {
         val state = _uiState.value
         val doc = state.document ?: return
@@ -452,23 +456,31 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             base = base,
             qualityTier = baked.qualityTier,
             datasetFingerprint = baked.datasetFingerprint,
-            onCacheMutated = { refreshDiagnostics() }
+            onCacheMutated = null
         )
+    }
+
+    fun onDiagnosticsPanelOpened() {
+        refreshDiagnosticsAsync()
     }
 
     fun onTrimMemory(level: Int) {
         regionalTileManager.onTrimMemory(level)
-        refreshDiagnostics()
+        refreshDiagnosticsAsync()
     }
 
-    private fun refreshDiagnostics() {
-        val diag = cacheManager.collectDiagnostics(
-            isWarmHit = lastWarmHit,
-            ramTilesLoaded = regionalTileManager.loadedTileCount,
-            ramTilesMax = regionalTileManager.maxTilesInRam,
-            lastInitMs = lastInitDurationMs
-        )
-        _uiState.update { it.copy(cacheDiagnostics = diag) }
+    private fun refreshDiagnosticsAsync() {
+        viewModelScope.launch {
+            val diag = withContext(Dispatchers.IO) {
+                cacheManager.collectDiagnostics(
+                    isWarmHit = lastWarmHit,
+                    ramTilesLoaded = regionalTileManager.loadedTileCount,
+                    ramTilesMax = regionalTileManager.maxTilesInRam,
+                    lastInitMs = lastInitDurationMs
+                )
+            }
+            _uiState.update { it.copy(cacheDiagnostics = diag) }
+        }
     }
 
     fun onQualityModeSelected(mode: QualityMode) {
