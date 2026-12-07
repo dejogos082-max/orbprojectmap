@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LocationCity
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.cache.CacheDiagnostics
 import com.example.geo.CatalogRow
 import com.example.geo.Country
 import com.example.geo.GeoMath
@@ -95,6 +97,7 @@ fun MapHudOverlay(
     onZoomOut: () -> Unit,
     onCloseCard: () -> Unit,
     onQualityModeSelected: (QualityMode) -> Unit,
+    onRebuildCache: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
@@ -301,9 +304,11 @@ fun MapHudOverlay(
         DiagnosticsControl(
             telemetryFlow = telemetryFlow,
             qualityMode = uiState.qualityMode,
+            cacheDiagnostics = uiState.cacheDiagnostics,
             expanded = diagnosticsExpanded,
             onToggleExpanded = { diagnosticsExpanded = !diagnosticsExpanded },
             onQualityModeSelected = onQualityModeSelected,
+            onRebuildCache = onRebuildCache,
             modifier = Modifier.align(Alignment.TopEnd)
         )
 
@@ -399,9 +404,11 @@ private fun GeoCoordsPill(geoFlow: StateFlow<GeoReadout>) {
 private fun DiagnosticsControl(
     telemetryFlow: StateFlow<PerformanceTelemetry>,
     qualityMode: QualityMode,
+    cacheDiagnostics: CacheDiagnostics,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     onQualityModeSelected: (QualityMode) -> Unit,
+    onRebuildCache: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -440,7 +447,9 @@ private fun DiagnosticsControl(
             ExpandedDiagnosticsCard(
                 telemetryFlow = telemetryFlow,
                 qualityMode = qualityMode,
-                onQualityModeSelected = onQualityModeSelected
+                cacheDiagnostics = cacheDiagnostics,
+                onQualityModeSelected = onQualityModeSelected,
+                onRebuildCache = onRebuildCache
             )
         }
     }
@@ -450,7 +459,9 @@ private fun DiagnosticsControl(
 private fun ExpandedDiagnosticsCard(
     telemetryFlow: StateFlow<PerformanceTelemetry>,
     qualityMode: QualityMode,
-    onQualityModeSelected: (QualityMode) -> Unit
+    cacheDiagnostics: CacheDiagnostics,
+    onQualityModeSelected: (QualityMode) -> Unit,
+    onRebuildCache: () -> Unit
 ) {
     val telemetry by telemetryFlow.collectAsStateWithLifecycle()
     val ratio = telemetry.fps.toFloat() / telemetry.refreshHz.coerceAtLeast(60).toFloat()
@@ -465,6 +476,10 @@ private fun ExpandedDiagnosticsCard(
         else -> stringResource(R.string.quality_performance)
     }
     val msText = String.format(Locale.US, "%.1f ms", telemetry.frameMs).replace(".", ",")
+    val cacheMb = String.format(Locale.US, "%.1f MB", cacheDiagnostics.diskBytes / (1024f * 1024f)).replace(".", ",")
+    val cacheStateLabel = stringResource(
+        if (cacheDiagnostics.isWarmHit) R.string.cache_status_warm else R.string.cache_status_cold
+    )
 
     Surface(
         shape = RoundedCornerShape(13.dp),
@@ -527,6 +542,49 @@ private fun ExpandedDiagnosticsCard(
                     onClick = { onQualityModeSelected(QualityMode.PERFORMANCE) },
                     testTag = "quality_mode_performance"
                 )
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.width(236.dp),
+                color = OrbeColors.PanelBorder.copy(alpha = 0.45f)
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "$cacheStateLabel · $cacheMb · HD ${cacheDiagnostics.ramTilesLoaded}/${cacheDiagnostics.ramTilesMax}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = OrbeColors.TextSecondary
+                )
+                Surface(
+                    onClick = onRebuildCache,
+                    shape = RoundedCornerShape(8.dp),
+                    color = OrbeColors.InputSurface,
+                    border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .heightIn(min = 34.dp)
+                        .testTag("rebuild_cache_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = stringResource(R.string.action_rebuild_cache),
+                            tint = OrbeColors.AccentGold,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.action_rebuild_cache),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = OrbeColors.TextPrimary
+                        )
+                    }
+                }
             }
         }
     }

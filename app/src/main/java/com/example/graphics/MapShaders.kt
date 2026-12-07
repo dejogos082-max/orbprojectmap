@@ -5,12 +5,11 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 
 /**
- * Texture-sampled, dot-free AGSL ocean shader for ORBE.
+ * Texture-sampled, dot-free animated AGSL ocean shader for ORBE.
  *
- * Replaces procedural Worley cells, white sparkles, and mid-ocean cyan blobs with:
- * - Real Natural Earth coastal bathymetry (bathy_tex)
- * - Dual-scale seamless organic ocean surface texture (ocean_tex)
- * - Broad, subtle marine current & swell modulation at 60-120 FPS
+ * Preserves ORBE's deep navy marine palette, real coastal bathymetry (bathy_tex),
+ * and organic ocean surface texture (ocean_tex) while restoring fluid, multi-scale
+ * animated currents and gentle swells visible across both global and close zoom.
  */
 object MapShaders {
 
@@ -29,45 +28,63 @@ object MapShaders {
             float invZoom = 1.0 / max(cam_zoom, 0.0001);
             float2 wpos = cam_pos + (fragCoord - view_size * 0.5) * invZoom;
 
-            // 1) Real geographic bathymetry (hugging actual coastlines & islands)
+            // 1) Real geographic bathymetry (exact current deep-navy + coastal shelf palette)
             float2 normWorld = clamp(wpos / world_size, float2(0.0), float2(1.0));
             float3 bathy = bathy_tex.eval(normWorld * bathy_size).rgb;
 
-            // Subtle abyssal darkening outside projected map bounds
+            // Subtle abyssal darkening outside projected world bounds
             float outX = max(0.0, max(-wpos.x, wpos.x - world_size.x));
             float outY = max(0.0, max(-wpos.y, wpos.y - world_size.y));
             float outDist = clamp((outX + outY) * 0.0012, 0.0, 0.45);
             bathy *= (1.0 - outDist);
 
-            // 2) Seamless organic water surface sampling (zero dots, zero grid)
-            float t = quality == 0 ? 0.0 : u_time;
-            float2 uv1 = wpos * 0.42 + float2(t * 7.5, t * 2.8);
-            float3 s1 = ocean_tex.eval(uv1).rgb;
+            // Latitude compensation prevents horizontal wave stretching near Antarctica/Arctic
+            float poleFactor = abs(normWorld.y - 0.5) * 2.0;
+            float polarXScale = mix(1.0, 0.56, poleFactor * poleFactor);
+            float2 compPos = float2(wpos.x * polarXScale, wpos.y);
 
-            float3 surf = s1;
-            if (quality >= 2) {
-                // Ultra: counter-drifting second scale for completely non-repeating ocean flow
-                float2 uv2 = float2(
-                    wpos.x * 0.21 - wpos.y * 0.09,
-                    wpos.y * 0.21 + wpos.x * 0.09
-                ) + float2(-t * 4.2, t * 3.4);
-                float3 s2 = ocean_tex.eval(uv2).rgb;
-                surf = mix(s1, s2, 0.46);
+            // 2) Restored multi-scale fluid water animation (global currents + close swells)
+            float t = u_time;
+            float zoomMix = clamp((cam_zoom - 0.14) / 0.85, 0.0, 1.0);
+
+            // Layer A: Broad oceanic current drift (clearly alive at global zoom)
+            float2 uvBroad = compPos * 0.19 + float2(t * 21.0, t * 8.2);
+            float3 sBroad = ocean_tex.eval(uvBroad).rgb;
+
+            float3 surf = sBroad;
+            if (quality >= 1) {
+                // Layer B: Counter-drifting rotated swell layer (prevents tiling & adds depth)
+                float2 rotPos = float2(
+                    compPos.x * 0.84 - compPos.y * 0.54,
+                    compPos.y * 0.84 + compPos.x * 0.54
+                );
+                float detailScale = mix(0.32, 0.58, zoomMix);
+                float2 uvSwell = rotPos * detailScale + float2(-t * 15.5, t * 10.4);
+                float3 sSwell = ocean_tex.eval(uvSwell).rgb;
+                surf = mix(sBroad, sSwell, mix(0.42, 0.56, zoomMix));
             }
 
-            // Convert sampled water texture luminance into smooth wave/current modulation
+            // Convert sampled organic surface into continuous wave height modulation
             float surfLuma = dot(surf, float3(0.26, 0.48, 0.26));
-            float waveMod = (surfLuma - 0.17) * (quality >= 2 ? 1.45 : 1.10);
+            float waveMod = (surfLuma - 0.17) * (quality >= 2 ? 1.55 : (quality == 1 ? 1.32 : 1.05));
 
-            // 3) Very gentle directional swell sheen (low amplitude, never bright blobs)
-            float broadCurrent = sin(wpos.x * 0.0016 + wpos.y * 0.0009 + t * 0.16) * 0.025
-                               + cos(wpos.x * 0.0009 - wpos.y * 0.0021 - t * 0.12) * 0.020;
+            // 3) Smooth traveling marine swell & current undulation (zero dots, zero bright blobs)
+            float phaseA = compPos.x * 0.0034 + compPos.y * 0.0018 + t * 0.85;
+            float phaseB = compPos.x * 0.0021 - compPos.y * 0.0041 - t * 0.64;
+            float swellWave = sin(phaseA) * 0.042 + cos(phaseB) * 0.034;
 
-            float3 col = bathy * (1.0 + waveMod + broadCurrent);
+            if (quality >= 2) {
+                // Ultra adds a gentle secondary ripple most noticeable when zoomed in
+                float ripplePhase = compPos.x * 0.0115 - compPos.y * 0.0085 + t * 1.45;
+                swellWave += sin(ripplePhase + surfLuma * 4.2) * (0.018 + 0.016 * zoomMix);
+            }
 
-            // Subtle marine specular depth lift on broad swells (soft slate-blue, never white dots)
-            float crestSheen = smoothstep(0.04, 0.16, waveMod + broadCurrent) * (quality >= 1 ? 0.055 : 0.025);
-            col += float3(0.18, 0.34, 0.48) * crestSheen;
+            float3 col = bathy * (1.0 + waveMod + swellWave);
+
+            // Soft, continuous slate-blue ocean specular crest sheen (never white dots or glitter)
+            float crestSignal = waveMod * 0.65 + swellWave * 1.45;
+            float crestSheen = smoothstep(0.035, 0.165, crestSignal) * (quality >= 2 ? 0.095 : (quality == 1 ? 0.072 : 0.040));
+            col += float3(0.19, 0.37, 0.54) * crestSheen;
 
             return half4(half3(clamp(col, 0.0, 1.0)), 1.0);
         }

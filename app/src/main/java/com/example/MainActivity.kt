@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.ComponentCallbacks2
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
@@ -13,16 +14,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.MapHudOverlay
 import com.example.ui.MapViewModel
+import com.example.ui.StartupLoadingOverlay
 import com.example.ui.WorldMapCanvas
 import com.example.ui.theme.OrbeTheme
 
 class MainActivity : ComponentActivity() {
 
     private var targetRefreshHz: Float = 60f
+    private lateinit var mapViewModel: MapViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,11 +34,33 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
         targetRefreshHz = requestHighestDisplayRefreshRate()
+        mapViewModel = ViewModelProvider(this)[MapViewModel::class.java]
 
         setContent {
             OrbeTheme {
-                OrbeApp(displayRefreshHz = targetRefreshHz)
+                OrbeApp(
+                    displayRefreshHz = targetRefreshHz,
+                    viewModel = mapViewModel
+                )
             }
+        }
+    }
+
+    @Deprecated("Required for API 24-33 memory trim callbacks")
+    override fun onTrimMemory(level: Int) {
+        @Suppress("DEPRECATION")
+        super.onTrimMemory(level)
+        if (::mapViewModel.isInitialized) {
+            mapViewModel.onTrimMemory(level)
+        }
+    }
+
+    @Deprecated("Required for API 24-33 low memory callbacks")
+    override fun onLowMemory() {
+        @Suppress("DEPRECATION")
+        super.onLowMemory()
+        if (::mapViewModel.isInitialized) {
+            mapViewModel.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
         }
     }
 
@@ -72,15 +97,18 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun OrbeApp(
     displayRefreshHz: Float,
-    viewModel: MapViewModel = viewModel()
+    viewModel: MapViewModel
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val tileRevision by viewModel.regionalTileManager.tileRevision.collectAsStateWithLifecycle()
 
     Box(modifier = Modifier.fillMaxSize()) {
         WorldMapCanvas(
             document = uiState.document,
             baseTextures = uiState.baseTextures,
             bakedTextures = uiState.bakedTextures,
+            regionalTileManager = viewModel.regionalTileManager,
+            tileRevision = tileRevision,
             selectedCountryId = uiState.selectedCountry?.id,
             qualityMode = uiState.qualityMode,
             displayRefreshHz = displayRefreshHz,
@@ -89,6 +117,7 @@ private fun OrbeApp(
             zoomStepRequest = uiState.zoomStepRequest,
             onMapTapped = viewModel::onMapTapped,
             onGeoMoved = viewModel::onGeoMoved,
+            onViewportChanged = viewModel::onViewportChanged,
             onTelemetryUpdated = viewModel::onTelemetryUpdated
         )
 
@@ -102,7 +131,13 @@ private fun OrbeApp(
             onZoomIn = viewModel::onZoomIn,
             onZoomOut = viewModel::onZoomOut,
             onCloseCard = viewModel::onClearSelection,
-            onQualityModeSelected = viewModel::onQualityModeSelected
+            onQualityModeSelected = viewModel::onQualityModeSelected,
+            onRebuildCache = viewModel::onRebuildCache
+        )
+
+        StartupLoadingOverlay(
+            startupState = uiState.startupState,
+            onRetry = { viewModel.initializeOrbe(forceRebuild = false) }
         )
     }
 }

@@ -23,4 +23,16 @@
     <string name="quality_ultra">Ultra</string>
     <string name="quality_high">Alto</string>
     <string name="quality_performance">Leve</string>
+    <string name="startup_subtitle">ATLAS MUNDIAL INTERATIVO</string>
+    <string name="startup_stage_memory">Validando cache e orçamento de memória…</string>
+    <string name="startup_stage_geo">Preparando dados geográficos e fronteiras…</string>
+    <string name="startup_stage_textures">Carregando texturas base e shaders…</string>
+    <string name="startup_stage_bathymetry">Construindo batimetria costeira…</string>
+    <string name="startup_stage_terrain">Construindo relevo global e biomas…</string>
+    <string name="startup_stage_saving">Gravando cache persistente validado…</string>
+    <string name="startup_stage_ready">Finalizando camadas iniciais…</string>
+    <string name="cache_status_warm">Cache ativo</string>
+    <string name="cache_status_cold">Cache criado</string>
+    <string name="action_rebuild_cache">Reconstruir cache</string>
+    <string name="action_retry">Tentar novamente</string>
 </resources>

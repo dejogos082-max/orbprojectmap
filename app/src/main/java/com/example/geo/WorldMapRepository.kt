@@ -52,7 +52,14 @@ class WorldMapRepository(private val context: Context) {
                 GeoJsonParser.parseNaturalEarthGeoJson(downloaded, isFullDataset = true)
             }.getOrNull()
             if (doc != null && doc.countries.size >= 100) {
-                runCatching { cacheFile.writeText(downloaded) }
+                runCatching {
+                    val tmp = File(context.filesDir, "${cacheFile.name}.tmp")
+                    tmp.writeText(downloaded, Charsets.UTF_8)
+                    if (!tmp.renameTo(cacheFile)) {
+                        cacheFile.delete()
+                        tmp.renameTo(cacheFile)
+                    }
+                }
                 return@withContext doc
             }
         }
