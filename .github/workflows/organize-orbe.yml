@@ -1,10 +1,9 @@
-name: Organize ORBE project from ZIP
+name: Organize ORBE project in repository root
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - "ORBE-godot (7).zip"
       - ".github/workflows/organize-orbe.yml"
 
 permissions:
@@ -20,7 +19,7 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Extract project archive
+      - name: Extract project files to repository root
         shell: bash
         run: |
           set -euo pipefail
@@ -30,24 +29,26 @@ jobs:
           mkdir -p _orbe_extract
           unzip -q "$archive" -d _orbe_extract
           test -d _orbe_extract/ORBE || { echo "Expected ORBE/ folder not found in ZIP"; find _orbe_extract -maxdepth 3 -type f; exit 1; }
-          rm -rf ORBE
-          cp -a _orbe_extract/ORBE ORBE
-          rm -rf _orbe_extract
 
-      - name: Add project documentation and ignore rules
+          # Copy project contents directly to repository root; preserve .github workflow.
+          cp -a _orbe_extract/ORBE/. .
+          rm -rf _orbe_extract ORBE
+          rm -f "$archive"
+
+      - name: Add root README and ignore rules
         shell: bash
         run: |
           set -euo pipefail
-          cat > ORBE/README.md <<'EOF'
+          cat > README.md <<'EOF'
           # ORBE — Godot project
+
+          The Godot project is stored directly in the repository root.
 
           ## Open the project
           1. Install a compatible Godot 4.x editor.
           2. Open Godot and choose **Import**.
-          3. Select this folder's `project.godot`.
+          3. Select this repository's `project.godot`.
           4. Run the main scene.
-
-          The source archive `ORBE-godot (7).zip` is retained in the repository root as an original backup.
 
           ## Project layout
           - `scenes/`: Godot scenes
@@ -56,41 +57,31 @@ jobs:
           - `shaders/`: sea and cloud shaders
           - `tools/`: map data build utility
 
-          This repository extraction does not claim a runtime test; open and run the project in Godot to verify it on your target device.
+          This repository organization workflow only extracts and commits files. Runtime validation must be performed in Godot.
           EOF
-          cat > ORBE/.gitignore <<'EOF'
+          cat > .gitignore <<'EOF'
           # Godot generated files
           .godot/
           .import/
           export.cfg
           export_presets.cfg
           *.translation
+
           # Editor/OS
           .DS_Store
           Thumbs.db
           EOF
-          cat > README.md <<'EOF'
-          # ORBE
 
-          Godot project repository. The complete extracted project is in [ORBE/](ORBE/).
-
-          - Open `ORBE/project.godot` with Godot 4.x.
-          - Original source archive: [ORBE-godot (7).zip](ORBE-godot%20(7).zip).
-          - The workflow **Organize ORBE project from ZIP** can re-extract the archive into `ORBE/`.
-
-          Runtime validation must be performed in the Godot editor; GitHub Actions here organizes the files only.
-          EOF
-
-      - name: Commit extracted project
+      - name: Commit root project
         shell: bash
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add ORBE README.md
+          git add -A
           if git diff --cached --quiet; then
-            echo "No project changes to commit."
+            echo "Repository is already organized."
             exit 0
           fi
-          git commit -m "Organize ORBE Godot project"
+          git commit -m "Place ORBE Godot project in repository root"
           git push origin HEAD:main
