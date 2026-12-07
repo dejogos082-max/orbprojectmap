@@ -2,8 +2,10 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -15,16 +17,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -36,6 +39,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LocationCity
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,9 +51,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
@@ -59,57 +68,63 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.geo.CatalogRow
 import com.example.geo.Country
 import com.example.geo.GeoMath
 import com.example.ui.theme.OrbeColors
+import kotlinx.coroutines.flow.StateFlow
+import java.util.Locale
 
 /**
- * Port of scripts/map_hud.gd:
- * - Top floating bar: ORBE brand, Buscar país input, Mundo reset button
- * - Search autocomplete dropdown (max 6 results, accent-folded pt-BR & EN matching)
- * - Bottom-left live geographic coordinates + zoom (+/-) controls
- * - Bottom-right / bottom country information card with Fechar button
+ * Landscape-optimized ORBE floating HUD with isolated recomposition scopes:
+ * - geoFlow is collected ONLY inside GeoCoordsPill (0 recompositions on pan)
+ * - telemetryFlow is collected ONLY inside FpsTelemetryPill (0 recompositions on FPS tick)
+ * - Bottom-left controls and bottom-right country card sit side-by-side cleanly in landscape
  */
 @Composable
 fun MapHudOverlay(
     uiState: MapUiState,
+    geoFlow: StateFlow<GeoReadout>,
+    telemetryFlow: StateFlow<PerformanceTelemetry>,
     onSearchQueryChanged: (String) -> Unit,
     onSearchResultPicked: (String) -> Unit,
     onWorldReset: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onCloseCard: () -> Unit,
+    onQualityModeSelected: (QualityMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
+    var fpsExpanded by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = uiState.searchQuery.isNotEmpty() || uiState.selectedCountry != null) {
-        if (uiState.searchQuery.isNotEmpty()) {
-            onSearchQueryChanged("")
-            focusManager.clearFocus()
-        } else if (uiState.selectedCountry != null) {
-            onCloseCard()
+    BackHandler(enabled = uiState.searchQuery.isNotEmpty() || uiState.selectedCountry != null || fpsExpanded) {
+        when {
+            uiState.searchQuery.isNotEmpty() -> {
+                onSearchQueryChanged("")
+                focusManager.clearFocus()
+            }
+            fpsExpanded -> fpsExpanded = false
+            uiState.selectedCountry != null -> onCloseCard()
         }
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        // TOP: Floating Search & Command Bar + Dropdown + Loading status pill
+        // TOP: Compact Landscape Command Bar + Dropdown + Loading Status
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .widthIn(max = 760.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = OrbeColors.PanelSurface,
                 border = BorderStroke(1.dp, OrbeColors.PanelBorder),
                 shadowElevation = 6.dp
@@ -117,7 +132,7 @@ fun MapHudOverlay(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -141,7 +156,7 @@ fun MapHudOverlay(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(11.dp),
                         color = OrbeColors.InputSurface,
                         border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.7f))
                     ) {
@@ -211,7 +226,7 @@ fun MapHudOverlay(
                             focusManager.clearFocus()
                             onWorldReset()
                         },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(11.dp),
                         color = OrbeColors.ButtonSurface,
                         border = BorderStroke(1.dp, OrbeColors.PanelBorder),
                         modifier = Modifier
@@ -239,85 +254,78 @@ fun MapHudOverlay(
                 }
             }
 
-            // Search Results Dropdown
-            AnimatedVisibility(
-                visible = uiState.searchQuery.trim().isNotEmpty(),
-                enter = fadeIn(),
-                exit = fadeOut()
+            // Secondary row directly beneath top bar: left = search/loading, right = discreet FPS/Quality pill
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
             ) {
-                SearchResultsPanel(
-                    results = uiState.searchResults,
-                    onPick = { id ->
-                        focusManager.clearFocus()
-                        onSearchResultPicked(id)
-                    },
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .fillMaxWidth()
-                        .widthIn(max = 420.dp)
-                )
-            }
-
-            // Subtle loading status while Natural Earth 1:110m upgrades in background
-            AnimatedVisibility(
-                visible = uiState.isLoadingFullMap && uiState.searchQuery.isEmpty(),
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
-                Surface(
-                    modifier = Modifier.padding(top = 8.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    color = OrbeColors.PanelSurface,
-                    border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.7f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(modifier = Modifier.align(Alignment.TopStart)) {
+                    AnimatedVisibility(
+                        visible = uiState.searchQuery.trim().isNotEmpty(),
+                        enter = fadeIn(),
+                        exit = fadeOut()
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                            color = OrbeColors.AccentGold
-                        )
-                        Text(
-                            text = stringResource(R.string.status_loading_natural_earth),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OrbeColors.TextSecondary
+                        SearchResultsPanel(
+                            results = uiState.searchResults,
+                            onPick = { id ->
+                                focusManager.clearFocus()
+                                onSearchResultPicked(id)
+                            },
+                            modifier = Modifier.widthIn(min = 280.dp, max = 380.dp)
                         )
                     }
+
+                    AnimatedVisibility(
+                        visible = uiState.isLoadingFullMap && uiState.searchQuery.isEmpty(),
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = OrbeColors.PanelSurface,
+                            border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.7f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = OrbeColors.AccentGold
+                                )
+                                Text(
+                                    text = stringResource(R.string.status_loading_natural_earth),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OrbeColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
                 }
+
+                // Isolated FPS & Quality Telemetry Pill (top-right, never recomposes rest of HUD)
+                FpsTelemetryPill(
+                    telemetryFlow = telemetryFlow,
+                    qualityMode = uiState.qualityMode,
+                    expanded = fpsExpanded,
+                    onToggleExpanded = { fpsExpanded = !fpsExpanded },
+                    onQualityModeSelected = { mode ->
+                        onQualityModeSelected(mode)
+                    },
+                    modifier = Modifier.align(Alignment.TopEnd)
+                )
             }
         }
 
-        // BOTTOM-LEFT: Coordinates readout + Zoom controls (+ / −)
+        // BOTTOM-LEFT: Isolated Geo Coordinates + Fixed Zoom controls (+ / −)
         Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(bottom = if (uiState.selectedCountry != null) 210.dp else 28.dp),
+            modifier = Modifier.align(Alignment.BottomStart),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (uiState.hasGeoReading) {
-                val geoText = if (uiState.geoLat.isNaN() || uiState.geoLon.isNaN()) {
-                    stringResource(R.string.geo_outside_map)
-                } else {
-                    GeoMath.formatGeo(uiState.geoLon, uiState.geoLat)
-                }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = OrbeColors.PanelSurface,
-                    border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.7f))
-                ) {
-                    Text(
-                        text = geoText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = OrbeColors.TextSecondary,
-                        modifier = Modifier
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .testTag("geo_coords_label")
-                    )
-                }
-            }
+            GeoCoordsPill(geoFlow = geoFlow)
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ZoomControlButton(
@@ -335,15 +343,14 @@ fun MapHudOverlay(
             }
         }
 
-        // BOTTOM-RIGHT: Selected Country Info Card
+        // BOTTOM-RIGHT: Selected Country Info Card (sits cleanly beside bottom-left controls in landscape)
         AnimatedVisibility(
             visible = uiState.selectedCountry != null,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .fillMaxWidth()
-                .widthIn(max = 360.dp)
+                .widthIn(min = 280.dp, max = 350.dp)
         ) {
             uiState.selectedCountry?.let { country ->
                 CountryInfoCard(
@@ -366,6 +373,178 @@ fun MapHudOverlay(
                 color = OrbeColors.TextSecondary.copy(alpha = 0.9f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun GeoCoordsPill(geoFlow: StateFlow<GeoReadout>) {
+    val geo by geoFlow.collectAsStateWithLifecycle()
+    if (!geo.hasReading) return
+
+    val geoText = if (geo.lat.isNaN() || geo.lon.isNaN()) {
+        stringResource(R.string.geo_outside_map)
+    } else {
+        GeoMath.formatGeo(geo.lon, geo.lat)
+    }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = OrbeColors.PanelSurface,
+        border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.7f))
+    ) {
+        Text(
+            text = geoText,
+            style = MaterialTheme.typography.labelSmall,
+            color = OrbeColors.TextSecondary,
+            modifier = Modifier
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .testTag("geo_coords_label")
+        )
+    }
+}
+
+@Composable
+private fun FpsTelemetryPill(
+    telemetryFlow: StateFlow<PerformanceTelemetry>,
+    qualityMode: QualityMode,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    onQualityModeSelected: (QualityMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val telemetry by telemetryFlow.collectAsStateWithLifecycle()
+    val ratio = telemetry.fps.toFloat() / telemetry.refreshHz.coerceAtLeast(60).toFloat()
+    val dotColor = when {
+        ratio >= 0.88f -> OrbeColors.AccentEmerald
+        ratio >= 0.60f -> OrbeColors.AccentGold
+        else -> Color(0xFFE57373)
+    }
+    val activeProfileTag = when (telemetry.activeQualityLevel) {
+        2 -> stringResource(R.string.quality_ultra)
+        1 -> stringResource(R.string.quality_high)
+        else -> stringResource(R.string.quality_performance)
+    }
+    val msText = String.format(Locale.US, "%.1f ms", telemetry.frameMs).replace(".", ",")
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Surface(
+            onClick = onToggleExpanded,
+            shape = RoundedCornerShape(12.dp),
+            color = OrbeColors.PanelSurface,
+            border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.8f)),
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .heightIn(min = 38.dp)
+                .testTag("fps_telemetry_pill")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Text(
+                    text = "${telemetry.fps} FPS",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = OrbeColors.TextPrimary
+                )
+                Text(
+                    text = "· $msText · ${telemetry.refreshHz}Hz · $activeProfileTag",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = OrbeColors.TextSecondary
+                )
+                Icon(
+                    imageVector = Icons.Outlined.Speed,
+                    contentDescription = stringResource(R.string.cd_toggle_fps),
+                    tint = OrbeColors.AccentGold,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = OrbeColors.PanelSurface,
+                border = BorderStroke(1.dp, OrbeColors.PanelBorder),
+                shadowElevation = 6.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    QualityChip(
+                        label = stringResource(R.string.quality_auto),
+                        selected = qualityMode == QualityMode.AUTO,
+                        onClick = { onQualityModeSelected(QualityMode.AUTO) },
+                        testTag = "quality_mode_auto"
+                    )
+                    QualityChip(
+                        label = stringResource(R.string.quality_ultra),
+                        selected = qualityMode == QualityMode.ULTRA,
+                        onClick = { onQualityModeSelected(QualityMode.ULTRA) },
+                        testTag = "quality_mode_ultra"
+                    )
+                    QualityChip(
+                        label = stringResource(R.string.quality_high),
+                        selected = qualityMode == QualityMode.HIGH,
+                        onClick = { onQualityModeSelected(QualityMode.HIGH) },
+                        testTag = "quality_mode_high"
+                    )
+                    QualityChip(
+                        label = stringResource(R.string.quality_performance),
+                        selected = qualityMode == QualityMode.PERFORMANCE,
+                        onClick = { onQualityModeSelected(QualityMode.PERFORMANCE) },
+                        testTag = "quality_mode_performance"
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QualityChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(9.dp),
+        color = if (selected) OrbeColors.AccentGold.copy(alpha = 0.22f) else OrbeColors.InputSurface,
+        border = BorderStroke(
+            1.dp,
+            if (selected) OrbeColors.AccentGold else OrbeColors.PanelBorder.copy(alpha = 0.65f)
+        ),
+        modifier = Modifier
+            .heightIn(min = 40.dp)
+            .testTag(testTag)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                color = if (selected) OrbeColors.AccentGold else OrbeColors.TextPrimary
             )
         }
     }
@@ -427,7 +606,7 @@ private fun SearchResultsPanel(
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .clickable { onPick(row.id) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
                             .testTag("search_result_${row.id}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -488,7 +667,7 @@ private fun CountryInfoCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -515,7 +694,7 @@ private fun CountryInfoCard(
                     }
                     Text(
                         text = country.name,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp, lineHeight = 24.sp),
                         color = OrbeColors.TextPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis

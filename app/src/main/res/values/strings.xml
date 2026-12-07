@@ -18,4 +18,9 @@
     <string name="cd_search_icon">Buscar</string>
     <string name="cd_world_reset">Visão mundial</string>
     <string name="cd_close_card">Fechar ficha do país</string>
+    <string name="cd_toggle_fps">Alternar opções de desempenho</string>
+    <string name="quality_auto">Auto</string>
+    <string name="quality_ultra">Ultra</string>
+    <string name="quality_high">Alto</string>
+    <string name="quality_performance">Leve</string>
 </resources>

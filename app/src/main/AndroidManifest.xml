@@ -12,7 +12,9 @@
         android:theme="@style/Theme.ORBE">
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="true"
+            android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.ORBE">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

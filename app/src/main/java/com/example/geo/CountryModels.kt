@@ -44,6 +44,7 @@ data class Country(
     val labelX: Float,
     val labelY: Float,
     val fitw: Float,
+    val labelUnitWidth: Float,
     val rings: List<FloatArray>,
     val parts: List<CountryPart>,
     val baseColor: Color,
@@ -51,6 +52,15 @@ data class Country(
     val hoverColor: Color,
     val fillPath: Path,
     val strokePath: Path
+)
+
+/**
+ * Spatial quadrant batch of full-precision border paths so Skia draws all visible
+ * borders in 1..8 batched calls instead of 177 separate stroke passes without simplifying vertices.
+ */
+data class BorderTile(
+    val bbox: WorldRect,
+    val borderPath: Path
 )
 
 data class CatalogRow(
@@ -70,6 +80,7 @@ data class WorldMapDocument(
     val dy: Float,
     val countries: List<Country>,
     val labelsByArea: List<Country>,
+    val borderTiles: List<BorderTile>,
     val catalog: List<CatalogRow>,
     val isFullNaturalEarth: Boolean
 )

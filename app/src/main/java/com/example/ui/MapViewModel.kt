@@ -16,6 +16,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class QualityMode(val fixedLevel: Int?) {
+    AUTO(null),
+    ULTRA(2),
+    HIGH(1),
+    PERFORMANCE(0)
+}
+
 data class FlyToRequest(
     val id: Long,
     val focusBbox: WorldRect
@@ -26,16 +33,31 @@ data class ZoomStepRequest(
     val factor: Float
 )
 
+data class GeoReadout(
+    val lon: Float = Float.NaN,
+    val lat: Float = Float.NaN,
+    val hasReading: Boolean = false
+)
+
+data class PerformanceTelemetry(
+    val fps: Int = 60,
+    val frameMs: Float = 16.6f,
+    val refreshHz: Int = 60,
+    val activeQualityLevel: Int = 1
+)
+
+/**
+ * Low-frequency stable UI state. High-frequency streams (geo coordinates and FPS telemetry)
+ * live in dedicated StateFlows so map panning and 4 Hz FPS ticks never recompose the HUD tree.
+ */
 data class MapUiState(
     val document: WorldMapDocument? = null,
     val index: CountryIndex? = null,
     val selectedCountry: Country? = null,
     val searchQuery: String = "",
     val searchResults: List<CatalogRow> = emptyList(),
-    val geoLon: Float = Float.NaN,
-    val geoLat: Float = Float.NaN,
-    val hasGeoReading: Boolean = false,
     val isLoadingFullMap: Boolean = false,
+    val qualityMode: QualityMode = QualityMode.AUTO,
     val flyToRequest: FlyToRequest? = null,
     val resetViewToken: Long = 0L,
     val zoomStepRequest: ZoomStepRequest? = null
@@ -44,8 +66,15 @@ data class MapUiState(
 class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = WorldMapRepository(application.applicationContext)
+
     private val _uiState = MutableStateFlow(MapUiState())
     val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
+
+    private val _geoFlow = MutableStateFlow(GeoReadout())
+    val geoFlow: StateFlow<GeoReadout> = _geoFlow.asStateFlow()
+
+    private val _telemetryFlow = MutableStateFlow(PerformanceTelemetry())
+    val telemetryFlow: StateFlow<PerformanceTelemetry> = _telemetryFlow.asStateFlow()
 
     private var requestCounter = 0L
 
@@ -89,6 +118,27 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onQualityModeSelected(mode: QualityMode) {
+        _uiState.update { it.copy(qualityMode = mode) }
+    }
+
+    fun onTelemetryUpdated(fps: Int, frameMs: Float, refreshHz: Int, activeQualityLevel: Int) {
+        val current = _telemetryFlow.value
+        if (current.fps == fps &&
+            current.refreshHz == refreshHz &&
+            current.activeQualityLevel == activeQualityLevel &&
+            kotlin.math.abs(current.frameMs - frameMs) < 0.1f
+        ) {
+            return
+        }
+        _telemetryFlow.value = PerformanceTelemetry(
+            fps = fps,
+            frameMs = frameMs,
+            refreshHz = refreshHz,
+            activeQualityLevel = activeQualityLevel
+        )
+    }
+
     fun onSearchQueryChanged(query: String) {
         _uiState.update { state ->
             val catalog = state.document?.catalog.orEmpty()
@@ -108,14 +158,12 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val country = doc.countries[idx]
         val (lon, lat) = GeoMath.invert(doc.k, doc.dx, doc.dy, country.labelX, country.labelY)
         requestCounter++
+        _geoFlow.value = GeoReadout(lon = lon, lat = lat, hasReading = true)
         _uiState.update {
             it.copy(
                 selectedCountry = country,
                 searchQuery = "",
                 searchResults = emptyList(),
-                geoLon = lon,
-                geoLat = lat,
-                hasGeoReading = true,
                 flyToRequest = FlyToRequest(requestCounter, country.focusBbox)
             )
         }
@@ -127,43 +175,27 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val index = state.index ?: return
         val hitIndex = index.pick(worldX, worldY)
         val picked = if (hitIndex >= 0) doc.countries[hitIndex] else null
-        updateGeoAndSelection(doc, worldX, worldY, picked)
+        updateGeoReadout(doc, worldX, worldY)
+        if (state.selectedCountry?.id != picked?.id) {
+            _uiState.update { it.copy(selectedCountry = picked) }
+        }
     }
 
     fun onGeoMoved(worldX: Float, worldY: Float) {
         val doc = _uiState.value.document ?: return
+        updateGeoReadout(doc, worldX, worldY)
+    }
+
+    private fun updateGeoReadout(doc: WorldMapDocument, worldX: Float, worldY: Float) {
         if (worldX < 0f || worldY < 0f || worldX > doc.width || worldY > doc.height) {
-            _uiState.update {
-                it.copy(geoLon = Float.NaN, geoLat = Float.NaN, hasGeoReading = true)
+            val prev = _geoFlow.value
+            if (!prev.hasReading || !prev.lat.isNaN() || !prev.lon.isNaN()) {
+                _geoFlow.value = GeoReadout(Float.NaN, Float.NaN, hasReading = true)
             }
             return
         }
         val (lon, lat) = GeoMath.invert(doc.k, doc.dx, doc.dy, worldX, worldY)
-        _uiState.update {
-            it.copy(geoLon = lon, geoLat = lat, hasGeoReading = true)
-        }
-    }
-
-    private fun updateGeoAndSelection(
-        doc: WorldMapDocument,
-        worldX: Float,
-        worldY: Float,
-        picked: Country?
-    ) {
-        val inBounds = worldX in 0f..doc.width && worldY in 0f..doc.height
-        val (lon, lat) = if (inBounds) {
-            GeoMath.invert(doc.k, doc.dx, doc.dy, worldX, worldY)
-        } else {
-            Float.NaN to Float.NaN
-        }
-        _uiState.update {
-            it.copy(
-                selectedCountry = picked,
-                geoLon = lon,
-                geoLat = lat,
-                hasGeoReading = true
-            )
-        }
+        _geoFlow.value = GeoReadout(lon = lon, lat = lat, hasReading = true)
     }
 
     fun onClearSelection() {

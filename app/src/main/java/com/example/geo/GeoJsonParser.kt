@@ -21,6 +21,11 @@ object GeoJsonParser {
         val dx = GeoMath.DEFAULT_DX.toDouble()
         val dy = GeoMath.DEFAULT_DY.toDouble()
 
+        val measurePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 100f
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.NORMAL)
+        }
+
         val countries = ArrayList<Country>(features.length())
 
         for (fi in 0 until features.length()) {
@@ -133,6 +138,7 @@ object GeoJsonParser {
 
             val chord = GeoMath.horizontalChordAt(lx, ly, rings, mainPart.ringIndices)
             val fitw = if (chord > 4f) chord else focusBbox.width * 0.72f
+            val unitWidth = (measurePaint.measureText(namePt) / 100f).coerceAtLeast(0.1f)
 
             countries.add(
                 Country(
@@ -152,6 +158,7 @@ object GeoJsonParser {
                     labelX = lx,
                     labelY = ly,
                     fitw = fitw,
+                    labelUnitWidth = unitWidth,
                     rings = rings,
                     parts = parts,
                     baseColor = GeoMath.landColor(id, lat, hot = false, selected = false),
@@ -164,6 +171,7 @@ object GeoJsonParser {
         }
 
         val labelsByArea = countries.sortedByDescending { it.area }
+        val borderTiles = buildSpatialBorderTiles(countries)
         val catalog = countries.map { c ->
             CatalogRow(
                 id = c.id,
@@ -183,9 +191,51 @@ object GeoJsonParser {
             dy = GeoMath.DEFAULT_DY,
             countries = countries,
             labelsByArea = labelsByArea,
+            borderTiles = borderTiles,
             catalog = catalog,
             isFullNaturalEarth = isFullDataset
         )
+    }
+
+    /**
+     * Groups all country polygon rings into a 4x2 spatial grid of merged Path objects
+     * based on each part's centroid so shared borders stay 100% intact with zero vertex
+     * simplification while cutting per-frame stroke draw calls from ~177 down to 1..8.
+     */
+    private fun buildSpatialBorderTiles(countries: List<Country>): List<BorderTile> {
+        val cols = 4
+        val rows = 2
+        val tileW = GeoMath.WORLD_W / cols
+        val tileH = GeoMath.WORLD_H / rows
+        val paths = Array(cols * rows) { Path() }
+        val bounds = Array(cols * rows) { floatArrayOf(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY) }
+        val hasContent = BooleanArray(cols * rows)
+
+        for (country in countries) {
+            for (part in country.parts) {
+                val col = (part.bbox.centerX / tileW).toInt().coerceIn(0, cols - 1)
+                val row = (part.bbox.centerY / tileH).toInt().coerceIn(0, rows - 1)
+                val idx = row * cols + col
+                val targetPath = paths[idx]
+                for (ringIndex in part.ringIndices) {
+                    appendRingToPath(targetPath, country.rings[ringIndex])
+                }
+                val b = bounds[idx]
+                if (part.bbox.left < b[0]) b[0] = part.bbox.left
+                if (part.bbox.top < b[1]) b[1] = part.bbox.top
+                if (part.bbox.right > b[2]) b[2] = part.bbox.right
+                if (part.bbox.bottom > b[3]) b[3] = part.bbox.bottom
+                hasContent[idx] = true
+            }
+        }
+
+        val tiles = ArrayList<BorderTile>(cols * rows)
+        for (i in paths.indices) {
+            if (!hasContent[i]) continue
+            val b = bounds[i]
+            tiles.add(BorderTile(WorldRect(b[0], b[1], b[2], b[3]), paths[i]))
+        }
+        return tiles
     }
 
     private fun cleanLonLat(ringJson: JSONArray): List<Pair<Double, Double>> {
