@@ -37,6 +37,7 @@ jobs:
       - name: Install Android SDK platform and build tools
         shell: bash
         run: |
+          echo "SDKMANAGER=$(command -v sdkmanager)"
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-36" \
