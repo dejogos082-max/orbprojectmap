@@ -81,6 +81,7 @@ data class WorldMapDocument(
     val countries: List<Country>,
     val labelsByArea: List<Country>,
     val borderTiles: List<BorderTile>,
+    val allLandPath: Path,
     val catalog: List<CatalogRow>,
     val isFullNaturalEarth: Boolean
 )

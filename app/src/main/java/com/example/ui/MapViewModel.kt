@@ -10,6 +10,11 @@ import com.example.geo.GeoMath
 import com.example.geo.WorldMapDocument
 import com.example.geo.WorldMapRepository
 import com.example.geo.WorldRect
+import com.example.graphics.BakedWorldTextures
+import com.example.graphics.BaseMapTextures
+import com.example.graphics.WorldTextureBaker
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,6 +58,8 @@ data class PerformanceTelemetry(
 data class MapUiState(
     val document: WorldMapDocument? = null,
     val index: CountryIndex? = null,
+    val baseTextures: BaseMapTextures? = null,
+    val bakedTextures: BakedWorldTextures? = null,
     val selectedCountry: Country? = null,
     val searchQuery: String = "",
     val searchResults: List<CatalogRow> = emptyList(),
@@ -65,7 +72,8 @@ data class MapUiState(
 
 class MapViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = WorldMapRepository(application.applicationContext)
+    private val appContext = application.applicationContext
+    private val repository = WorldMapRepository(appContext)
 
     private val _uiState = MutableStateFlow(MapUiState())
     val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
@@ -77,23 +85,32 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     val telemetryFlow: StateFlow<PerformanceTelemetry> = _telemetryFlow.asStateFlow()
 
     private var requestCounter = 0L
+    private var bakeJob: Job? = null
 
     init {
-        loadMapData()
+        loadMapDataAndTextures()
     }
 
-    private fun loadMapData() {
+    private fun loadMapDataAndTextures() {
         viewModelScope.launch {
+            val baseTexturesDeferred = async { WorldTextureBaker.loadBaseTextures(appContext) }
             val initialDoc = repository.loadInitialDocument()
             val initialIndex = CountryIndex(initialDoc.countries)
+            val baseTextures = baseTexturesDeferred.await()
+
             _uiState.update { state ->
                 state.copy(
                     document = initialDoc,
                     index = initialIndex,
+                    baseTextures = baseTextures,
                     isLoadingFullMap = !initialDoc.isFullNaturalEarth,
                     searchResults = filterCatalog(initialDoc.catalog, state.searchQuery)
                 )
             }
+
+            // Start baking real bathymetry & terrain relief immediately in background
+            val initialTier = _uiState.value.qualityMode.fixedLevel ?: 1
+            scheduleTextureBake(initialDoc, baseTextures, initialTier)
 
             if (!initialDoc.isFullNaturalEarth) {
                 val fullDoc = repository.fetchFullNaturalEarthIfNeeded()
@@ -111,6 +128,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                             searchResults = filterCatalog(fullDoc.catalog, state.searchQuery)
                         )
                     }
+                    val targetTier = _uiState.value.qualityMode.fixedLevel
+                        ?: _telemetryFlow.value.activeQualityLevel
+                    scheduleTextureBake(fullDoc, baseTextures, targetTier)
                 } else {
                     _uiState.update { it.copy(isLoadingFullMap = false) }
                 }
@@ -118,15 +138,46 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun scheduleTextureBake(
+        doc: WorldMapDocument,
+        base: BaseMapTextures,
+        qualityTier: Int
+    ) {
+        val current = _uiState.value.bakedTextures
+        if (current != null &&
+            current.qualityTier == qualityTier &&
+            current.isFullDataset == doc.isFullNaturalEarth
+        ) {
+            return
+        }
+        bakeJob?.cancel()
+        bakeJob = viewModelScope.launch {
+            val baked = WorldTextureBaker.bakeWorldTextures(doc, base, qualityTier)
+            _uiState.update { state ->
+                if (state.document === doc) {
+                    state.copy(bakedTextures = baked)
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
     fun onQualityModeSelected(mode: QualityMode) {
         _uiState.update { it.copy(qualityMode = mode) }
+        val state = _uiState.value
+        val doc = state.document ?: return
+        val base = state.baseTextures ?: return
+        val desiredTier = mode.fixedLevel ?: _telemetryFlow.value.activeQualityLevel
+        scheduleTextureBake(doc, base, desiredTier)
     }
 
     fun onTelemetryUpdated(fps: Int, frameMs: Float, refreshHz: Int, activeQualityLevel: Int) {
         val current = _telemetryFlow.value
-        if (current.fps == fps &&
+        val qualityChanged = current.activeQualityLevel != activeQualityLevel
+        if (!qualityChanged &&
+            current.fps == fps &&
             current.refreshHz == refreshHz &&
-            current.activeQualityLevel == activeQualityLevel &&
             kotlin.math.abs(current.frameMs - frameMs) < 0.1f
         ) {
             return
@@ -137,6 +188,14 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             refreshHz = refreshHz,
             activeQualityLevel = activeQualityLevel
         )
+        if (qualityChanged && _uiState.value.qualityMode == QualityMode.AUTO) {
+            val state = _uiState.value
+            val doc = state.document
+            val base = state.baseTextures
+            if (doc != null && base != null) {
+                scheduleTextureBake(doc, base, activeQualityLevel)
+            }
+        }
     }
 
     fun onSearchQueryChanged(query: String) {

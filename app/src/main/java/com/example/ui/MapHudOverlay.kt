@@ -78,10 +78,10 @@ import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
 /**
- * Landscape-optimized ORBE floating HUD with isolated recomposition scopes:
- * - geoFlow is collected ONLY inside GeoCoordsPill (0 recompositions on pan)
- * - telemetryFlow is collected ONLY inside FpsTelemetryPill (0 recompositions on FPS tick)
- * - Bottom-left controls and bottom-right country card sit side-by-side cleanly in landscape
+ * Refined premium translucent HUD for ORBE in landscape mode:
+ * - Compact top-left translucent command bar (ORBE, search, Mundo) leaving the upper map open
+ * - Discreet collapsed diagnostics/quality icon button in top-right by default
+ * - Isolated geoFlow & telemetryFlow collection so dragging/FPS ticks never recompose the HUD
  */
 @Composable
 fun MapHudOverlay(
@@ -98,15 +98,15 @@ fun MapHudOverlay(
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
-    var fpsExpanded by remember { mutableStateOf(false) }
+    var diagnosticsExpanded by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = uiState.searchQuery.isNotEmpty() || uiState.selectedCountry != null || fpsExpanded) {
+    BackHandler(enabled = uiState.searchQuery.isNotEmpty() || uiState.selectedCountry != null || diagnosticsExpanded) {
         when {
             uiState.searchQuery.isNotEmpty() -> {
                 onSearchQueryChanged("")
                 focusManager.clearFocus()
             }
-            fpsExpanded -> fpsExpanded = false
+            diagnosticsExpanded -> diagnosticsExpanded = false
             uiState.selectedCountry != null -> onCloseCard()
         }
     }
@@ -115,64 +115,58 @@ fun MapHudOverlay(
         modifier = modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        // TOP: Compact Landscape Command Bar + Dropdown + Loading Status
+        // TOP-LEFT: Compact translucent command bar + dropdown + subtle loading indicator
         Column(
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
+                .align(Alignment.TopStart)
+                .widthIn(max = 520.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(13.dp),
                 color = OrbeColors.PanelSurface,
                 border = BorderStroke(1.dp, OrbeColors.PanelBorder),
-                shadowElevation = 6.dp
+                shadowElevation = 4.dp
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.padding(end = 2.dp)) {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = OrbeColors.TextPrimary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = stringResource(R.string.map_subtitle),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                            color = OrbeColors.TextSecondary,
-                            maxLines = 1
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 17.sp,
+                            letterSpacing = 1.6.sp
+                        ),
+                        color = OrbeColors.TextPrimary,
+                        maxLines = 1,
+                        modifier = Modifier.padding(start = 2.dp, end = 2.dp)
+                    )
 
-                    // Search box
+                    // Compact Search field (48dp touch height)
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(11.dp),
+                            .heightIn(min = 42.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = OrbeColors.InputSurface,
-                        border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.7f))
+                        border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.6f))
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp),
+                                .padding(horizontal = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Search,
                                 contentDescription = stringResource(R.string.cd_search_icon),
                                 tint = OrbeColors.TextSecondary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(7.dp))
                             Box(
                                 modifier = Modifier.weight(1f),
                                 contentAlignment = Alignment.CenterStart
@@ -180,7 +174,7 @@ fun MapHudOverlay(
                                 if (uiState.searchQuery.isEmpty()) {
                                     Text(
                                         text = stringResource(R.string.search_placeholder),
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                                         color = OrbeColors.TextSecondary.copy(alpha = 0.78f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -191,6 +185,7 @@ fun MapHudOverlay(
                                     onValueChange = onSearchQueryChanged,
                                     singleLine = true,
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 13.sp,
                                         color = OrbeColors.TextPrimary
                                     ),
                                     cursorBrush = SolidColor(OrbeColors.AccentGold),
@@ -206,14 +201,14 @@ fun MapHudOverlay(
                                         focusManager.clearFocus()
                                     },
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(32.dp)
                                         .testTag("clear_search_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Close,
                                         contentDescription = stringResource(R.string.action_clear_search),
                                         tint = OrbeColors.TextSecondary,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -226,27 +221,27 @@ fun MapHudOverlay(
                             focusManager.clearFocus()
                             onWorldReset()
                         },
-                        shape = RoundedCornerShape(11.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = OrbeColors.ButtonSurface,
                         border = BorderStroke(1.dp, OrbeColors.PanelBorder),
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = 42.dp)
                             .testTag("world_reset_button")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Public,
                                 contentDescription = stringResource(R.string.cd_world_reset),
                                 tint = OrbeColors.AccentGold,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = stringResource(R.string.action_world),
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
                                 color = OrbeColors.TextPrimary
                             )
                         }
@@ -254,76 +249,68 @@ fun MapHudOverlay(
                 }
             }
 
-            // Secondary row directly beneath top bar: left = search/loading, right = discreet FPS/Quality pill
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
+            AnimatedVisibility(
+                visible = uiState.searchQuery.trim().isNotEmpty(),
+                enter = fadeIn(),
+                exit = fadeOut()
             ) {
-                Column(modifier = Modifier.align(Alignment.TopStart)) {
-                    AnimatedVisibility(
-                        visible = uiState.searchQuery.trim().isNotEmpty(),
-                        enter = fadeIn(),
-                        exit = fadeOut()
+                SearchResultsPanel(
+                    results = uiState.searchResults,
+                    onPick = { id ->
+                        focusManager.clearFocus()
+                        onSearchResultPicked(id)
+                    },
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .widthIn(min = 260.dp, max = 360.dp)
+                )
+            }
+
+            AnimatedVisibility(
+                visible = uiState.isLoadingFullMap && uiState.searchQuery.isEmpty(),
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    modifier = Modifier.padding(top = 6.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = OrbeColors.PanelSurfaceSubtle,
+                    border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.6f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        SearchResultsPanel(
-                            results = uiState.searchResults,
-                            onPick = { id ->
-                                focusManager.clearFocus()
-                                onSearchResultPicked(id)
-                            },
-                            modifier = Modifier.widthIn(min = 280.dp, max = 380.dp)
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 1.8.dp,
+                            color = OrbeColors.AccentGold
+                        )
+                        Text(
+                            text = stringResource(R.string.status_loading_natural_earth),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = OrbeColors.TextSecondary
                         )
                     }
-
-                    AnimatedVisibility(
-                        visible = uiState.isLoadingFullMap && uiState.searchQuery.isEmpty(),
-                        enter = fadeIn(),
-                        exit = fadeOut()
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = OrbeColors.PanelSurface,
-                            border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.7f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
-                                    color = OrbeColors.AccentGold
-                                )
-                                Text(
-                                    text = stringResource(R.string.status_loading_natural_earth),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = OrbeColors.TextSecondary
-                                )
-                            }
-                        }
-                    }
                 }
-
-                // Isolated FPS & Quality Telemetry Pill (top-right, never recomposes rest of HUD)
-                FpsTelemetryPill(
-                    telemetryFlow = telemetryFlow,
-                    qualityMode = uiState.qualityMode,
-                    expanded = fpsExpanded,
-                    onToggleExpanded = { fpsExpanded = !fpsExpanded },
-                    onQualityModeSelected = { mode ->
-                        onQualityModeSelected(mode)
-                    },
-                    modifier = Modifier.align(Alignment.TopEnd)
-                )
             }
         }
 
-        // BOTTOM-LEFT: Isolated Geo Coordinates + Fixed Zoom controls (+ / −)
+        // TOP-RIGHT: Discreet collapsed FPS/Quality diagnostic button (expands on tap)
+        DiagnosticsControl(
+            telemetryFlow = telemetryFlow,
+            qualityMode = uiState.qualityMode,
+            expanded = diagnosticsExpanded,
+            onToggleExpanded = { diagnosticsExpanded = !diagnosticsExpanded },
+            onQualityModeSelected = onQualityModeSelected,
+            modifier = Modifier.align(Alignment.TopEnd)
+        )
+
+        // BOTTOM-LEFT: Isolated Geo Coordinates + Zoom controls (+ / −)
         Column(
             modifier = Modifier.align(Alignment.BottomStart),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             GeoCoordsPill(geoFlow = geoFlow)
 
@@ -343,14 +330,14 @@ fun MapHudOverlay(
             }
         }
 
-        // BOTTOM-RIGHT: Selected Country Info Card (sits cleanly beside bottom-left controls in landscape)
+        // BOTTOM-RIGHT: Selected Country Info Card
         AnimatedVisibility(
             visible = uiState.selectedCountry != null,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .widthIn(min = 280.dp, max = 350.dp)
+                .widthIn(min = 270.dp, max = 340.dp)
         ) {
             uiState.selectedCountry?.let { country ->
                 CountryInfoCard(
@@ -360,7 +347,7 @@ fun MapHudOverlay(
             }
         }
 
-        // BOTTOM CENTER HINT (visible when card is closed)
+        // BOTTOM CENTER HINT (subtle, visible only when card is closed)
         AnimatedVisibility(
             visible = uiState.selectedCountry == null,
             enter = fadeIn(),
@@ -369,8 +356,8 @@ fun MapHudOverlay(
         ) {
             Text(
                 text = stringResource(R.string.map_hint),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                color = OrbeColors.TextSecondary.copy(alpha = 0.9f),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                color = OrbeColors.TextSecondary.copy(alpha = 0.78f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -389,29 +376,81 @@ private fun GeoCoordsPill(geoFlow: StateFlow<GeoReadout>) {
         GeoMath.formatGeo(geo.lon, geo.lat)
     }
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = OrbeColors.PanelSurface,
-        border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.7f))
+        shape = RoundedCornerShape(9.dp),
+        color = OrbeColors.PanelSurfaceSubtle,
+        border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.6f))
     ) {
         Text(
             text = geoText,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
             color = OrbeColors.TextSecondary,
             modifier = Modifier
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .padding(horizontal = 9.dp, vertical = 5.dp)
                 .testTag("geo_coords_label")
         )
     }
 }
 
+/**
+ * Discreet collapsed diagnostic icon by default so debug telemetry never dominates the map.
+ * Tapping reveals real measured FPS, frame time (ms), refresh Hz, and quality profile controls.
+ */
 @Composable
-private fun FpsTelemetryPill(
+private fun DiagnosticsControl(
     telemetryFlow: StateFlow<PerformanceTelemetry>,
     qualityMode: QualityMode,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     onQualityModeSelected: (QualityMode) -> Unit,
     modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Surface(
+            onClick = onToggleExpanded,
+            shape = RoundedCornerShape(12.dp),
+            color = if (expanded) OrbeColors.PanelSurface else OrbeColors.PanelSurfaceSubtle,
+            border = BorderStroke(
+                1.dp,
+                if (expanded) OrbeColors.AccentGold.copy(alpha = 0.75f) else OrbeColors.PanelBorder.copy(alpha = 0.65f)
+            ),
+            shadowElevation = if (expanded) 5.dp else 2.dp,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("fps_telemetry_pill")
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.Speed,
+                    contentDescription = stringResource(R.string.cd_toggle_fps),
+                    tint = if (expanded) OrbeColors.AccentGold else OrbeColors.TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            ExpandedDiagnosticsCard(
+                telemetryFlow = telemetryFlow,
+                qualityMode = qualityMode,
+                onQualityModeSelected = onQualityModeSelected
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpandedDiagnosticsCard(
+    telemetryFlow: StateFlow<PerformanceTelemetry>,
+    qualityMode: QualityMode,
+    onQualityModeSelected: (QualityMode) -> Unit
 ) {
     val telemetry by telemetryFlow.collectAsStateWithLifecycle()
     val ratio = telemetry.fps.toFloat() / telemetry.refreshHz.coerceAtLeast(60).toFloat()
@@ -427,23 +466,18 @@ private fun FpsTelemetryPill(
     }
     val msText = String.format(Locale.US, "%.1f ms", telemetry.frameMs).replace(".", ",")
 
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+    Surface(
+        shape = RoundedCornerShape(13.dp),
+        color = OrbeColors.PanelSurface,
+        border = BorderStroke(1.dp, OrbeColors.PanelBorder),
+        shadowElevation = 6.dp
     ) {
-        Surface(
-            onClick = onToggleExpanded,
-            shape = RoundedCornerShape(12.dp),
-            color = OrbeColors.PanelSurface,
-            border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.8f)),
-            shadowElevation = 4.dp,
-            modifier = Modifier
-                .heightIn(min = 38.dp)
-                .testTag("fps_telemetry_pill")
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.End
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
@@ -463,56 +497,36 @@ private fun FpsTelemetryPill(
                     style = MaterialTheme.typography.labelSmall,
                     color = OrbeColors.TextSecondary
                 )
-                Icon(
-                    imageVector = Icons.Outlined.Speed,
-                    contentDescription = stringResource(R.string.cd_toggle_fps),
-                    tint = OrbeColors.AccentGold,
-                    modifier = Modifier.size(14.dp)
-                )
             }
-        }
 
-        AnimatedVisibility(
-            visible = expanded,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
-        ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = OrbeColors.PanelSurface,
-                border = BorderStroke(1.dp, OrbeColors.PanelBorder),
-                shadowElevation = 6.dp
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    QualityChip(
-                        label = stringResource(R.string.quality_auto),
-                        selected = qualityMode == QualityMode.AUTO,
-                        onClick = { onQualityModeSelected(QualityMode.AUTO) },
-                        testTag = "quality_mode_auto"
-                    )
-                    QualityChip(
-                        label = stringResource(R.string.quality_ultra),
-                        selected = qualityMode == QualityMode.ULTRA,
-                        onClick = { onQualityModeSelected(QualityMode.ULTRA) },
-                        testTag = "quality_mode_ultra"
-                    )
-                    QualityChip(
-                        label = stringResource(R.string.quality_high),
-                        selected = qualityMode == QualityMode.HIGH,
-                        onClick = { onQualityModeSelected(QualityMode.HIGH) },
-                        testTag = "quality_mode_high"
-                    )
-                    QualityChip(
-                        label = stringResource(R.string.quality_performance),
-                        selected = qualityMode == QualityMode.PERFORMANCE,
-                        onClick = { onQualityModeSelected(QualityMode.PERFORMANCE) },
-                        testTag = "quality_mode_performance"
-                    )
-                }
+                QualityChip(
+                    label = stringResource(R.string.quality_auto),
+                    selected = qualityMode == QualityMode.AUTO,
+                    onClick = { onQualityModeSelected(QualityMode.AUTO) },
+                    testTag = "quality_mode_auto"
+                )
+                QualityChip(
+                    label = stringResource(R.string.quality_ultra),
+                    selected = qualityMode == QualityMode.ULTRA,
+                    onClick = { onQualityModeSelected(QualityMode.ULTRA) },
+                    testTag = "quality_mode_ultra"
+                )
+                QualityChip(
+                    label = stringResource(R.string.quality_high),
+                    selected = qualityMode == QualityMode.HIGH,
+                    onClick = { onQualityModeSelected(QualityMode.HIGH) },
+                    testTag = "quality_mode_high"
+                )
+                QualityChip(
+                    label = stringResource(R.string.quality_performance),
+                    selected = qualityMode == QualityMode.PERFORMANCE,
+                    onClick = { onQualityModeSelected(QualityMode.PERFORMANCE) },
+                    testTag = "quality_mode_performance"
+                )
             }
         }
     }
@@ -534,11 +548,11 @@ private fun QualityChip(
             if (selected) OrbeColors.AccentGold else OrbeColors.PanelBorder.copy(alpha = 0.65f)
         ),
         modifier = Modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 38.dp)
             .testTag(testTag)
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -586,10 +600,10 @@ private fun SearchResultsPanel(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(13.dp),
         color = OrbeColors.PanelSurface,
         border = BorderStroke(1.dp, OrbeColors.PanelBorder),
-        shadowElevation = 8.dp
+        shadowElevation = 6.dp
     ) {
         Column(modifier = Modifier.padding(vertical = 4.dp)) {
             if (results.isEmpty()) {
@@ -597,7 +611,7 @@ private fun SearchResultsPanel(
                     text = stringResource(R.string.search_no_results),
                     style = MaterialTheme.typography.bodyMedium,
                     color = OrbeColors.TextSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                 )
             } else {
                 results.forEachIndexed { idx, row ->
@@ -606,7 +620,7 @@ private fun SearchResultsPanel(
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .clickable { onPick(row.id) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                             .testTag("search_result_${row.id}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -657,16 +671,16 @@ private fun CountryInfoCard(
     onClose: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(15.dp),
         color = OrbeColors.PanelSurface,
         border = BorderStroke(1.dp, OrbeColors.PanelBorder),
-        shadowElevation = 10.dp,
+        shadowElevation = 8.dp,
         modifier = Modifier.testTag("country_info_card")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
@@ -682,9 +696,9 @@ private fun CountryInfoCard(
                     val code = country.iso2.ifEmpty { country.id }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(7.dp))
                             .background(OrbeColors.AccentGold.copy(alpha = 0.18f))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = code,
@@ -694,7 +708,7 @@ private fun CountryInfoCard(
                     }
                     Text(
                         text = country.name,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp, lineHeight = 24.sp),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 19.sp, lineHeight = 23.sp),
                         color = OrbeColors.TextPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -703,20 +717,20 @@ private fun CountryInfoCard(
 
                 TextButton(
                     onClick = onClose,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     colors = ButtonDefaults.textButtonColors(contentColor = OrbeColors.TextSecondary),
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
+                        .heightIn(min = 44.dp)
                         .testTag("close_country_card_button")
                 ) {
                     Text(
                         text = stringResource(R.string.action_close),
-                        style = MaterialTheme.typography.labelLarge
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp)
                     )
                 }
             }
 
-            HorizontalDivider(color = OrbeColors.PanelBorder.copy(alpha = 0.55f))
+            HorizontalDivider(color = OrbeColors.PanelBorder.copy(alpha = 0.5f))
 
             if (country.continent.isNotEmpty()) {
                 MetaRow(
@@ -762,12 +776,12 @@ private fun MetaRow(
             imageVector = icon,
             contentDescription = null,
             tint = OrbeColors.AccentGold.copy(alpha = 0.85f),
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(15.dp)
         )
         val line = if (label != null) "$label  $value" else value
         Text(
             text = line,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
             color = OrbeColors.TextMeta
         )
     }

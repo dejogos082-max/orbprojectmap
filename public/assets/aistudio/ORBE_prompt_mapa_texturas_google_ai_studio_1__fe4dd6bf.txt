@@ -1,0 +1,142 @@
+PROMPT PARA GOOGLE AI STUDIO — ORBE
+REMODELAGEM VISUAL DO MAPA MUNDIAL + TEXTURAS DE TERRENO E OCEANO
+
+CONTEXTO
+Você está trabalhando no projeto ORBE, um aplicativo Android nativo em Kotlin/Jetpack Compose com um mapa mundial interativo. Analise o código atual antes de alterar qualquer coisa. O vídeo de referência mostra o ORBE primeiro e, no final, um mapa de jogo de estratégia com aparência muito mais rica e detalhada. Use essa parte final como REFERÊNCIA DE QUALIDADE VISUAL E DIREÇÃO DE ARTE, não copie assets, logotipos, interface, nomes ou elementos protegidos do jogo.
+
+OBJETIVO PRINCIPAL
+Transformar o mapa do ORBE de um mapa vetorial simples com oceano de bolinhas e manchas ciano em um mapa mundial de alta qualidade, com aparência de mapa estratégico premium:
+- Continentes com textura geográfica realista/estilizada, relevo, montanhas, planícies, desertos, florestas e variação natural de cores.
+- Oceano profundo azul-marinho/azul oceânico, com textura contínua e discreta, variações de profundidade, correntes e ondulação suave.
+- Fronteiras e linhas geográficas elegantes, legíveis e finas.
+- Zoom, pan, seleção de países, busca, labels e controles existentes preservados e funcionando.
+- Visual refinado em celular Android, em diferentes densidades e orientações suportadas.
+
+DIAGNÓSTICO VISUAL DO VÍDEO
+No ORBE atual:
+1. O oceano parece um campo de bolinhas/pontos repetidos. O padrão é muito uniforme e visível, parecendo partículas ou ruído, não água.
+2. Existem manchas ciano brilhantes e grandes áreas de glow que parecem auroras/luzes sob o mapa. Elas não seguem uma lógica geográfica e competem com os continentes.
+3. A água não tem profundidade nem textura de superfície; falta uma base oceânica contínua e natural.
+4. Os países são preenchidos com cores sólidas e quase uniformes. O relevo e os biomas não são visíveis.
+5. As fronteiras são muito claras e fortes, deixando o mapa com aspecto de desenho vetorial simplificado.
+6. A Antártida aparece como uma faixa branca irregular e exagerada, sem textura de gelo ou relevo.
+7. O contraste entre o mapa e os elementos da interface é inconsistente; algumas labels ficam sobre áreas muito ocupadas e podem perder legibilidade.
+8. O HUD de FPS/latência/qualidade aparece como elemento de depuração muito chamativo. Deve continuar disponível para diagnóstico, mas não dominar a experiência normal.
+9. A interface superior é grande e cobre parte considerável do mapa. Refinar transparência, espaçamento e escala sem remover funcionalidades.
+10. O mapa deve manter uma aparência consistente quando o usuário arrasta, aplica zoom, seleciona um país ou retorna à visão global.
+
+DIREÇÃO DE ARTE — MAPA
+Use uma estética de atlas geográfico moderno / mapa de estratégia premium, com realismo estilizado, leitura clara e acabamento de jogo comercial.
+
+TERRENO:
+- Criar uma camada de textura global de terreno, com variação natural e sem repetição óbvia.
+- Representar biomas de forma geograficamente plausível: florestas verde-escuras e médias, áreas áridas ocre/bege, savanas, tundra, regiões frias, áreas montanhosas e gelo.
+- Adicionar relevo com heightmap ou textura de elevação: cordilheiras, planaltos, vales e depressões.
+- Montanhas devem ter sombras e iluminação suave, sem parecerem símbolos repetidos ou ruído aleatório.
+- Usar sombreamento topográfico (hillshade) sutil, combinado com cores de bioma.
+- Evitar terreno totalmente fotográfico que prejudique a leitura dos países. A referência é um mapa de estratégia legível, não uma fotografia aérea sem interface.
+- O detalhe deve aumentar de forma controlada conforme o zoom: visão global limpa; zoom regional com relevo e biomas mais definidos; zoom próximo com detalhes adicionais, se a arquitetura permitir.
+- Não inventar contornos geográficos. Usar os dados geográficos já presentes no projeto como fonte de verdade para formas e fronteiras.
+
+OCEANO — CORRIGIR O PROBLEMA DAS “BOLINHAS”:
+- Remover ou reduzir drasticamente o padrão atual de pontos/bolinhas repetidos, partículas uniformes e qualquer textura que pareça polka dots.
+- Remover os grandes blobs ciano/aurora que iluminam o fundo sem relação com a geografia.
+- Criar um oceano base contínuo em tons de azul profundo, azul-petróleo e azul médio, com gradiente de profundidade discreto.
+- Criar uma textura de água orgânica e não repetitiva: ondulações suaves, ruído fractal de baixa frequência, linhas de corrente muito sutis e pequenas variações de brilho.
+- A textura deve parecer uma superfície oceânica vista de cima, não céu estrelado, glitter, bolhas, confete ou partículas.
+- Se usar normal map, displacement, shader ou noise, manter amplitude baixa e evitar padrões circulares visíveis.
+- Correntes e variações de cor devem ser amplas, suaves e com baixa opacidade. Não usar grandes manchas turquesa brilhantes.
+- Adicionar espuma/ondas apenas de forma muito discreta e contextual, nunca como pontos brancos distribuídos uniformemente.
+- Garantir que a textura seja seamless/tileable, sem bordas, emendas, quadrados ou repetição perceptível ao mover e aplicar zoom.
+- A água deve permanecer legível sob labels e fronteiras; evitar brilho atrás de textos.
+- Não usar dezenas de milhares de sprites/partículas para simular água. Preferir textura procedural eficiente, shader simples ou mapas de textura pré-gerados.
+
+FRONTEIRAS E LABELS:
+- Usar fronteiras nacionais finas, suaves e discretas. Evitar linhas brancas grossas.
+- Diferenciar fronteiras nacionais, limites costeiros e linhas internas por espessura/opacidade.
+- A costa deve ser definida e elegante, com leve contraste ou sombra de contato entre terra e oceano.
+- Labels de países com tipografia limpa, tamanho escalável e halo/sombra mínimo para contraste.
+- Evitar labels sobrepostas, recortadas ou excessivamente grandes em zoom global.
+- Mostrar/ocultar labels conforme o nível de zoom e espaço disponível.
+- Manter nomes, dados e seleção conectados aos países reais do projeto.
+
+ANTÁRTIDA E REGIÕES POLARES:
+- Corrigir a aparência de faixa branca chapada.
+- Criar gelo com tons branco-azulados, textura sutil e relevo glacial.
+- Não exagerar o contorno nem distorcer a geometria existente.
+- Garantir comportamento correto nos limites da projeção e no zoom.
+
+INTERFACE / HUD:
+- Preservar marca ORBE, busca, botão Mundo, coordenadas, zoom +/-, seleção de país e opções de qualidade.
+- Refinar os painéis para um estilo premium: superfícies azul-marinho translúcidas, bordas discretas, sombra suave, padding consistente e menos opacidade sólida.
+- Reduzir a área ocupada pela barra superior sem prejudicar os controles.
+- O painel de FPS/latência deve ser opcional ou recolhível e ficar discreto por padrão. Não remover o recurso de diagnóstico.
+- Manter controles de zoom e indicadores acessíveis, com escala adequada para toque.
+- Não deixar elementos de debug, overlays ou ícones de gravação da tela dentro do app.
+- Respeitar safe areas e barras do Android.
+
+TEXTURAS E ASSETS A GERAR
+Crie os assets necessários para substituir a aparência atual. Gere imagens reais de textura, não apenas descrições ou placeholders. Entregue arquivos no projeto e conecte-os ao renderizador.
+
+Assets sugeridos:
+1. ocean_base_4k.png — textura oceânica seamless, azul profundo, gradiente natural e sem pontos.
+2. ocean_detail_2k.png — detalhe de ondas/correntes suaves, baixa frequência, seamless.
+3. terrain_color_4k.png — mapa global de cores de biomas/terreno, seguindo a geometria geográfica existente.
+4. terrain_height_4k.png — heightmap em escala de cinza para relevo, com montanhas e vales coerentes.
+5. terrain_hillshade_4k.png — sombreamento topográfico suave.
+6. polar_ice_2k.png — textura de gelo polar/glacial.
+7. terrain_normal_2k.png — normal map para relevo, somente se o renderizador suportar.
+8. coast_detail_2k.png — detalhe sutil para transição costeira, se necessário.
+
+Requisitos dos assets:
+- Usar formatos e resoluções compatíveis com Android e com a memória do dispositivo.
+- Preferir compressão eficiente e mipmaps quando aplicável.
+- Não colocar nomes de países, fronteiras, logos ou texto dentro das texturas de terreno; esses elementos devem continuar sendo renderizados separadamente e corretamente.
+- Não gerar uma textura global que distorça continentes ou invente geografia.
+- Assets devem ser seamless onde aplicável, sem artefatos visíveis.
+- Se não for possível gerar um mapa global geograficamente preciso como imagem, produzir texturas procedurais e integrar com os polígonos/GeoJSON já existentes, em vez de usar uma imagem genérica que altere os contornos.
+
+IMPLEMENTAÇÃO TÉCNICA — OBRIGATÓRIA
+1. Inspecione primeiro a estrutura do projeto, o sistema de renderização do mapa, a projeção, o carregamento dos dados geográficos, o sistema de zoom/pan e a gestão de texturas.
+2. Não migre o projeto para outra engine/framework. Mantenha Kotlin + Jetpack Compose e a tecnologia de mapa/renderização que já está implementada.
+3. Não remova nem reescreva funcionalidades existentes que não sejam necessárias para esta melhoria visual.
+4. Não substitua o mapa interativo por uma imagem estática.
+5. Se o mapa atual usa Canvas/OpenGL/SurfaceView/WebView, adapte a solução à arquitetura existente; não adicione uma segunda renderização concorrente sem necessidade.
+6. Carregue texturas em background/IO e faça upload para GPU de forma segura. Evite bloquear a UI thread.
+7. Use cache de texturas, mipmaps e níveis de detalhe quando apropriado.
+8. Evite alocações por frame, loops pesados na main thread e excesso de draw calls.
+9. Adapte a qualidade aos modos existentes (Auto, Ultra, Alto, Leve). Ultra pode usar textura/relevo completos; Alto reduz resolução/efeitos; Leve desativa efeitos caros e usa assets otimizados; Auto escolhe conforme desempenho.
+10. Não exiba FPS falso. Se o contador existir, medir o desempenho real.
+11. Teste pan, pinch-to-zoom, seleção, busca, retorno ao mundo, coordenadas, fronteiras e labels depois da alteração.
+12. Se houver shaders, trate dispositivos sem suporte e forneça fallback funcional.
+13. Não introduza dependências grandes sem justificar. Não use APIs online ou IA online para renderizar o mapa em tempo real.
+14. Não altere chaves, Firebase, autenticação, package name, configuração de publicação ou outros sistemas que não tenham relação com esta tarefa.
+
+CRITÉRIOS DE ACEITAÇÃO VISUAL
+O resultado só está concluído quando:
+- O oceano não parece um conjunto de bolinhas.
+- Não há grandes manchas ciano luminosas dominando a água.
+- O oceano tem textura contínua, profundidade e aparência natural.
+- Os continentes têm variação de biomas e relevo visível, com acabamento semelhante em qualidade ao mapa estratégico mostrado no final do vídeo.
+- Países continuam reconhecíveis e selecionáveis; suas fronteiras não foram alteradas.
+- A Antártida tem aparência de gelo/terreno polar, não uma faixa branca lisa.
+- Labels são legíveis e não se sobrepõem de forma excessiva.
+- O mapa continua interativo e responde suavemente ao pan e zoom.
+- A interface continua funcional e mais refinada, sem ocultar controles essenciais.
+- Os modos Auto/Ultra/Alto/Leve continuam funcionando e ajustam realmente a qualidade.
+- O app compila em Debug APK pelo workflow GitHub Actions existente.
+
+PLANO DE TRABALHO
+Faça a implementação completa, não apenas uma análise:
+A. Audite o renderizador e identifique exatamente o código responsável pelas bolinhas, partículas, blobs ciano, preenchimento plano e linhas de fronteira.
+B. Remova/substitua os efeitos ruins.
+C. Gere e adicione as texturas necessárias.
+D. Integre as texturas ao mapa geográfico real.
+E. Refine fronteiras, labels, Antártida e HUD.
+F. Ajuste os níveis de qualidade e otimização.
+G. Compile e teste.
+H. Corrija todos os erros de compilação e runtime introduzidos.
+I. Entregue um resumo dos arquivos alterados, assets gerados, decisões técnicas e resultado do build.
+
+IMPORTANTE
+Não responda apenas com sugestões, mockups ou código parcial. Trabalhe diretamente no projeto aberto. Preserve tudo que já funciona. O objetivo é elevar o mapa do ORBE para uma apresentação de mapa de estratégia premium, aproximando-se da qualidade visual da referência final do vídeo, mas mantendo identidade própria, geografia correta, desempenho Android e interação real.

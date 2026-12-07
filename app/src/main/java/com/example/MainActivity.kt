@@ -79,6 +79,8 @@ private fun OrbeApp(
     Box(modifier = Modifier.fillMaxSize()) {
         WorldMapCanvas(
             document = uiState.document,
+            baseTextures = uiState.baseTextures,
+            bakedTextures = uiState.bakedTextures,
             selectedCountryId = uiState.selectedCountry?.id,
             qualityMode = uiState.qualityMode,
             displayRefreshHz = displayRefreshHz,

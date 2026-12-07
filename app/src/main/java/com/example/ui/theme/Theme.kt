@@ -12,19 +12,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-// Exact ORBE palette preserved from project.godot & scripts/map_hud.gd
+// Refined translucent deep-navy strategy atlas palette for ORBE
 object OrbeColors {
-    val OceanClear = Color(0xFF071E2C)       // Color(0.027, 0.118, 0.173)
-    val PanelSurface = Color(0xF00E2430)     // Color(0.055, 0.141, 0.188, 0.94)
-    val PanelSurfaceSolid = Color(0xFF0E2430)
-    val PanelBorder = Color(0xFF2C4D5C)      // Color(0.173, 0.302, 0.361)
-    val InputSurface = Color(0xFF091922)
-    val TextPrimary = Color(0xFFE8F0EA)      // Color(0.91, 0.941, 0.918)
-    val TextSecondary = Color(0xFF9AAFA6)    // Color(0.604, 0.686, 0.651)
-    val TextMeta = Color(0xFFC7DBD1)         // Color(0.78, 0.86, 0.82)
-    val AccentGold = Color(0xFFE0B15A)       // Color(0.878, 0.694, 0.353)
-    val AccentEmerald = Color(0xFF8FAF62)    // From icon.svg
-    val ButtonSurface = Color(0xFF143140)
+    val OceanClear = Color(0xFF071A2B)
+    val PanelSurface = Color(0xCC091826)     // Translucent navy glass (~80% alpha)
+    val PanelSurfaceSubtle = Color(0xA6081623)
+    val PanelSurfaceSolid = Color(0xFF0B1C2B)
+    val PanelBorder = Color(0x992B4D64)
+    val InputSurface = Color(0xB806121C)
+    val TextPrimary = Color(0xFFEAF1EC)
+    val TextSecondary = Color(0xFF9AB0BA)
+    val TextMeta = Color(0xFFC9DCE3)
+    val AccentGold = Color(0xFFE5BA66)
+    val AccentEmerald = Color(0xFF7CB66D)
+    val ButtonSurface = Color(0xCC122C3F)
 }
 
 val SpaceGroteskFont = FontFamily(

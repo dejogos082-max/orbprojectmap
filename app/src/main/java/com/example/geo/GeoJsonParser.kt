@@ -172,6 +172,12 @@ object GeoJsonParser {
 
         val labelsByArea = countries.sortedByDescending { it.area }
         val borderTiles = buildSpatialBorderTiles(countries)
+        val allLandPath = Path().apply {
+            fillType = Path.FillType.WINDING
+            for (c in countries) {
+                addPath(c.fillPath)
+            }
+        }
         val catalog = countries.map { c ->
             CatalogRow(
                 id = c.id,
@@ -192,6 +198,7 @@ object GeoJsonParser {
             countries = countries,
             labelsByArea = labelsByArea,
             borderTiles = borderTiles,
+            allLandPath = allLandPath,
             catalog = catalog,
             isFullNaturalEarth = isFullDataset
         )

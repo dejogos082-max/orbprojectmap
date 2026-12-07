@@ -1,9 +1,14 @@
 package com.example.ui
 
+import android.graphics.BitmapShader
 import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.RenderNode
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
 import androidx.compose.animation.core.Animatable
@@ -44,6 +49,8 @@ import com.example.geo.Country
 import com.example.geo.GeoMath
 import com.example.geo.WorldMapDocument
 import com.example.geo.WorldRect
+import com.example.graphics.BakedWorldTextures
+import com.example.graphics.BaseMapTextures
 import com.example.graphics.MapShaders
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -52,19 +59,17 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.random.Random
 
 private class PlacedLabel(
     var text: String = "",
     var sx: Float = 0f,
     var baselineY: Float = 0f,
-    var shadowOff: Float = 1f,
     var textSize: Float = 12f,
     var isChosen: Boolean = false
 )
 
 /**
- * Reusable zero-allocation cache for dynamic label placement so 120 FPS ocean/cloud
+ * Reusable zero-allocation cache for dynamic label placement so 60-120 FPS ocean
  * frames never recompute text collisions or allocate RectF/String/List objects.
  */
 private class LabelLayoutCache {
@@ -113,10 +118,10 @@ private class LabelLayoutCache {
         count = 0
         var boxCount = 0
 
-        val maxPx = 15f * density
-        val minPx = 8.5f * density
+        val maxPx = 14.5f * density
+        val minPx = 8.8f * density
         val chosenMinPx = 12.5f * density
-        val fillFactor = 0.80f
+        val fillFactor = 0.78f
         val halfW = w * 0.5f
         val halfH = h * 0.5f
 
@@ -127,7 +132,7 @@ private class LabelLayoutCache {
 
             val sx = (country.labelX - camX) * camZoom + halfW
             val sy = (country.labelY - camY) * camZoom + halfH
-            if (sx < -120f || sx > w + 120f || sy < -40f || sy > h + 40f) return false
+            if (sx < -100f || sx > w + 100f || sy < -36f || sy > h + 36f) return false
 
             val unitW = country.labelUnitWidth
             var px = maxPx
@@ -140,10 +145,11 @@ private class LabelLayoutCache {
             if (chosen) px = max(px, chosenMinPx)
 
             val textW = unitW * px
-            val left = sx - textW * 0.52f
-            val top = sy - px * 0.65f
-            val right = sx + textW * 0.52f
-            val bottom = sy + px * 0.65f
+            // Generous margin prevents label crowding at global zoom
+            val left = sx - textW * 0.58f
+            val top = sy - px * 0.76f
+            val right = sx + textW * 0.58f
+            val bottom = sy + px * 0.76f
 
             if (!chosen) {
                 for (i in 0 until boxCount) {
@@ -169,14 +175,12 @@ private class LabelLayoutCache {
             slot.text = country.name
             slot.sx = sx
             slot.baselineY = sy + px * 0.34f
-            slot.shadowOff = max(1f, px * 0.08f)
             slot.textSize = px
             slot.isChosen = chosen
             count++
             return true
         }
 
-        // Reserve space for selected country first
         var selectedPlacedId: String? = null
         if (selectedCountryId != null) {
             val list = doc.labelsByArea
@@ -196,19 +200,18 @@ private class LabelLayoutCache {
             val c = list[i]
             if (c.id == selectedPlacedId) continue
             tryPlace(c, chosen = false)
-            if (count >= 140) break
+            if (count >= 120) break
         }
     }
 }
 
 /**
- * Hardware RenderNode cache for the vector country layer (API 29+).
- * When the camera is stationary during 120 FPS ocean/cloud animation, all 177 country fills
- * and spatial border batches replay in a single GPU draw call.
+ * Hardware RenderNode cache for the continents, terrain relief, coastline contact shadow,
+ * and refined borders (API 29+). Replays the entire landmass in 1 GPU call while stationary.
  */
 private class VectorLayerCache {
     val renderNode: RenderNode? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) RenderNode("orbe_land_layer") else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) RenderNode("orbe_strategy_land") else null
 
     var lastCamX = Float.NaN
     var lastCamY = Float.NaN
@@ -217,9 +220,13 @@ private class VectorLayerCache {
     var lastH = -1
     var lastSelectedId: String? = null
     var lastDoc: WorldMapDocument? = null
+    var lastBaked: BakedWorldTextures? = null
+    var lastQuality: Int = -1
 
     fun needsRecord(
         doc: WorldMapDocument,
+        baked: BakedWorldTextures?,
+        qualityLevel: Int,
         camX: Float,
         camY: Float,
         camZoom: Float,
@@ -228,6 +235,8 @@ private class VectorLayerCache {
         selectedCountryId: String?
     ): Boolean {
         return lastDoc !== doc ||
+            lastBaked !== baked ||
+            lastQuality != qualityLevel ||
             lastSelectedId != selectedCountryId ||
             lastW != w ||
             lastH != h ||
@@ -238,6 +247,8 @@ private class VectorLayerCache {
 
     fun markRecorded(
         doc: WorldMapDocument,
+        baked: BakedWorldTextures?,
+        qualityLevel: Int,
         camX: Float,
         camY: Float,
         camZoom: Float,
@@ -246,6 +257,8 @@ private class VectorLayerCache {
         selectedCountryId: String?
     ) {
         lastDoc = doc
+        lastBaked = baked
+        lastQuality = qualityLevel
         lastSelectedId = selectedCountryId
         lastW = w
         lastH = h
@@ -256,15 +269,18 @@ private class VectorLayerCache {
 }
 
 /**
- * 60-120 FPS optimized landscape world map surface:
- * - Zero per-frame ShaderBrush / Paint / RectF / Typeface / List allocations
- * - Hardware RenderNode vector caching + 4x2 spatial border batching (zero border gaps)
- * - Analytical-normal AGSL ocean & volumetric clouds at 100% native 1:1 resolution
- * - Real Display.refreshRate auto-quality calibration with manual override
+ * Premium strategy-map world surface (60-120 FPS):
+ * 1. Continuous deep navy ocean powered by real seamless water texture + real coastal bathymetry
+ * 2. Natural Earth continents clipped to rich geographic biome/mountain/hillshade/polar-ice relief
+ * 3. Coastal contact shadow + distinct shoreline + fine muted national borders + warm gold selection wash
+ * 4. Ultra-subtle orbital cloud wisps ONLY at global zoom (fades out cleanly on zoom-in)
+ * 5. Crisp halo-outlined country labels with zero per-frame allocations
  */
 @Composable
 fun WorldMapCanvas(
     document: WorldMapDocument?,
+    baseTextures: BaseMapTextures?,
+    bakedTextures: BakedWorldTextures?,
     selectedCountryId: String?,
     qualityMode: QualityMode,
     displayRefreshHz: Float,
@@ -295,32 +311,54 @@ fun WorldMapCanvas(
 
     var flyJob by remember { mutableStateOf<Job?>(null) }
 
-    val seedOff = remember { Random.nextFloat() to Random.nextFloat() }
     var shaderTime by remember { mutableFloatStateOf(0f) }
     var autoQualityLevel by remember { mutableIntStateOf(1) }
 
     val effectiveQualityLevel = qualityMode.fixedLevel ?: autoQualityLevel
 
-    val seaShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MapShaders.createSeaShader() else null
+    // AGSL dot-free texture-sampled ocean shader (API 33+)
+    val oceanShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MapShaders.createOceanShader() else null
     }
-    val cloudShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MapShaders.createCloudShader() else null
-    }
-
-    // Persistent shader paints: ZERO ShaderBrush allocations per frame
-    val seaPaint = remember(seaShader) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && seaShader != null) {
-            Paint().apply { shader = seaShader }
+    val oceanAgslPaint = remember(oceanShader) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && oceanShader != null) {
+            Paint().apply { shader = oceanShader }
         } else {
             null
         }
     }
-    val cloudPaint = remember(cloudShader) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && cloudShader != null) {
-            Paint().apply { shader = cloudShader }
-        } else {
-            null
+
+    // Bind BitmapShaders once when textures load/re-bake (ZERO per-frame BitmapShader allocation)
+    val oceanSurfaceShader = remember(baseTextures?.oceanSurface) {
+        baseTextures?.oceanSurface?.let {
+            BitmapShader(it, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR)
+        }
+    }
+    val bathymetryShader = remember(bakedTextures?.bathymetry) {
+        bakedTextures?.bathymetry?.let {
+            BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
+    }
+    val terrainDetailShader = remember(baseTextures?.terrainDetail) {
+        baseTextures?.terrainDetail?.let {
+            BitmapShader(it, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR)
+        }
+    }
+    val cloudWispsShader = remember(baseTextures?.cloudWisps) {
+        baseTextures?.cloudWisps?.let {
+            BitmapShader(it, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        }
+    }
+
+    // Bind input shaders into AGSL ocean shader whenever bitmaps update
+    LaunchedEffect(oceanShader, oceanSurfaceShader, bathymetryShader) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            oceanShader != null &&
+            oceanSurfaceShader != null &&
+            bathymetryShader != null
+        ) {
+            oceanShader.setInputShader("ocean_tex", oceanSurfaceShader)
+            oceanShader.setInputShader("bathy_tex", bathymetryShader)
         }
     }
 
@@ -330,42 +368,92 @@ fun WorldMapCanvas(
     val normalTypeface = remember { Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL) }
     val boldTypeface = remember { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
 
+    // Reusable native paints & matrices (zero per-frame allocations)
+    val bitmapDrawPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    }
+    val fallbackOceanOverlayPaint = remember {
+        Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 86 }
+    }
+    val detailOverlayPaint = remember {
+        Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.OVERLAY)
+        }
+    }
+    val cloudOverlayPaint = remember {
+        Paint(Paint.FILTER_BITMAP_FLAG)
+    }
+    val shaderMatrix = remember { Matrix() }
+    val worldDestRect = remember { RectF(0f, 0f, GeoMath.WORLD_W, GeoMath.WORLD_H) }
+
     val fillPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     }
-    val strokePaint = remember {
+    val selectedWashPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color(0x4AE0B15A).toArgb()
+        }
+    }
+    val coastShadowPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
+            color = Color(0x7804111D).toArgb()
         }
     }
-    val labelPaint = remember(normalTypeface) {
+    val coastEdgePaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+            color = Color(0xAA0A202E).toArgb()
+        }
+    }
+    val borderStrokePaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+            color = Color(0x66162629).toArgb()
+        }
+    }
+    val selectedBorderPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+            color = Color(0xF5F0C56E).toArgb()
+        }
+    }
+    val labelFillPaint = remember(normalTypeface) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
             textAlign = Paint.Align.CENTER
             typeface = normalTypeface
         }
     }
-    val labelShadowPaint = remember(normalTypeface) {
+    val labelHaloPaint = remember(normalTypeface) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color(0xCC051217).toArgb()
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            color = Color(0xC8071620).toArgb()
             textAlign = Paint.Align.CENTER
             typeface = normalTypeface
         }
     }
 
-    val normalLabelColor = remember { Color(0xF0EEF5EE).toArgb() }
-    val selectedLabelColor = remember { Color(0xFFFFE5A8).toArgb() }
-    val borderNormalArgb = remember { GeoMath.BORDER_NORMAL.toArgb() }
-    val borderStrongArgb = remember { GeoMath.BORDER_STRONG.toArgb() }
+    val normalLabelColor = remember { Color(0xF4EEF4EF).toArgb() }
+    val selectedLabelColor = remember { Color(0xFFFFE7A8).toArgb() }
 
     val fallbackSeaBrush = remember {
         Brush.verticalGradient(
-            0.0f to Color(0xFF193342),
-            0.22f to Color(0xFF042236),
-            0.50f to Color(0xFF063A52),
-            0.78f to Color(0xFF042236),
-            1.0f to Color(0xFF193342)
+            0.0f to Color(0xFF0A2136),
+            0.25f to Color(0xFF091E32),
+            0.50f to Color(0xFF0D2B44),
+            0.75f to Color(0xFF091E32),
+            1.0f to Color(0xFF0A2136)
         )
     }
 
@@ -404,10 +492,10 @@ fun WorldMapCanvas(
                             slowAccum = 0f
                             autoQualityLevel -= 1
                         }
-                    } else if (smoothFps >= targetHz * 0.95f) {
+                    } else if (smoothFps >= targetHz * 0.92f) {
                         slowAccum = 0f
                         fastAccum += rawDt
-                        if (fastAccum >= 6.0f && autoQualityLevel < 2) {
+                        if (fastAccum >= 4.0f && autoQualityLevel < 2) {
                             fastAccum = 0f
                             autoQualityLevel += 1
                         }
@@ -420,7 +508,6 @@ fun WorldMapCanvas(
                     fastAccum = 0f
                 }
 
-                // Publish telemetry at ~4 Hz into isolated StateFlow (zero map recomposition)
                 if (sampleAccumSec >= 0.25f) {
                     val avgFps = (sampleFrames / sampleAccumSec).coerceAtMost(targetHz)
                     val avgMs = (sampleAccumSec / sampleFrames) * 1000f
@@ -564,45 +651,119 @@ fun WorldMapCanvas(
         }
     }
 
-    fun drawVectorLayer(
+    fun drawLandLayer(
         target: AndroidCanvas,
         doc: WorldMapDocument,
         w: Float,
         h: Float,
+        zoomRel: Float,
         visibleWorld: WorldRect
     ) {
+        val invZoom = 1f / max(camZoom, 0.00001f)
+        worldDestRect.set(0f, 0f, doc.width, doc.height)
+
         target.save()
         target.translate(w * 0.5f, h * 0.5f)
         target.scale(camZoom, camZoom)
         target.translate(-camX, -camY)
 
-        val countries = doc.countries
-        var selectedRef: Country? = null
-        for (i in countries.indices) {
-            val country = countries[i]
-            if (!country.bbox.intersects(visibleWorld)) continue
-            val isSelected = country.id == selectedCountryId
-            if (isSelected) selectedRef = country
-            fillPaint.color = (if (isSelected) country.selectedColor else country.baseColor).toArgb()
-            target.drawPath(country.fillPath, fillPaint)
+        // 1) Coastal contact shadow (subtle grounded depth along real coastlines)
+        if (effectiveQualityLevel >= 1) {
+            target.save()
+            target.translate(1.2f * density * invZoom, 1.5f * density * invZoom)
+            coastShadowPaint.strokeWidth = 2.6f * density * invZoom
+            target.drawPath(doc.allLandPath, coastShadowPaint)
+            target.restore()
         }
 
-        // Batched spatial border tiles (1..8 calls instead of 177 separate stroke passes)
-        val invZoom = 1f / max(camZoom, 0.00001f)
-        strokePaint.strokeWidth = max(1f * density, 1f) * invZoom
-        strokePaint.color = borderNormalArgb
+        // 2) Continents clipped strictly to real Natural Earth coastlines
+        val terrainBmp = bakedTextures?.terrainRelief
+        if (terrainBmp != null) {
+            target.save()
+            target.clipPath(doc.allLandPath)
+            target.drawBitmap(terrainBmp, null, worldDestRect, bitmapDrawPaint)
+
+            // Zoom-adaptive topographic micro-relief detail (Ultra / High on regional & close zoom)
+            if (terrainDetailShader != null && effectiveQualityLevel >= 1 && zoomRel > 1.25f) {
+                val detailFade = ((zoomRel - 1.25f) / 2.2f).coerceIn(0f, 1f)
+                val maxAlpha = if (effectiveQualityLevel >= 2) 56 else 36
+                detailOverlayPaint.alpha = (detailFade * maxAlpha).toInt()
+                shaderMatrix.reset()
+                shaderMatrix.setScale(0.75f, 0.75f)
+                terrainDetailShader.setLocalMatrix(shaderMatrix)
+                detailOverlayPaint.shader = terrainDetailShader
+                target.drawRect(
+                    visibleWorld.left,
+                    visibleWorld.top,
+                    visibleWorld.right,
+                    visibleWorld.bottom,
+                    detailOverlayPaint
+                )
+            }
+
+            // Ultra-subtle per-country political tint so neighbors remain quietly legible
+            val countries = doc.countries
+            var selectedRef: Country? = null
+            for (i in countries.indices) {
+                val country = countries[i]
+                if (!country.bbox.intersects(visibleWorld)) continue
+                if (country.id == selectedCountryId) {
+                    selectedRef = country
+                    continue
+                }
+                val shift = GeoMath.shade(country.id)
+                if (shift != 0) {
+                    val alpha = (abs(shift) * 2).coerceIn(4, 16)
+                    fillPaint.color = if (shift > 0) {
+                        (alpha shl 24) or 0x00F6F2E0
+                    } else {
+                        (alpha shl 24) or 0x000A1B16
+                    }
+                    target.drawPath(country.fillPath, fillPaint)
+                }
+            }
+
+            // Translucent warm gold highlight on selected country (keeps mountain relief visible!)
+            if (selectedRef != null) {
+                target.drawPath(selectedRef.fillPath, selectedWashPaint)
+            }
+            target.restore()
+        } else {
+            // Instant startup fallback before ~150ms background terrain bake finishes
+            val countries = doc.countries
+            for (i in countries.indices) {
+                val country = countries[i]
+                if (!country.bbox.intersects(visibleWorld)) continue
+                val isSelected = country.id == selectedCountryId
+                fillPaint.color = (if (isSelected) country.selectedColor else country.baseColor).toArgb()
+                target.drawPath(country.fillPath, fillPaint)
+            }
+        }
+
+        // 3) Thin, elegant national borders (muted dark slate, never thick cartoon white)
+        borderStrokePaint.strokeWidth = max(0.85f * density, 0.85f) * invZoom
         val tiles = doc.borderTiles
         for (i in tiles.indices) {
             val tile = tiles[i]
             if (!tile.bbox.intersects(visibleWorld)) continue
-            target.drawPath(tile.borderPath, strokePaint)
+            target.drawPath(tile.borderPath, borderStrokePaint)
         }
 
-        // Highlighted golden border on top for selected country
-        if (selectedRef != null) {
-            strokePaint.strokeWidth = (2.2f * density) * invZoom
-            strokePaint.color = borderStrongArgb
-            target.drawPath(selectedRef.strokePath, strokePaint)
+        // 4) Defined dark-teal coastal shoreline separating land & sea
+        coastEdgePaint.strokeWidth = max(1.15f * density, 1.1f) * invZoom
+        target.drawPath(doc.allLandPath, coastEdgePaint)
+
+        // 5) Crisp luminous gold border for selected country on top
+        if (selectedCountryId != null) {
+            val countries = doc.countries
+            for (i in countries.indices) {
+                val c = countries[i]
+                if (c.id == selectedCountryId) {
+                    selectedBorderPaint.strokeWidth = (2.1f * density) * invZoom
+                    target.drawPath(c.strokePath, selectedBorderPaint)
+                    break
+                }
+            }
         }
 
         target.restore()
@@ -691,23 +852,56 @@ fun WorldMapCanvas(
         if (w < 2f || h < 2f) return@Canvas
         val iw = w.toInt()
         val ih = h.toInt()
+        val doc = document
+        val worldW = doc?.width ?: GeoMath.WORLD_W
+        val worldH = doc?.height ?: GeoMath.WORLD_H
 
-        // 1) Ocean layer (persistent native shader Paint — ZERO ShaderBrush allocation!)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && seaShader != null && seaPaint != null) {
-            seaShader.setFloatUniform("cam_pos", camX, camY)
-            seaShader.setFloatUniform("cam_zoom", camZoom)
-            seaShader.setFloatUniform("view_size", w, h)
-            seaShader.setFloatUniform("u_time", shaderTime)
-            seaShader.setFloatUniform("seed_off", seedOff.first, seedOff.second)
-            seaShader.setIntUniform("quality", effectiveQualityLevel)
+        // 1) Continuous Deep Navy Ocean + Real Coastal Bathymetry (ZERO dots, ZERO cyan blobs)
+        val bathyBmp = bakedTextures?.bathymetry
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            oceanShader != null &&
+            oceanAgslPaint != null &&
+            oceanSurfaceShader != null &&
+            bathymetryShader != null &&
+            bathyBmp != null
+        ) {
+            oceanShader.setFloatUniform("cam_pos", camX, camY)
+            oceanShader.setFloatUniform("cam_zoom", camZoom)
+            oceanShader.setFloatUniform("view_size", w, h)
+            oceanShader.setFloatUniform("world_size", worldW, worldH)
+            oceanShader.setFloatUniform("bathy_size", bathyBmp.width.toFloat(), bathyBmp.height.toFloat())
+            oceanShader.setFloatUniform("u_time", shaderTime)
+            oceanShader.setIntUniform("quality", effectiveQualityLevel)
             drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.drawRect(0f, 0f, w, h, seaPaint)
+                canvas.nativeCanvas.drawRect(0f, 0f, w, h, oceanAgslPaint)
             }
         } else {
+            // Fallback for API 24-32 or initial warmup frame: deep navy + real bathymetry + seamless water
             drawRect(brush = fallbackSeaBrush)
+            if (bathyBmp != null) {
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    worldDestRect.set(0f, 0f, worldW, worldH)
+                    native.save()
+                    native.translate(w * 0.5f, h * 0.5f)
+                    native.scale(camZoom, camZoom)
+                    native.translate(-camX, -camY)
+                    native.drawBitmap(bathyBmp, null, worldDestRect, bitmapDrawPaint)
+                    if (oceanSurfaceShader != null) {
+                        val drift = if (effectiveQualityLevel > 0) shaderTime * 6f else 0f
+                        shaderMatrix.reset()
+                        shaderMatrix.setScale(2.4f, 2.4f)
+                        shaderMatrix.postTranslate(drift, drift * 0.35f)
+                        oceanSurfaceShader.setLocalMatrix(shaderMatrix)
+                        fallbackOceanOverlayPaint.shader = oceanSurfaceShader
+                        native.drawRect(-2000f, -2000f, worldW + 2000f, worldH + 2000f, fallbackOceanOverlayPaint)
+                    }
+                    native.restore()
+                }
+            }
         }
 
-        val doc = document ?: return@Canvas
+        if (doc == null) return@Canvas
 
         val invZoom = 1f / max(camZoom, 0.00001f)
         val halfViewW = (w * 0.5f) * invZoom
@@ -719,45 +913,52 @@ fun WorldMapCanvas(
             bottom = camY + halfViewH
         )
 
-        // 2) & 3) Country fills + batched hairline borders (hardware RenderNode cached when stationary!)
+        val baseFitZoom = fitZoom(IntSize(iw, ih), doc)
+        val zoomRel = camZoom / max(baseFitZoom, 0.0001f)
+
+        // 2) Strategy-map Continents, Relief, Coastlines & Borders (cached in hardware RenderNode!)
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
             val node = vectorCache.renderNode
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && node != null && native.isHardwareAccelerated) {
-                if (!node.hasDisplayList() || vectorCache.needsRecord(doc, camX, camY, camZoom, iw, ih, selectedCountryId)) {
+                if (!node.hasDisplayList() ||
+                    vectorCache.needsRecord(doc, bakedTextures, effectiveQualityLevel, camX, camY, camZoom, iw, ih, selectedCountryId)
+                ) {
                     node.setPosition(0, 0, iw, ih)
                     val recCanvas = node.beginRecording(iw, ih)
-                    drawVectorLayer(recCanvas, doc, w, h, visibleWorld)
+                    drawLandLayer(recCanvas, doc, w, h, zoomRel, visibleWorld)
                     node.endRecording()
-                    vectorCache.markRecorded(doc, camX, camY, camZoom, iw, ih, selectedCountryId)
+                    vectorCache.markRecorded(doc, bakedTextures, effectiveQualityLevel, camX, camY, camZoom, iw, ih, selectedCountryId)
                 }
                 native.drawRenderNode(node)
             } else {
-                drawVectorLayer(native, doc, w, h, visibleWorld)
+                drawLandLayer(native, doc, w, h, zoomRel, visibleWorld)
             }
         }
 
-        // 4) Volumetric Clouds layer (persistent native shader Paint + early zoom-fade skip)
-        val baseFitZoom = fitZoom(IntSize(iw, ih), doc)
-        val zoomRel = camZoom / max(baseFitZoom, 0.0001f)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            cloudShader != null &&
-            cloudPaint != null &&
-            zoomRel < 4.02f
-        ) {
-            cloudShader.setFloatUniform("cam_pos", camX, camY)
-            cloudShader.setFloatUniform("cam_zoom", camZoom)
-            cloudShader.setFloatUniform("view_size", w, h)
-            cloudShader.setFloatUniform("zoom_rel", zoomRel)
-            cloudShader.setFloatUniform("u_time", shaderTime)
-            cloudShader.setFloatUniform("seed_off", seedOff.first, seedOff.second)
-            cloudShader.setIntUniform("quality", effectiveQualityLevel)
-            drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.drawRect(0f, 0f, w, h, cloudPaint)
+        // 3) Ultra-subtle orbital cloud wisps ONLY at global zoom (zoomRel < 1.85, skipped in Leve)
+        if (cloudWispsShader != null && effectiveQualityLevel >= 1 && zoomRel < 1.85f) {
+            val fade = (1f - ((zoomRel - 1.05f) / 0.80f).coerceIn(0f, 1f))
+            val maxAlpha = if (effectiveQualityLevel >= 2) 38 else 26 // ~10-15% ethereal mist
+            val cloudAlpha = (fade * maxAlpha).toInt()
+            if (cloudAlpha > 2) {
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    val scale = 4.2f * camZoom
+                    val driftX = (shaderTime * 11f - camX) * camZoom + w * 0.5f
+                    val driftY = (shaderTime * 2.5f - camY) * camZoom + h * 0.5f
+                    shaderMatrix.reset()
+                    shaderMatrix.setScale(scale, scale)
+                    shaderMatrix.postTranslate(driftX, driftY)
+                    cloudWispsShader.setLocalMatrix(shaderMatrix)
+                    cloudOverlayPaint.shader = cloudWispsShader
+                    cloudOverlayPaint.alpha = cloudAlpha
+                    native.drawRect(0f, 0f, w, h, cloudOverlayPaint)
+                }
             }
         }
 
-        // 5) Zero-allocation cached dynamic labels
+        // 4) Zero-allocation cached country labels with crisp dark halo for high legibility
         labelCache.ensureUpToDate(
             doc = doc,
             camX = camX,
@@ -776,20 +977,16 @@ fun WorldMapCanvas(
             for (i in 0 until total) {
                 val item = items[i]
                 val tf = if (item.isChosen) boldTypeface else normalTypeface
-                labelPaint.textSize = item.textSize
-                labelPaint.typeface = tf
-                labelPaint.color = if (item.isChosen) selectedLabelColor else normalLabelColor
+                labelHaloPaint.textSize = item.textSize
+                labelHaloPaint.typeface = tf
+                labelHaloPaint.strokeWidth = max(2.2f, item.textSize * 0.16f)
 
-                labelShadowPaint.textSize = item.textSize
-                labelShadowPaint.typeface = tf
+                labelFillPaint.textSize = item.textSize
+                labelFillPaint.typeface = tf
+                labelFillPaint.color = if (item.isChosen) selectedLabelColor else normalLabelColor
 
-                native.drawText(
-                    item.text,
-                    item.sx + item.shadowOff,
-                    item.baselineY + item.shadowOff,
-                    labelShadowPaint
-                )
-                native.drawText(item.text, item.sx, item.baselineY, labelPaint)
+                native.drawText(item.text, item.sx, item.baselineY, labelHaloPaint)
+                native.drawText(item.text, item.sx, item.baselineY, labelFillPaint)
             }
         }
     }
