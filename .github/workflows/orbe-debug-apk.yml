@@ -29,13 +29,19 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
+      # Install the SDK manager only; do not pass package lists to the action.
+      - name: Set up Android SDK tools
         uses: android-actions/setup-android@v3
 
-      - name: Install required Android SDK packages
+      # Each SDK package is a separate quoted argument to sdkmanager.
+      - name: Install Android SDK platform and build tools
+        shell: bash
         run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+          sdkmanager --list_installed
 
       - name: Prepare Gradle wrapper
         run: chmod +x ./gradlew
