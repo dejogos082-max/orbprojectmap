@@ -18,12 +18,10 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -63,6 +61,8 @@ object WorldTextureBaker {
     const val TILE_GRID_ROWS = 4
 
     private const val DEG_TO_RAD = (PI / 180.0).toFloat()
+    // Isotropic scale mapping projected world pixels (9600x5000) to ~equatorial degrees (1:1 X/Y everywhere!)
+    private const val INV_WORLD_DEG = 1f / 28f
 
     private data class MountainSegment(
         val lon1: Float,
@@ -97,7 +97,31 @@ object WorldTextureBaker {
         val strength: Float
     )
 
-    // Comprehensive real-world mountain ranges (including full Russian & Siberian chains)
+    private data class GlacierSpot(
+        val lon: Float,
+        val lat: Float,
+        val rx: Float,
+        val ry: Float,
+        val strength: Float
+    )
+
+    // Compact, authentic Canadian glacier spots (Ellesmere, Devon, Baffin, Yukon Kluane/St. Elias)
+    private val CANADA_GLACIER_SPOTS = listOf(
+        GlacierSpot(-79.5f, 80.4f, 4.2f, 1.85f, 0.94f), // Northern Ellesmere & Axel Heiberg icefields
+        GlacierSpot(-83.6f, 75.2f, 2.4f, 1.00f, 0.88f), // Devon Island ice cap
+        GlacierSpot(-73.4f, 70.1f, 2.2f, 1.10f, 0.86f), // Barnes Ice Cap (Baffin)
+        GlacierSpot(-66.6f, 67.3f, 1.8f, 0.90f, 0.84f), // Penny Ice Cap (Baffin)
+        GlacierSpot(-139.4f, 60.7f, 1.55f, 0.82f, 0.78f) // Kluane / Mt. Logan high peaks (Yukon, Canada)
+    )
+
+    // Authentic interior glacier caps of Iceland (Vatnajökull, Langjökull/Hofsjökull, Mýrdalsjökull)
+    private val ICELAND_GLACIER_SPOTS = listOf(
+        GlacierSpot(-16.8f, 64.42f, 1.60f, 0.56f, 0.94f), // Vatnajökull
+        GlacierSpot(-19.5f, 64.78f, 1.18f, 0.44f, 0.86f), // Hofsjökull & Langjökull
+        GlacierSpot(-19.0f, 63.65f, 0.74f, 0.28f, 0.82f)  // Mýrdalsjökull
+    )
+
+    // Comprehensive real-world mountain ranges (including full Russian, Canadian Arctic, Icelandic & Antarctic chains)
     private val MOUNTAIN_RANGES = listOf(
         // South America: Andes, Brazilian Highlands, Guiana Shield
         MountainSegment(-77f, 10f, -76f, -12f, 3.8f, 0.96f),
@@ -107,20 +131,25 @@ object WorldTextureBaker {
         MountainSegment(-48f, -12f, -43f, -23f, 5.0f, 0.36f),
         MountainSegment(-66f, 5f, -58f, 3f, 4.4f, 0.36f),
 
-        // North & Central America: Alaska, Coast Mts, Rockies, Sierra Nevada, Sierra Madre, Appalachians
-        MountainSegment(-156f, 62.5f, -138f, 60f, 4.6f, 0.94f),
-        MountainSegment(-160f, 68f, -142f, 68.5f, 3.6f, 0.64f), // Brooks Range
-        MountainSegment(-135f, 59f, -118f, 50f, 5.8f, 0.88f),
+        // North & Central America: Alaska, Yukon/Mackenzie, Arctic Cordillera, Rockies, Sierra Nevada, Sierra Madre, Appalachians
+        MountainSegment(-156f, 62.5f, -138f, 60f, 4.4f, 0.94f),
+        MountainSegment(-160f, 68f, -142f, 68.5f, 3.2f, 0.62f), // Brooks Range
+        MountainSegment(-136f, 65.2f, -125.5f, 61.2f, 3.4f, 0.68f), // Mackenzie Mountains (Canada)
+        MountainSegment(-135f, 59f, -118f, 50f, 5.4f, 0.88f),
         MountainSegment(-123f, 48f, -118.5f, 36f, 3.2f, 0.78f), // Cascades & Sierra Nevada
-        MountainSegment(-118f, 50f, -106f, 37f, 6.8f, 0.92f), // Rockies
+        MountainSegment(-118f, 50f, -106f, 37f, 6.4f, 0.92f), // Rockies
         MountainSegment(-108f, 37f, -104f, 29f, 5.4f, 0.74f),
         MountainSegment(-108f, 29f, -102f, 19f, 4.2f, 0.78f), // Sierra Madre Occidental
         MountainSegment(-101f, 26f, -97f, 18f, 3.4f, 0.76f), // Sierra Madre Oriental & Volcanic Axis
         MountainSegment(-96f, 17f, -83f, 9f, 2.8f, 0.64f),
         MountainSegment(-84f, 35f, -74f, 42f, 3.8f, 0.42f), // Appalachians
         MountainSegment(-74f, 42f, -64f, 47f, 3.4f, 0.38f),
+        MountainSegment(-64.5f, 58.8f, -62.5f, 55.2f, 2.4f, 0.48f), // Torngat Mountains (Labrador/Quebec)
+        MountainSegment(-77.5f, 72.5f, -63.5f, 65.0f, 3.0f, 0.60f), // Baffin Mountains / Arctic Cordillera
+        MountainSegment(-88.5f, 78.6f, -68.0f, 82.0f, 2.8f, 0.58f), // Innuitian Mountains (Ellesmere/Axel Heiberg)
 
-        // Europe: Pyrenees, Cantabrian/Betic, Alps, Apennines, Carpathians, Balkans, Scandinavia, Scotland
+        // Europe & Iceland: Pyrenees, Cantabrian/Betic, Alps, Apennines, Carpathians, Balkans, Scandinavia, Scotland, Iceland
+        MountainSegment(-21.2f, 64.5f, -15.2f, 64.9f, 1.6f, 0.56f), // Iceland Central Volcanic Highlands
         MountainSegment(-6f, 43f, -1f, 43f, 1.8f, 0.56f),
         MountainSegment(-2f, 42.6f, 3.2f, 42.4f, 2.0f, 0.78f), // Pyrenees
         MountainSegment(-5f, 37f, -1f, 38f, 1.8f, 0.58f), // Sierra Nevada Spain
@@ -128,7 +157,7 @@ object WorldTextureBaker {
         MountainSegment(10.5f, 44.2f, 16f, 38.8f, 2.0f, 0.58f), // Apennines
         MountainSegment(18.5f, 49.2f, 26f, 45.8f, 2.8f, 0.66f), // Carpathians
         MountainSegment(15.5f, 44.5f, 24.5f, 40f, 3.0f, 0.62f), // Dinaric & Balkans
-        MountainSegment(6.5f, 60f, 18.5f, 68.5f, 3.4f, 0.72f), // Scandinavian Mts
+        MountainSegment(6.5f, 60f, 18.5f, 68.5f, 3.0f, 0.72f), // Scandinavian Mts
         MountainSegment(-5.5f, 56.5f, -3.5f, 58f, 1.8f, 0.46f), // Scottish Highlands
 
         // Middle East & Caucasus: Pontic, Taurus, Caucasus, Elburz, Zagros, Hindu Kush, Hejaz/Asir
@@ -140,22 +169,24 @@ object WorldTextureBaker {
         MountainSegment(62f, 34.5f, 73f, 36.5f, 4.2f, 0.90f), // Hindu Kush / Pamir
         MountainSegment(36f, 28f, 44f, 14f, 2.6f, 0.64f), // Hejaz & Asir Red Sea Rim
 
-        // RUSSIA & SIBERIA (full detailed relief matching Google Earth screenshots!)
-        MountainSegment(58.5f, 51.5f, 60.5f, 62f, 3.0f, 0.56f), // Southern & Central Urals
-        MountainSegment(60.5f, 62f, 66.5f, 68.5f, 2.8f, 0.58f), // Northern & Polar Urals
-        MountainSegment(54.5f, 71f, 66f, 76.5f, 2.6f, 0.56f), // Novaya Zemlya
-        MountainSegment(82.5f, 49.5f, 92f, 51.2f, 4.4f, 0.84f), // Altai Mountains
-        MountainSegment(92f, 51.2f, 103.5f, 52.5f, 4.0f, 0.78f), // Western & Eastern Sayan
-        MountainSegment(104f, 51.5f, 118.5f, 56.5f, 4.8f, 0.64f), // Baikal & Transbaikal Highlands
-        MountainSegment(90f, 68.5f, 104f, 68.5f, 4.6f, 0.54f), // Putorana Plateau Escarpment
-        MountainSegment(94f, 59f, 112f, 66f, 6.8f, 0.42f), // Central Siberian Plateau Ridges
-        MountainSegment(118.5f, 56.5f, 136f, 55.8f, 4.4f, 0.68f), // Stanovoy Range
-        MountainSegment(127f, 69.5f, 134f, 64.5f, 3.8f, 0.74f), // Verkhoyansk Range North
-        MountainSegment(134f, 64.5f, 139.5f, 61.5f, 3.8f, 0.72f), // Verkhoyansk Range South
-        MountainSegment(135.5f, 68.5f, 149f, 63.5f, 4.2f, 0.82f), // Chersky Range
-        MountainSegment(149f, 62.5f, 166f, 65.5f, 5.2f, 0.66f), // Kolyma Highlands
-        MountainSegment(166f, 65.5f, 178f, 66.5f, 4.2f, 0.60f), // Chukotka Mountains
-        MountainSegment(156.5f, 51.5f, 162.5f, 59.8f, 2.6f, 0.86f), // Kamchatka Volcanic Spine
+        // RUSSIA & SIBERIA (antimeridian-safe Far East & non-stretched Arctic chains!)
+        MountainSegment(58.5f, 51.5f, 60.5f, 62f, 2.8f, 0.56f), // Southern & Central Urals
+        MountainSegment(60.5f, 62f, 66.5f, 68.5f, 2.6f, 0.58f), // Northern & Polar Urals
+        MountainSegment(54.5f, 71f, 66f, 76.5f, 2.2f, 0.52f), // Novaya Zemlya
+        MountainSegment(82.5f, 49.5f, 92f, 51.2f, 4.2f, 0.84f), // Altai Mountains
+        MountainSegment(92f, 51.2f, 103.5f, 52.5f, 3.8f, 0.78f), // Western & Eastern Sayan
+        MountainSegment(104f, 51.5f, 118.5f, 56.5f, 4.6f, 0.64f), // Baikal & Transbaikal Highlands
+        MountainSegment(90f, 68.5f, 103f, 68.8f, 3.6f, 0.54f), // Putorana Plateau Escarpment
+        MountainSegment(94f, 59f, 112f, 66f, 6.0f, 0.42f), // Central Siberian Plateau Ridges
+        MountainSegment(118.5f, 56.5f, 136f, 55.8f, 4.2f, 0.68f), // Stanovoy Range
+        MountainSegment(127f, 69.5f, 134f, 64.5f, 3.4f, 0.74f), // Verkhoyansk Range North
+        MountainSegment(134f, 64.5f, 139.5f, 61.5f, 3.4f, 0.72f), // Verkhoyansk Range South
+        MountainSegment(135.5f, 68.5f, 149f, 63.5f, 3.8f, 0.82f), // Chersky Range
+        MountainSegment(149f, 62.5f, 162.5f, 64.8f, 3.8f, 0.64f), // Kolyma Highlands
+        MountainSegment(162.5f, 64.8f, 173.5f, 66.8f, 3.4f, 0.58f), // Anadyr / West Chukotka
+        MountainSegment(173.5f, 66.8f, -173.5f, 66.0f, 3.0f, 0.52f), // East Chukotka (wraps across ±180°)
+        MountainSegment(164f, 60.5f, 173.5f, 62.8f, 2.8f, 0.62f), // Koryak Highlands
+        MountainSegment(156.5f, 51.5f, 162.5f, 59.8f, 2.5f, 0.86f), // Kamchatka Volcanic Spine
         MountainSegment(132.5f, 43.5f, 140f, 51.5f, 2.8f, 0.58f), // Sikhote-Alin
 
         // Central & High Asia: Himalayas, Karakoram, Kunlun, Tian Shan, Qilian, Hengduan
@@ -189,12 +220,15 @@ object WorldTextureBaker {
         MountainSegment(151.5f, -31f, 146.5f, -37.5f, 2.8f, 0.60f),
         MountainSegment(172.5f, -41.5f, 167.5f, -45.5f, 2.1f, 0.84f), // Southern Alps NZ
 
-        // Antarctica: Peninsula, Ellsworth (Vinson), Transantarctic & East Antarctic Dome
-        MountainSegment(-60f, -64f, -72f, -74f, 4.0f, 0.78f),
-        MountainSegment(-86f, -78.5f, -81f, -80.5f, 4.5f, 0.84f),
-        MountainSegment(-42f, -83f, 150f, -84.5f, 6.5f, 0.72f),
-        MountainSegment(152f, -83.5f, 168f, -72f, 5.5f, 0.78f),
-        MountainSegment(40f, -76f, 115f, -77f, 9.5f, 0.58f)
+        // Antarctica: organic segmented chains (replaces straight horizontal polar bar!)
+        MountainSegment(-60f, -64f, -72f, -74f, 3.4f, 0.78f),      // Antarctic Peninsula
+        MountainSegment(-87f, -77.5f, -80f, -80.2f, 3.6f, 0.84f),  // Ellsworth / Vinson Massif
+        MountainSegment(-32f, -80.5f, -55f, -83.2f, 3.6f, 0.66f),  // Pensacola & Shackleton Range
+        MountainSegment(-12f, -72.0f, 24f, -71.5f, 3.6f, 0.64f),   // Queen Maud Land Escarpment
+        MountainSegment(62f, -70.5f, 76f, -73.8f, 3.8f, 0.60f),    // Prince Charles Mts
+        MountainSegment(74f, -79.5f, 112f, -81.2f, 5.2f, 0.56f),   // Gamburtsev / East Antarctic Dome
+        MountainSegment(145f, -83.5f, 162f, -78.5f, 4.2f, 0.74f),  // Transantarctic Central
+        MountainSegment(162f, -78.5f, 168f, -71.5f, 3.8f, 0.78f)   // Victoria Land
     )
 
     // Elevated continental plateaus & shields (gives authentic Google Earth raised relief blocks)
@@ -552,28 +586,32 @@ object WorldTextureBaker {
         val invSx = region.width / w
         val invSy = region.height / h
 
-        // Pass 1: Unified elevation + Google Earth satellite biome color
+        // Pass 1: Unified isotropic elevation + Google Earth satellite biome color + selective snow
         for (y in 0 until h) {
             if ((y and 31) == 0) coroutineContext.ensureActive()
             val wy = region.top + (y + 0.5f) * invSy
+            val iy = (doc.dy - wy) * INV_WORLD_DEG
             val rowOff = y * w
             for (x in 0 until w) {
                 val idx = rowOff + x
                 if (!activeMask[idx]) continue
 
                 val wx = region.left + (x + 0.5f) * invSx
+                val ix = (wx - doc.dx) * INV_WORLD_DEG
                 val (lon, lat) = GeoMath.invert(doc.k, doc.dx, doc.dy, wx, wy)
 
                 val detVal = sampleDetailSeamless(wx, wy, detPx, detW, detH, highDetailPass)
-                val elev = computeElevation(lon, lat, detVal, highDetailPass)
+                val elev = computeElevation(lon, lat, ix, iy, detVal, highDetailPass)
                 heightBuf[idx] = elev
 
                 val isAntarctica = lat < -60.5f
-                val isGreenland = lon in -73f..-12f && lat > 59.5f
+                val isGreenland = isGreenlandGeo(lon, lat)
+                val isIceland = lon in -25.0f..-13.0f && lat in 63.0f..66.8f
                 baseRgb[idx] = when {
-                    isAntarctica -> computeAntarcticaColor(lon, lat, elev, detVal, icePx, iceW, iceH)
-                    isGreenland -> computeGreenlandColor(lon, lat, elev, detVal, exactAlpha, x, y, w, h, icePx, iceW, iceH)
-                    else -> computeSatelliteBiomeColor(lon, lat, elev, detVal, highDetailPass)
+                    isAntarctica -> computeAntarcticaColor(lon, lat, wx, wy, ix, iy, elev, detVal, icePx, iceW, iceH, highDetailPass)
+                    isGreenland -> computeGreenlandColor(lat, wx, wy, ix, iy, detVal, exactAlpha, x, y, w, h, icePx, iceW, iceH, highDetailPass)
+                    isIceland -> computeIcelandColor(lon, lat, wx, wy, ix, iy, elev, detVal, icePx, iceW, iceH, highDetailPass)
+                    else -> computeSatelliteBiomeColor(lon, lat, wx, wy, ix, iy, elev, detVal, icePx, iceW, iceH, highDetailPass)
                 }
             }
         }
@@ -723,70 +761,117 @@ object WorldTextureBaker {
         return if (m < size) m else (period - 1 - m)
     }
 
+    private fun sampleMirrorBilinearRgb(px: IntArray, w: Int, h: Int, u: Float, v: Float): Int {
+        val x0 = floor(u).toInt()
+        val y0 = floor(v).toInt()
+        val fx = u - x0
+        val fy = v - y0
+        val mx0 = mirrorIndex(x0, w)
+        val mx1 = mirrorIndex(x0 + 1, w)
+        val my0 = mirrorIndex(y0, h)
+        val my1 = mirrorIndex(y0 + 1, h)
+
+        val c00 = px[my0 * w + mx0]
+        val c10 = px[my0 * w + mx1]
+        val c01 = px[my1 * w + mx0]
+        val c11 = px[my1 * w + mx1]
+
+        val r = lerp(
+            lerp(((c00 shr 16) and 0xFF).toFloat(), ((c10 shr 16) and 0xFF).toFloat(), fx),
+            lerp(((c01 shr 16) and 0xFF).toFloat(), ((c11 shr 16) and 0xFF).toFloat(), fx),
+            fy
+        ).toInt().coerceIn(0, 255)
+        val g = lerp(
+            lerp(((c00 shr 8) and 0xFF).toFloat(), ((c10 shr 8) and 0xFF).toFloat(), fx),
+            lerp(((c01 shr 8) and 0xFF).toFloat(), ((c11 shr 8) and 0xFF).toFloat(), fx),
+            fy
+        ).toInt().coerceIn(0, 255)
+        val b = lerp(
+            lerp((c00 and 0xFF).toFloat(), (c10 and 0xFF).toFloat(), fx),
+            lerp((c01 and 0xFF).toFloat(), (c11 and 0xFF).toFloat(), fx),
+            fy
+        ).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    private fun sampleIceSeamlessRgb(
+        wx: Float,
+        wy: Float,
+        icePx: IntArray,
+        iceW: Int,
+        iceH: Int,
+        highDetailPass: Boolean
+    ): Int {
+        val c1 = sampleMirrorBilinearRgb(icePx, iceW, iceH, wx * 0.44f + 128f, wy * 0.44f + 96f)
+        if (!highDetailPass) return c1
+        val c2 = sampleMirrorBilinearRgb(icePx, iceW, iceH, wx * 1.18f + 211f, wy * 1.18f + 53f)
+        val r = (((c1 shr 16) and 0xFF) * 65 + ((c2 shr 16) and 0xFF) * 35) / 100
+        val g = (((c1 shr 8) and 0xFF) * 65 + ((c2 shr 8) and 0xFF) * 35) / 100
+        val b = ((c1 and 0xFF) * 65 + (c2 and 0xFF) * 35) / 100
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
     /**
-     * Polar azimuthal Antarctica texturing (zero horizontal stretching at high southern latitudes).
+     * Isotropic world-space Antarctica texturing (exact 1:1 X/Y ratio, ZERO horizontal stretching).
      */
     private fun computeAntarcticaColor(
         lon: Float,
         lat: Float,
+        wx: Float,
+        wy: Float,
+        ix: Float,
+        iy: Float,
         elev: Float,
         detVal: Float,
         icePx: IntArray,
         iceW: Int,
-        iceH: Int
+        iceH: Int,
+        highDetailPass: Boolean
     ): Int {
-        val poleDist = (90f + lat).coerceIn(0f, 32f)
-        val lonRad = lon * DEG_TO_RAD
-        val polarX = poleDist * cos(lonRad)
-        val polarY = poleDist * sin(lonRad)
-
-        val iu = polarX * 26f + 256f
-        val iv = polarY * 26f + 256f
-        val ix = mirrorIndex(floor(iu).toInt(), iceW)
-        val iy = mirrorIndex(floor(iv).toInt(), iceH)
-        val ic = icePx[iy * iceW + ix]
-
+        val ic = sampleIceSeamlessRgb(wx, wy, icePx, iceW, iceH, highDetailPass)
         val ir = ((ic shr 16) and 0xFF).toFloat()
         val ig = ((ic shr 8) and 0xFF).toFloat()
         val ib = (ic and 0xFF).toFloat()
 
-        val polarNoise = fbm(polarX * 0.22f + 3.4f, polarY * 0.22f - 1.7f, 3)
+        val iceNoise = fbm(ix * 0.19f + 3.4f, iy * 0.19f - 1.7f, 3)
 
         val isRossShelf = (lon > 160f || lon < -148f) && lat < -77.5f && lat > -85.5f
         val isRonneShelf = lon in -65f..-32f && lat < -74.5f && lat > -82.5f
-        val shelfFactor = if (isRossShelf || isRonneShelf) 0.34f else 0f
+        val shelfFactor = if (isRossShelf || isRonneShelf) 0.30f else 0f
 
-        var r = lerp(188f, ir * 0.94f, 0.50f) + (polarNoise - 0.5f) * 18f + elev * 14f
-        var g = lerp(204f, ig * 0.96f, 0.50f) + (polarNoise - 0.5f) * 16f + elev * 12f
-        var b = lerp(218f, ib * 0.98f, 0.50f) + (polarNoise - 0.5f) * 14f + elev * 10f
+        var r = lerp(206f, ir * 0.96f, 0.38f) + (iceNoise - 0.5f) * 14f + elev * 10f
+        var g = lerp(218f, ig * 0.97f, 0.38f) + (iceNoise - 0.5f) * 13f + elev * 9f
+        var b = lerp(228f, ib * 0.99f, 0.38f) + (iceNoise - 0.5f) * 11f + elev * 8f
 
         if (shelfFactor > 0f) {
-            r = lerp(r, 158f, shelfFactor)
-            g = lerp(g, 184f, shelfFactor)
-            b = lerp(b, 206f, shelfFactor)
+            r = lerp(r, 168f, shelfFactor)
+            g = lerp(g, 192f, shelfFactor)
+            b = lerp(b, 214f, shelfFactor)
         }
 
-        if (elev > 0.60f) {
-            val nunatak = smoothstep(0.60f, 0.90f, elev) * (0.45f + detVal * 0.55f)
-            r = lerp(r, 108f, nunatak * 0.68f)
-            g = lerp(g, 118f, nunatak * 0.68f)
-            b = lerp(b, 130f, nunatak * 0.68f)
+        if (elev > 0.58f) {
+            val nunatak = smoothstep(0.58f, 0.88f, elev) * (0.45f + detVal * 0.55f)
+            r = lerp(r, 108f, nunatak * 0.66f)
+            g = lerp(g, 118f, nunatak * 0.66f)
+            b = lerp(b, 128f, nunatak * 0.66f)
         }
 
         return (0xFF shl 24) or
-            (r.toInt().coerceIn(112, 236) shl 16) or
-            (g.toInt().coerceIn(124, 240) shl 8) or
-            b.toInt().coerceIn(138, 244)
+            (r.toInt().coerceIn(112, 240) shl 16) or
+            (g.toInt().coerceIn(122, 244) shl 8) or
+            b.toInt().coerceIn(134, 248)
     }
 
     /**
-     * Google Earth-faithful Greenland (Photo #4): luminous ivory-white central ice dome
-     * ringed by crisp dark grey-brown rocky coastal fjords!
+     * Isotropic Google Earth-faithful Greenland: luminous ivory-white central ice dome
+     * ringed by crisp dark grey-brown rocky coastal fjords (ZERO horizontal stretching).
      */
     private fun computeGreenlandColor(
-        lon: Float,
         lat: Float,
-        elev: Float,
+        wx: Float,
+        wy: Float,
+        ix: Float,
+        iy: Float,
         detVal: Float,
         exactAlpha: IntArray,
         x: Int,
@@ -795,15 +880,10 @@ object WorldTextureBaker {
         h: Int,
         icePx: IntArray,
         iceW: Int,
-        iceH: Int
+        iceH: Int,
+        highDetailPass: Boolean
     ): Int {
-        val cosLat = cos(lat * DEG_TO_RAD).coerceAtLeast(0.18f)
-        val u = lon * cosLat * 24f + 256f
-        val v = lat * 24f + 256f
-        val ix = mirrorIndex(floor(u).toInt(), iceW)
-        val iy = mirrorIndex(floor(v).toInt(), iceH)
-        val ic = icePx[iy * iceW + ix]
-
+        val ic = sampleIceSeamlessRgb(wx, wy, icePx, iceW, iceH, highDetailPass)
         val ir = ((ic shr 16) and 0xFF).toFloat()
         val ig = ((ic shr 8) and 0xFF).toFloat()
         val ib = (ic and 0xFF).toFloat()
@@ -817,34 +897,110 @@ object WorldTextureBaker {
             val sy = (y + dy).coerceIn(0, h - 1)
             if (exactAlpha[sy * w + sx] < 120) coastHits++
         }
-        val fjordNoise = fbm(lon * cosLat * 0.45f + 2.1f, lat * 0.45f - 1.3f, 2)
-        val coastalRock = ((coastHits / 3.2f) * (0.65f + fjordNoise * 0.6f) + smoothstep(63.5f, 59.8f, lat) * 0.48f)
+        val fjordNoise = fbm(ix * 0.36f + 2.1f, iy * 0.36f - 1.3f, 3)
+        val coastalRock = ((coastHits / 3.2f) * (0.62f + fjordNoise * 0.64f) + smoothstep(63.2f, 59.8f, lat) * 0.48f)
             .coerceIn(0f, 1f)
 
-        var r = lerp(228f, ir, 0.28f) + (detVal - 0.5f) * 10f
-        var g = lerp(233f, ig, 0.28f) + (detVal - 0.5f) * 10f
-        var b = lerp(234f, ib, 0.28f) + (detVal - 0.5f) * 8f
+        var r = lerp(228f, ir, 0.26f) + (detVal - 0.5f) * 9f
+        var g = lerp(233f, ig, 0.26f) + (detVal - 0.5f) * 9f
+        var b = lerp(236f, ib, 0.26f) + (detVal - 0.5f) * 8f
 
         if (coastalRock > 0.08f) {
             val rockK = smoothstep(0.08f, 0.72f, coastalRock)
-            r = lerp(r, 98f + (detVal - 0.5f) * 26f, rockK)
-            g = lerp(g, 102f + (detVal - 0.5f) * 24f, rockK)
-            b = lerp(b, 98f + (detVal - 0.5f) * 20f, rockK)
+            r = lerp(r, 94f + (detVal - 0.5f) * 24f, rockK)
+            g = lerp(g, 98f + (detVal - 0.5f) * 22f, rockK)
+            b = lerp(b, 92f + (detVal - 0.5f) * 18f, rockK)
         }
 
         return (0xFF shl 24) or
-            (r.toInt().coerceIn(78, 244) shl 16) or
-            (g.toInt().coerceIn(82, 246) shl 8) or
-            b.toInt().coerceIn(82, 248)
+            (r.toInt().coerceIn(74, 244) shl 16) or
+            (g.toInt().coerceIn(78, 246) shl 8) or
+            b.toInt().coerceIn(78, 248)
     }
 
     /**
-     * Multi-scale continental elevation combining sharp eroded mountain ridges (ridged multifractal),
+     * Isotropic Iceland volcanic basalt & mossy lowlands with crisp interior glacier ice caps
+     * (Vatnajökull, Langjökull/Hofsjökull, Mýrdalsjökull).
+     */
+    private fun computeIcelandColor(
+        lon: Float,
+        lat: Float,
+        wx: Float,
+        wy: Float,
+        ix: Float,
+        iy: Float,
+        elev: Float,
+        detVal: Float,
+        icePx: IntArray,
+        iceW: Int,
+        iceH: Int,
+        highDetailPass: Boolean
+    ): Int {
+        val n1 = fbm(ix * 0.28f + 4.3f, iy * 0.28f - 2.9f, 3)
+        val n2 = fbm(ix * 0.75f - 1.5f, iy * 0.75f + 5.1f, 2)
+
+        // Base volcanic moss-green & dark basalt-slate terrain
+        var r = lerp(74f, 106f, n1) + (detVal - 0.5f) * 18f
+        var g = lerp(90f, 108f, n1) + (detVal - 0.5f) * 16f
+        var b = lerp(72f, 94f, n1) + (detVal - 0.5f) * 14f
+
+        if (elev > 0.34f) {
+            val basalt = smoothstep(0.34f, 0.68f, elev)
+            r = lerp(r, 112f + (n2 - 0.5f) * 20f, basalt * 0.72f)
+            g = lerp(g, 108f + (n2 - 0.5f) * 18f, basalt * 0.72f)
+            b = lerp(b, 104f + (n2 - 0.5f) * 18f, basalt * 0.72f)
+        }
+
+        val glacier = evaluateGlacierSpots(lon, lat, n1, n2, ICELAND_GLACIER_SPOTS)
+        if (glacier > 0.04f) {
+            val ic = sampleIceSeamlessRgb(wx, wy, icePx, iceW, iceH, highDetailPass)
+            val iceR = lerp(228f, ((ic shr 16) and 0xFF).toFloat(), 0.24f)
+            val iceG = lerp(234f, ((ic shr 8) and 0xFF).toFloat(), 0.24f)
+            val iceB = lerp(238f, (ic and 0xFF).toFloat(), 0.24f)
+            val k = smoothstep(0.08f, 0.62f, glacier)
+            r = lerp(r, iceR, k)
+            g = lerp(g, iceG, k)
+            b = lerp(b, iceB, k)
+        }
+
+        return (0xFF shl 24) or
+            (r.toInt().coerceIn(58, 244) shl 16) or
+            (g.toInt().coerceIn(66, 246) shl 8) or
+            b.toInt().coerceIn(62, 248)
+    }
+
+    private fun evaluateGlacierSpots(
+        lon: Float,
+        lat: Float,
+        macroNoise: Float,
+        microNoise: Float,
+        spots: List<GlacierSpot>
+    ): Float {
+        val warpLon = lon + (macroNoise - 0.5f) * 1.15f + (microNoise - 0.5f) * 0.45f
+        val warpLat = lat + (microNoise - 0.5f) * 0.75f + (macroNoise - 0.5f) * 0.35f
+        var best = 0f
+        for (i in spots.indices) {
+            val s = spots[i]
+            val dx = wrapDeltaLon(warpLon, s.lon) / s.rx
+            val dy = (warpLat - s.lat) / s.ry
+            val d2 = dx * dx + dy * dy
+            if (d2 < 2.2f) {
+                val w = (exp(-d2 * 1.65f) * s.strength).coerceIn(0f, 1f)
+                if (w > best) best = w
+            }
+        }
+        return best
+    }
+
+    /**
+     * Multi-scale continental elevation combining sharp eroded mountain ridges (isotropic ridged multifractal),
      * broad continental plateaus (Tibet, Central Siberia, Iran, Brazil, Rockies), and lowland plains.
      */
     private fun computeElevation(
         lon: Float,
         lat: Float,
+        ix: Float,
+        iy: Float,
         detVal: Float,
         highDetailPass: Boolean
     ): Float {
@@ -852,10 +1008,12 @@ object WorldTextureBaker {
         for (i in MOUNTAIN_RANGES.indices) {
             val seg = MOUNTAIN_RANGES[i]
             val pad = seg.widthDeg * 2.25f
-            if (lon < min(seg.lon1, seg.lon2) - pad || lon > max(seg.lon1, seg.lon2) + pad) continue
             if (lat < min(seg.lat1, seg.lat2) - pad || lat > max(seg.lat1, seg.lat2) + pad) continue
+            val segHalfLon = abs(wrapDeltaLon(seg.lon2, seg.lon1)) * 0.5f
+            val midLon = seg.lon1 + wrapDeltaLon(seg.lon2, seg.lon1) * 0.5f
+            if (abs(wrapDeltaLon(lon, midLon)) > segHalfLon + pad * 1.45f) continue
 
-            val dist = pointToSegmentDist(lon, lat, seg.lon1, seg.lat1, seg.lon2, seg.lat2)
+            val dist = pointToSegmentDistWrapped(lon, lat, seg.lon1, seg.lat1, seg.lon2, seg.lat2)
             if (dist < pad) {
                 val falloff = exp(-(dist * dist) / (seg.widthDeg * seg.widthDeg))
                 val h = falloff * seg.peakHeight
@@ -866,7 +1024,7 @@ object WorldTextureBaker {
         var plateau = 0f
         for (i in PLATEAU_REGIONS.indices) {
             val p = PLATEAU_REGIONS[i]
-            val dx = (lon - p.lon) / p.rx
+            val dx = wrapDeltaLon(lon, p.lon) / p.rx
             val dy = (lat - p.lat) / p.ry
             val d2 = dx * dx + dy * dy
             if (d2 < 2.6f) {
@@ -878,29 +1036,25 @@ object WorldTextureBaker {
 
         // Keep West Siberian Plain genuinely low and flat for crisp contrast with Urals & Central Siberia
         var lowlandSuppress = 1f
-        val wspDx = (lon - 74f) / 12.5f
+        val wspDx = wrapDeltaLon(lon, 74f) / 12.5f
         val wspDy = (lat - 61.5f) / 6.5f
         val wspD2 = wspDx * wspDx + wspDy * wspDy
         if (wspD2 < 1.8f) {
             lowlandSuppress = 1f - 0.55f * exp(-wspD2 * 1.4f)
         }
 
-        val cosLat = cos(lat * DEG_TO_RAD).coerceAtLeast(0.22f)
-        val gx = lon * cosLat
-        val gy = lat
-
-        // Multi-octave ridged multifractal for realistic Google Earth mountain spines & dendritic valleys
-        val r1 = 1f - abs(fbm(gx * 0.17f + 5.2f, gy * 0.17f + 1.9f, 3) * 2f - 1f)
-        val r2 = 1f - abs(fbm(gx * 0.44f - 2.1f, gy * 0.44f + 7.4f, if (highDetailPass) 3 else 2) * 2f - 1f)
+        // Isotropic world-space ridged multifractal: exact 1:1 X/Y aspect ratio from Equator to Poles!
+        val r1 = 1f - abs(fbm(ix * 0.17f + 5.2f, iy * 0.17f + 1.9f, 3) * 2f - 1f)
+        val r2 = 1f - abs(fbm(ix * 0.44f - 2.1f, iy * 0.44f + 7.4f, if (highDetailPass) 3 else 2) * 2f - 1f)
         val r3 = if (highDetailPass) {
-            1f - abs(vnoise(gx * 1.12f + 13.7f, gy * 1.12f - 5.3f) * 2f - 1f)
+            1f - abs(vnoise(ix * 1.12f + 13.7f, iy * 1.12f - 5.3f) * 2f - 1f)
         } else {
             r2
         }
         val ridge = r1 * 0.52f + r2 * 0.34f + r3 * 0.14f
         val sharpRidge = ridge * ridge
 
-        val gentleHills = fbm(gx * 0.095f + 11f, gy * 0.095f - 4f, 3) * 0.16f * lowlandSuppress
+        val gentleHills = fbm(ix * 0.095f + 11f, iy * 0.095f - 4f, 3) * 0.16f * lowlandSuppress
         val plateauCarve = plateau * (0.76f + 0.36f * r1)
         val sculptedMountain = mountain * (0.44f + 0.84f * sharpRidge)
         val detailAmp = if (highDetailPass) 0.14f + (mountain + plateau * 0.6f) * 0.24f else 0.10f + (mountain + plateau * 0.5f) * 0.19f
@@ -925,7 +1079,10 @@ object WorldTextureBaker {
         val afarDist = ((lon - 40.3f) * (lon - 40.3f) / 1.8f) + ((lat - 14.0f) * (lat - 14.0f) / 1.6f)
         if (afarDist < 1.0f) return (-125f * (1f - afarDist)).toInt()
 
-        val norm = computeElevation(lon, lat, detVal = 0.5f, highDetailPass = false)
+        val (wx, wy) = GeoMath.project(lon.toDouble(), lat.toDouble())
+        val ix = (wx - GeoMath.DEFAULT_DX) * INV_WORLD_DEG
+        val iy = (GeoMath.DEFAULT_DY - wy) * INV_WORLD_DEG
+        val norm = computeElevation(lon, lat, ix, iy, detVal = 0.5f, highDetailPass = false)
         val meters = when {
             norm < 0.16f -> (norm / 0.16f) * 210f
             norm < 0.36f -> 210f + ((norm - 0.16f) / 0.20f) * 620f
@@ -941,24 +1098,31 @@ object WorldTextureBaker {
     }
 
     /**
-     * Google Earth natural satellite biome palette:
-     * muted realistic forest greens, region-specific deserts (terracotta Australia, peach Sahara,
-     * cool sandy Gobi/Tibet, taupe Andes), alpine rock, and crisp snow-capped high cordilleras.
+     * Google Earth summer natural satellite biome palette (100% isotropic):
+     * muted realistic forest greens, region-specific deserts, earthy summer Arctic tundra,
+     * alpine rock, and selective snow ONLY on compact Canadian Arctic glacier spots
+     * (Antarctica, Greenland, and Iceland are handled by their dedicated snow/ice functions;
+     * Russia and the rest of the world follow pure snow-free satellite relief).
      */
     private fun computeSatelliteBiomeColor(
         lon: Float,
         lat: Float,
+        wx: Float,
+        wy: Float,
+        ix: Float,
+        iy: Float,
         elev: Float,
         detVal: Float,
+        icePx: IntArray,
+        iceW: Int,
+        iceH: Int,
         highDetailPass: Boolean
     ): Int {
         val absLat = abs(lat)
-        val cosLat = cos(lat * DEG_TO_RAD).coerceAtLeast(0.22f)
-        val gx = lon * cosLat
-        val macroNoise = fbm(gx * 0.058f + 3.1f, lat * 0.058f + 8.4f, 3)
-        val microNoise = fbm(gx * 0.26f - 6.2f, lat * 0.26f + 2.3f, if (highDetailPass) 3 else 2)
+        val macroNoise = fbm(ix * 0.058f + 3.1f, iy * 0.058f + 8.4f, 3)
+        val microNoise = fbm(ix * 0.26f - 6.2f, iy * 0.26f + 2.3f, if (highDetailPass) 3 else 2)
 
-        // Base natural satellite latitude vegetation gradient (muted & photorealistic, never neon)
+        // Summer natural satellite latitude vegetation gradient (earthy Arctic tundra above 67° — never snowy washout)
         var r: Float
         var g: Float
         var b: Float
@@ -983,24 +1147,25 @@ object WorldTextureBaker {
             }
             absLat < 67f -> {
                 val t = (absLat - 56f) / 11f
-                r = lerp(62f, 96f, t)
-                g = lerp(86f, 98f, t)
-                b = lerp(66f, 86f, t)
+                r = lerp(62f, 94f, t)
+                g = lerp(86f, 96f, t)
+                b = lerp(66f, 74f, t)
             }
             else -> {
-                val t = ((absLat - 67f) / 13f).coerceIn(0f, 1f)
-                r = lerp(96f, 168f, t)
-                g = lerp(98f, 174f, t)
-                b = lerp(86f, 178f, t)
+                val t = ((absLat - 67f) / 14f).coerceIn(0f, 1f)
+                // Summer Arctic tundra & lichen-slate rock (no white snow washout on Russia or mainland Canada)
+                r = lerp(94f, 112f, t)
+                g = lerp(96f, 106f, t)
+                b = lerp(74f, 90f, t)
             }
         }
 
-        // Organic blending of regional Google Earth surface pigment zones
-        val warpLon = lon + (macroNoise - 0.5f) * 3.8f
-        val warpLat = lat + (microNoise - 0.5f) * 2.4f
+        // Organic isotropic blending of regional Google Earth surface pigment zones (antimeridian-safe)
+        val warpLon = lon + (macroNoise - 0.5f) * 3.4f
+        val warpLat = lat + (microNoise - 0.5f) * 2.2f
         for (i in SURFACE_ZONES.indices) {
             val z = SURFACE_ZONES[i]
-            val dx = (warpLon - z.lon) / z.rx
+            val dx = wrapDeltaLon(warpLon, z.lon) / z.rx
             val dy = (warpLat - z.lat) / z.ry
             val d2 = dx * dx + dy * dy
             if (d2 < 3.4f) {
@@ -1013,38 +1178,36 @@ object WorldTextureBaker {
             }
         }
 
-        // Natural satellite mottling (river basins, agricultural patchwork, dune streaks, soil variation)
+        // Natural isotropic satellite mottling (river basins, agricultural patchwork, dune streaks, soil variation)
         val varShift = (macroNoise - 0.5f) * 20f + (microNoise - 0.5f) * 13f + (detVal - 0.5f) * 15f
         r += varShift * 0.92f
         g += varShift * 0.95f
         b += varShift * 0.72f
 
-        // Mountain rock exposure (warm taupe-slate alpine rock)
+        // Mountain rock exposure (warm taupe-slate alpine rock — snow-free across Russia & rest of world)
         if (elev > 0.42f) {
-            val rock = smoothstep(0.42f, 0.80f, elev)
+            val rock = smoothstep(0.42f, 0.82f, elev)
             val rockR = 138f + (microNoise - 0.5f) * 24f
             val rockG = 128f + (microNoise - 0.5f) * 22f
             val rockB = 118f + (microNoise - 0.5f) * 20f
-            r = lerp(r, rockR, rock * 0.78f)
-            g = lerp(g, rockG, rock * 0.78f)
-            b = lerp(b, rockB, rock * 0.78f)
+            r = lerp(r, rockR, rock * 0.80f)
+            g = lerp(g, rockG, rock * 0.80f)
+            b = lerp(b, rockB, rock * 0.80f)
         }
 
-        // Crisp snow-dusted alpine peaks (Himalayas, Andes, Rockies, Alps, Caucasus, Kamchatka, Chersky, Arctic islands)
-        val snowLine = (0.84f - (absLat / 90f) * 0.36f).coerceIn(0.48f, 0.88f)
-        if (elev > snowLine) {
-            val snow = smoothstep(snowLine, snowLine + 0.18f, elev)
-            r = lerp(r, 230f, snow * 0.90f)
-            g = lerp(g, 236f, snow * 0.90f)
-            b = lerp(b, 240f, snow * 0.90f)
-        }
-
-        // High-Arctic snow cover on Novaya Zemlya, Svalbard, Ellesmere & Severnaya Zemlya (>73 N)
-        if (lat > 73.5f) {
-            val arcticIce = smoothstep(73.5f, 78.5f, lat) * (0.55f + 0.45f * elev)
-            r = lerp(r, 224f, arcticIce * 0.85f)
-            g = lerp(g, 230f, arcticIce * 0.85f)
-            b = lerp(b, 236f, arcticIce * 0.85f)
+        // Selective minimal snow spots ONLY in specific Canadian Arctic & Kluane glacier zones
+        if (lat > 59.0f && lon in -141.0f..-61.0f) {
+            val canGlacier = evaluateGlacierSpots(lon, lat, macroNoise, microNoise, CANADA_GLACIER_SPOTS)
+            if (canGlacier > 0.14f) {
+                val ic = sampleIceSeamlessRgb(wx, wy, icePx, iceW, iceH, highDetailPass)
+                val iceR = lerp(226f, ((ic shr 16) and 0xFF).toFloat(), 0.24f)
+                val iceG = lerp(232f, ((ic shr 8) and 0xFF).toFloat(), 0.24f)
+                val iceB = lerp(236f, (ic and 0xFF).toFloat(), 0.24f)
+                val snowBlend = smoothstep(0.16f, 0.64f, canGlacier) * (0.78f + 0.22f * smoothstep(0.18f, 0.62f, elev))
+                r = lerp(r, iceR, snowBlend.coerceIn(0f, 0.94f))
+                g = lerp(g, iceG, snowBlend.coerceIn(0f, 0.94f))
+                b = lerp(b, iceB, snowBlend.coerceIn(0f, 0.94f))
+            }
         }
 
         return (0xFF shl 24) or
@@ -1053,14 +1216,59 @@ object WorldTextureBaker {
             b.toInt().coerceIn(0, 255)
     }
 
-    private fun pointToSegmentDist(px: Float, py: Float, x1: Float, y1: Float, x2: Float, y2: Float): Float {
-        val dx = x2 - x1
-        val dy = y2 - y1
+    /**
+     * Exact Davis Strait / Baffin Bay / Nares Strait boundary separating Greenland from
+     * Canada's Baffin, Devon, and Ellesmere islands so Greenland ice never spills onto Canada.
+     */
+    private fun isGreenlandGeo(lon: Float, lat: Float): Boolean {
+        if (lat <= 59.4f || lon > -11.5f || lon < -73.8f) return false
+        val westBoundary = when {
+            lat <= 66.0f -> -56.0f
+            lat <= 77.5f -> lerp(-56.0f, -73.2f, (lat - 66.0f) / 11.5f)
+            else -> lerp(-73.2f, -60.0f, ((lat - 77.5f) / 4.8f).coerceIn(0f, 1f))
+        }
+        return lon >= westBoundary
+    }
+
+    private fun wrapDeltaLon(a: Float, b: Float): Float {
+        var d = a - b
+        if (d > 180f) d -= 360f
+        else if (d < -180f) d += 360f
+        return d
+    }
+
+    /**
+     * Exact Natural Earth 1 horizontal-to-vertical degree aspect ratio at latitude [lat]
+     * so mountain widths remain visually circular/isotropic across all latitudes.
+     */
+    private fun ne1LonScale(lat: Float): Float {
+        val phi = (abs(lat).coerceIn(0f, 89f)) * DEG_TO_RAD
+        val t = (phi / (PI.toFloat() * 0.5f)).coerceIn(0f, 1f)
+        return lerp(0.86f, 0.75f, t * t)
+    }
+
+    /**
+     * Antimeridian-safe, projection-scaled distance from (lon, lat) to segment (lon1, lat1)-(lon2, lat2).
+     */
+    private fun pointToSegmentDistWrapped(
+        lon: Float,
+        lat: Float,
+        lon1: Float,
+        lat1: Float,
+        lon2: Float,
+        lat2: Float
+    ): Float {
+        val midLat = (lat1 + lat2) * 0.5f
+        val lonScale = ne1LonScale(midLat)
+        val px = wrapDeltaLon(lon, lon1) * lonScale
+        val py = lat - lat1
+        val dx = wrapDeltaLon(lon2, lon1) * lonScale
+        val dy = lat2 - lat1
         val lenSq = dx * dx + dy * dy
-        if (lenSq < 1e-6f) return sqrt((px - x1) * (px - x1) + (py - y1) * (py - y1))
-        val t = (((px - x1) * dx + (py - y1) * dy) / lenSq).coerceIn(0f, 1f)
-        val cx = x1 + t * dx
-        val cy = y1 + t * dy
+        if (lenSq < 1e-6f) return sqrt(px * px + py * py)
+        val t = ((px * dx + py * dy) / lenSq).coerceIn(0f, 1f)
+        val cx = t * dx
+        val cy = t * dy
         return sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy))
     }
 

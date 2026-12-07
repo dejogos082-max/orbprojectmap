@@ -210,6 +210,39 @@ object ReliefAtlasCatalog {
             sourceAttribution = "USGS / SRTM"
         ),
         GlobalLandform(
+            id = "central_siberian_plateau",
+            name = "Planalto da Sibéria Central e Montes Putorana",
+            category = LandformCategory.PLATEAU_SHIELD,
+            countryIds = setOf("RUS"),
+            lon1 = 92f, lat1 = 68f, lon2 = 114f, lat2 = 62f, widthDeg = 9.5f,
+            maxElevationMeters = 1701, highestPeakName = "Monte Kamen (Putorana)",
+            orientation = "Planalto tabular entre Ienissei e Lena",
+            continuityNote = "Vasto escudo elevado em basaltos e chapadas boreais contrastando com a Planície da Sibéria Ocidental.",
+            sourceAttribution = "ETOPO / SRTM"
+        ),
+        GlobalLandform(
+            id = "altai_sayan",
+            name = "Montes Altai e Sayan",
+            category = LandformCategory.MOUNTAIN_RANGE,
+            countryIds = setOf("RUS", "MNG", "KAZ", "CHN"),
+            lon1 = 82.5f, lat1 = 49.5f, lon2 = 103.5f, lat2 = 52.5f, widthDeg = 4.2f,
+            maxElevationMeters = 4506, highestPeakName = "Monte Belukha",
+            orientation = "Oeste–Leste (Sibéria Meridional)",
+            continuityNote = "Cadeia alpina fronteiriça contínua com a Mongólia e entorno do Lago Baikal.",
+            sourceAttribution = "USGS / SRTM"
+        ),
+        GlobalLandform(
+            id = "verkhoyansk_chersky_kamchatka",
+            name = "Cadeias Verkhoyansk, Chersky, Stanovoy e Kamchatka",
+            category = LandformCategory.MOUNTAIN_RANGE,
+            countryIds = setOf("RUS"),
+            lon1 = 127f, lat1 = 68f, lon2 = 160f, lat2 = 55f, widthDeg = 6.5f,
+            maxElevationMeters = 4750, highestPeakName = "Klyuchevskaya Sopka (Kamchatka)",
+            orientation = "Arcos do Nordeste Siberiano e Pacífico",
+            continuityNote = "Extenso complexo de cordilheiras dobradas a leste do rio Lena culminando no arco vulcânico de Kamchatka.",
+            sourceAttribution = "USGS / SRTM"
+        ),
+        GlobalLandform(
             id = "caspian_depression",
             name = "Depressão do Cáspio",
             category = LandformCategory.DEPRESSION,
