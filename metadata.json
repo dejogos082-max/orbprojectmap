@@ -1,0 +1,6 @@
+{
+  "name": "ORBE",
+  "description": "Mapa mundial interativo com fronteiras Natural Earth, busca de países, oceano animado e nuvens volumétricas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

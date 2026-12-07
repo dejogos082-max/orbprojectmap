@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ORBE" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/orbe_ocean_deep</item>
+    </style>
+    <color name="orbe_ocean_deep">#071E2C</color>
+</resources>

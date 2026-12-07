@@ -1,18 +1,10 @@
-# ORBE — Godot project
+# ORBE — Mapa Mundial Interativo (Android)
 
-The Godot project is stored directly in the repository root.
+Aplicativo Android nativo em Kotlin e Jetpack Compose portado do projeto original ORBE (Godot 4).
 
-## Open the project
-1. Install a compatible Godot 4.x editor.
-2. Open Godot and choose **Import**.
-3. Select this repository's `project.godot`.
-4. Run the main scene.
-
-## Project layout
-- `scenes/`: Godot scenes
-- `scripts/`: gameplay, map and UI scripts
-- `data/`: geographic dataset
-- `shaders/`: sea and cloud shaders
-- `tools/`: map data build utility
-
-This repository organization workflow only extracts and commits files. Runtime validation must be performed in Godot.
+## Recursos
+- **Projeção Natural Earth 1** com cálculo inverso exato de latitude e longitude (`GeoMath`).
+- **Fronteiras Natural Earth** carregadas e armazenadas em cache local, com mapa base integrado para abertura instantânea offline.
+- **Índice espacial por parte de polígono** (`CountryIndex`) com suporte a furos (enclaves) e desempate por menor área.
+- **Oceano animado e nuvens volumétricas** portados para shaders AGSL (`RuntimeShader`) no Android 13+, com fallback suave para versões anteriores.
+- **Navegação fluida**: arrastar, pinça para zoom, botões `+`/`−`, botão **Mundo**, busca de países sem diferenciação de acentos e ficha detalhada com capital, população e área.

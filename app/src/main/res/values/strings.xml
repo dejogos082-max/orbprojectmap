@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">ORBE</string>
+    <string name="map_subtitle">Mapa mundial</string>
+    <string name="search_placeholder">Buscar país</string>
+    <string name="action_world">Mundo</string>
+    <string name="action_close">Fechar</string>
+    <string name="action_zoom_in">Aproximar</string>
+    <string name="action_zoom_out">Afastar</string>
+    <string name="action_clear_search">Limpar busca</string>
+    <string name="search_no_results">Nenhum país encontrado</string>
+    <string name="geo_outside_map">Fora do mapa</string>
+    <string name="map_hint">Arraste · pinça para zoom · toque no país</string>
+    <string name="label_capital">Capital</string>
+    <string name="label_population">População</string>
+    <string name="label_area">Área</string>
+    <string name="status_loading_natural_earth">Carregando fronteiras Natural Earth…</string>
+    <string name="status_offline_fallback">Modo offline · mapa base</string>
+    <string name="cd_search_icon">Buscar</string>
+    <string name="cd_world_reset">Visão mundial</string>
+    <string name="cd_close_card">Fechar ficha do país</string>
+</resources>
