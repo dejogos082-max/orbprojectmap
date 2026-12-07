@@ -32,18 +32,13 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          # Explicit package list avoids the obsolete "tools" package
-          # requested by the action's default configuration.
-          packages: |
-            platform-tools
-            platforms;android-36
-            build-tools;36.0.0
+          # SDK Manager expects a comma-separated package list.
+          packages: platform-tools,platforms;android-36,build-tools;36.0.0
 
       - name: Prepare Gradle wrapper
         run: chmod +x ./gradlew
 
-      # The project's Gradle config expects this local debug keystore.
-      # Generate a temporary CI-only key; no signing secrets are needed.
+      # Generate a temporary CI-only debug key.
       - name: Generate CI debug keystore
         run: |
           keytool -genkeypair \
