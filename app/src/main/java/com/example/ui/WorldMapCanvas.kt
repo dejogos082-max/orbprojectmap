@@ -13,13 +13,11 @@ import android.graphics.Typeface
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +39,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -53,12 +52,20 @@ import com.example.graphics.BakedWorldTextures
 import com.example.graphics.BaseMapTextures
 import com.example.graphics.MapShaders
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+private enum class GesturePhase {
+    SINGLE_DOWN,
+    SINGLE_PAN,
+    PINCH_ZOOM,
+    PINCH_LOCKED
+}
 
 private class PlacedLabel(
     var text: String = "",
@@ -775,72 +782,268 @@ fun WorldMapCanvas(
             .testTag("world_map_canvas")
             .onSizeChanged { viewSize = it }
             .pointerInput(Unit) {
+                val velocityTracker = VelocityTracker()
+                val touchSlopPx = 8f * density
+                val minPinchSpanPx = 12f * density
+                val minFlingSpeedPx = 90f * density
+                val maxFlingSpeedPx = 2800f * density
+                val prevPinchIds = LongArray(8)
+
                 awaitEachGesture {
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
                     flyJob?.cancel()
+                    velocityTracker.resetTracking()
+
+                    var phase = GesturePhase.SINGLE_DOWN
                     val downPos = firstDown.position
-                    var moved = false
-                    var lastPos = downPos
-                    var multiTouch = false
+                    val activePointerId = firstDown.id
+                    var lastSingleMoveMs = firstDown.uptimeMillis
+                    var prevPinchCount = 0
+
+                    velocityTracker.addPosition(firstDown.uptimeMillis, firstDown.position)
 
                     while (true) {
                         val event = awaitPointerEvent()
-                        val pressedChanges = event.changes.filter { it.pressed }
-                        if (pressedChanges.isEmpty()) {
-                            if (!moved && !multiTouch) {
-                                val (wx, wy) = screenToWorld(downPos.x, downPos.y)
-                                latestOnTap(wx, wy)
+                        val changes = event.changes
+                        var pressedCount = 0
+                        for (i in changes.indices) {
+                            if (changes[i].pressed) pressedCount++
+                        }
+
+                        if (pressedCount == 0) {
+                            val releaseMs = changes.maxOfOrNull { it.uptimeMillis } ?: lastSingleMoveMs
+                            when (phase) {
+                                GesturePhase.SINGLE_DOWN -> {
+                                    val (wx, wy) = screenToWorld(downPos.x, downPos.y)
+                                    latestOnTap(wx, wy)
+                                }
+                                GesturePhase.SINGLE_PAN -> {
+                                    // Trigger smooth inertia only if finger was moving right before release
+                                    if (releaseMs - lastSingleMoveMs <= 90L) {
+                                        val vel = velocityTracker.calculateVelocity()
+                                        val speed = hypot(vel.x, vel.y)
+                                        if (speed.isFinite() && speed >= minFlingSpeedPx) {
+                                            val clampedSpeed = min(speed, maxFlingSpeedPx)
+                                            val dirX = vel.x / speed
+                                            val dirY = vel.y / speed
+                                            flyJob?.cancel()
+                                            flyJob = scope.launch {
+                                                val decay = exponentialDecay<Float>(
+                                                    frictionMultiplier = 2.4f,
+                                                    absVelocityThreshold = 8f
+                                                )
+                                                val anim = Animatable(0f)
+                                                var lastDist = 0f
+                                                anim.animateDecay(
+                                                    initialVelocity = clampedSpeed,
+                                                    animationSpec = decay
+                                                ) {
+                                                    val deltaDist = value - lastDist
+                                                    lastDist = value
+                                                    if (deltaDist != 0f) {
+                                                        val invZ = 1f / max(camZoom, 0.00001f)
+                                                        val nextX = camX - (dirX * deltaDist) * invZ
+                                                        val nextY = camY - (dirY * deltaDist) * invZ
+                                                        val (cx, cy) = clampCenter(
+                                                            nextX,
+                                                            nextY,
+                                                            camZoom,
+                                                            viewSize,
+                                                            latestDoc
+                                                        )
+                                                        val hitBothBounds = (cx == camX && cy == camY)
+                                                        camX = cx
+                                                        camY = cy
+                                                        latestOnGeoMoved(cx, cy)
+                                                        if (hitBothBounds) {
+                                                            coroutineContext.cancel()
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                GesturePhase.PINCH_ZOOM,
+                                GesturePhase.PINCH_LOCKED -> {
+                                    // Never tap or fling after a pinch gesture
+                                }
                             }
+                            velocityTracker.resetTracking()
                             break
                         }
 
-                        if (pressedChanges.size >= 2) {
-                            multiTouch = true
-                            moved = true
-                            val zoomChange = event.calculateZoom()
-                            val panChange = event.calculatePan()
-                            val centroid = event.calculateCentroid(useCurrent = true)
-                            if (centroid != Offset.Unspecified) {
-                                if (zoomChange != 1f && zoomChange.isFinite()) {
-                                    zoomAt(centroid.x, centroid.y, zoomChange)
+                        if (phase == GesturePhase.PINCH_LOCKED) {
+                            // Keep map strictly locked after pinch release until ALL fingers lift
+                            for (i in changes.indices) {
+                                if (changes[i].positionChanged()) changes[i].consume()
+                            }
+                            continue
+                        }
+
+                        if (pressedCount >= 2) {
+                            if (phase != GesturePhase.PINCH_ZOOM) {
+                                phase = GesturePhase.PINCH_ZOOM
+                                velocityTracker.resetTracking()
+                                prevPinchCount = 0
+                            }
+
+                            // Check if the exact set of active pressed pointer IDs changed (e.g. 1->2 or 2->3)
+                            var samePinchSet = (pressedCount == prevPinchCount && pressedCount <= prevPinchIds.size)
+                            if (samePinchSet) {
+                                var idx = 0
+                                for (i in changes.indices) {
+                                    val c = changes[i]
+                                    if (c.pressed) {
+                                        if (!c.previousPressed || prevPinchIds[idx] != c.id.value) {
+                                            samePinchSet = false
+                                            break
+                                        }
+                                        idx++
+                                    }
                                 }
-                                if (panChange != Offset.Zero) {
-                                    val invZ = 1f / max(camZoom, 0.00001f)
-                                    val (cx, cy) = clampCenter(
-                                        camX - panChange.x * invZ,
-                                        camY - panChange.y * invZ,
-                                        camZoom,
-                                        viewSize,
-                                        latestDoc
+                            }
+
+                            if (!samePinchSet) {
+                                // Re-baseline frame on finger count change: ZERO pan/zoom jump
+                                var idx = 0
+                                for (i in changes.indices) {
+                                    val c = changes[i]
+                                    if (c.pressed && idx < prevPinchIds.size) {
+                                        prevPinchIds[idx++] = c.id.value
+                                    }
+                                }
+                                prevPinchCount = idx
+                            } else {
+                                // Stable multi-touch pair: atomic focal-point zoom + pan
+                                var prevCx = 0f
+                                var prevCy = 0f
+                                var currCx = 0f
+                                var currCy = 0f
+                                var validCount = 0
+                                for (i in changes.indices) {
+                                    val c = changes[i]
+                                    if (c.pressed && c.previousPressed) {
+                                        prevCx += c.previousPosition.x
+                                        prevCy += c.previousPosition.y
+                                        currCx += c.position.x
+                                        currCy += c.position.y
+                                        validCount++
+                                    }
+                                }
+                                if (validCount >= 2) {
+                                    val invCount = 1f / validCount
+                                    prevCx *= invCount
+                                    prevCy *= invCount
+                                    currCx *= invCount
+                                    currCy *= invCount
+
+                                    var prevSpan = 0f
+                                    var currSpan = 0f
+                                    for (i in changes.indices) {
+                                        val c = changes[i]
+                                        if (c.pressed && c.previousPressed) {
+                                            prevSpan += hypot(c.previousPosition.x - prevCx, c.previousPosition.y - prevCy)
+                                            currSpan += hypot(c.position.x - currCx, c.position.y - currCy)
+                                        }
+                                    }
+                                    prevSpan *= invCount
+                                    currSpan *= invCount
+
+                                    val zoomFactor = if (prevSpan >= minPinchSpanPx && currSpan >= minPinchSpanPx) {
+                                        (currSpan / prevSpan).coerceIn(0.75f, 1.35f)
+                                    } else {
+                                        1f
+                                    }
+
+                                    // Anchor exact world coordinate under prevCentroid onto currCentroid
+                                    val (anchorWorldX, anchorWorldY) = screenToWorld(prevCx, prevCy)
+                                    val newZ = (camZoom * zoomFactor).coerceIn(
+                                        minZoom(viewSize, latestDoc),
+                                        maxZoom(viewSize, latestDoc)
                                     )
+                                    val invNewZ = 1f / max(newZ, 0.00001f)
+                                    val rawCamX = anchorWorldX - (currCx - viewSize.width * 0.5f) * invNewZ
+                                    val rawCamY = anchorWorldY - (currCy - viewSize.height * 0.5f) * invNewZ
+                                    val (cx, cy) = clampCenter(rawCamX, rawCamY, newZ, viewSize, latestDoc)
+
+                                    camZoom = newZ
                                     camX = cx
                                     camY = cy
+
+                                    val (wx, wy) = screenToWorld(currCx, currCy)
+                                    latestOnGeoMoved(wx, wy)
                                 }
-                                val (wx, wy) = screenToWorld(centroid.x, centroid.y)
-                                latestOnGeoMoved(wx, wy)
                             }
-                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+
+                            for (i in changes.indices) {
+                                if (changes[i].positionChanged()) changes[i].consume()
+                            }
                         } else {
-                            val change = pressedChanges.first()
-                            val delta = change.position - lastPos
-                            lastPos = change.position
-                            if (hypot(change.position.x - downPos.x, change.position.y - downPos.y) > 8f * density) {
-                                moved = true
+                            // Exactly 1 finger currently pressed
+                            if (phase == GesturePhase.PINCH_ZOOM) {
+                                // Transition 2+ -> 1 finger: LOCK immediately to prevent release jump
+                                phase = GesturePhase.PINCH_LOCKED
+                                velocityTracker.resetTracking()
+                                prevPinchCount = 0
+                                for (i in changes.indices) {
+                                    if (changes[i].positionChanged()) changes[i].consume()
+                                }
+                                continue
                             }
-                            if (moved && delta != Offset.Zero) {
-                                val invZ = 1f / max(camZoom, 0.00001f)
-                                val (cx, cy) = clampCenter(
-                                    camX - delta.x * invZ,
-                                    camY - delta.y * invZ,
-                                    camZoom,
-                                    viewSize,
-                                    latestDoc
+
+                            // Track strictly the original single pointer to avoid pointer-swap jumps
+                            var activeChange = changes[0]
+                            var foundActive = false
+                            for (i in changes.indices) {
+                                val c = changes[i]
+                                if (c.pressed && c.id == activePointerId) {
+                                    activeChange = c
+                                    foundActive = true
+                                    break
+                                }
+                            }
+                            if (!foundActive) {
+                                phase = GesturePhase.PINCH_LOCKED
+                                velocityTracker.resetTracking()
+                                continue
+                            }
+
+                            if (phase == GesturePhase.SINGLE_DOWN) {
+                                val distFromDown = hypot(
+                                    activeChange.position.x - downPos.x,
+                                    activeChange.position.y - downPos.y
                                 )
-                                camX = cx
-                                camY = cy
-                                val (wx, wy) = screenToWorld(change.position.x, change.position.y)
-                                latestOnGeoMoved(wx, wy)
-                                change.consume()
+                                if (distFromDown > touchSlopPx) {
+                                    phase = GesturePhase.SINGLE_PAN
+                                }
+                            }
+
+                            if (activeChange.previousPressed) {
+                                val dx = activeChange.position.x - activeChange.previousPosition.x
+                                val dy = activeChange.position.y - activeChange.previousPosition.y
+                                if (dx != 0f || dy != 0f) {
+                                    velocityTracker.addPosition(activeChange.uptimeMillis, activeChange.position)
+                                    lastSingleMoveMs = activeChange.uptimeMillis
+                                    if (phase == GesturePhase.SINGLE_PAN) {
+                                        val invZ = 1f / max(camZoom, 0.00001f)
+                                        val (cx, cy) = clampCenter(
+                                            camX - dx * invZ,
+                                            camY - dy * invZ,
+                                            camZoom,
+                                            viewSize,
+                                            latestDoc
+                                        )
+                                        camX = cx
+                                        camY = cy
+                                        val (wx, wy) = screenToWorld(
+                                            activeChange.position.x,
+                                            activeChange.position.y
+                                        )
+                                        latestOnGeoMoved(wx, wy)
+                                        activeChange.consume()
+                                    }
+                                }
                             }
                         }
                     }

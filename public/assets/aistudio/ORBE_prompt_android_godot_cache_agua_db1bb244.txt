@@ -1,0 +1,214 @@
+PROMPT MASTER — ORBE
+APRIMORAMENTO VISUAL, CACHE INICIAL, PERFORMANCE E ÁGUA ANIMADA
+ANDROID NATIVO + GODOT ENGINE
+
+OBJETIVO PRINCIPAL
+Você é um engenheiro sênior Android, Kotlin, Jetpack Compose, Godot Engine 4.x, GDScript/C#, renderização 3D/2D, shaders, otimização gráfica e gerenciamento de memória.
+
+Trabalhe DIRETAMENTE no projeto ORBE já existente, examinando todo o código, cenas, recursos, configurações, shaders, renderizador e fluxo de build antes de alterar qualquer coisa.
+
+A missão é APRIMORAR E CORRIGIR o projeto atual, preservando tudo o que já funciona. Não faça uma reconstrução do zero, não substitua o mapa atual por uma imagem estática e não remova recursos existentes.
+
+REGRA ABSOLUTA: SEM REGREDIR OU MUDAR O QUE JÁ TEM. APENAS APRIMORAR E CORRIGIR.
+- Preserve funcionalidades, telas, controles, navegação, dados geográficos, países, fronteiras, busca, seleção, coordenadas, zoom, pan, modos de qualidade, HUD e comportamento já implementado.
+- Preserve a aparência atual do oceano, que ficou bonita na atualização. Não redesenhe nem substitua sua paleta ou textura base.
+- Restaure e aprimore as animações de água que existiam anteriormente, sem desfazer a aparência atual da água.
+- Não altere o workflow de GitHub Actions, configurações de distribuição ou processo de compilação existente, a menos que seja estritamente necessário e autorizado.
+- Não remova código ou assets sem provar que estão obsoletos e sem preservar o comportamento equivalente.
+- Antes de implementar, crie uma linha de base: build atual, recursos existentes, FPS/frame time, uso de memória e lista de funcionalidades. Compare após cada alteração.
+
+STACK E ARQUITETURA
+Use o máximo de tecnologia Android nativa e Godot Engine que faça sentido tecnicamente, sem duplicar responsabilidades ou criar uma arquitetura frágil.
+
+Android nativo:
+- Kotlin para lógica de plataforma e integração.
+- Jetpack Compose para interface Android existente, HUD, menus, configurações, progresso e acessibilidade, mantendo o design atual.
+- Android Lifecycle para pausar/retomar corretamente o renderer e gerenciar recursos.
+- AndroidX / ViewModel / StateFlow para estados de carregamento, cache, qualidade e telemetria, se compatível com a arquitetura atual.
+- Coroutines para operações assíncronas e canceláveis.
+- WorkManager somente para tarefas persistentes adequadas; não use como substituto de carregamento interativo do jogo.
+- Android memory APIs e ActivityManager para estimar orçamento de memória e adaptar o cache.
+- Storage APIs modernas para cache privado do app, sem pedir permissões de armazenamento desnecessárias.
+- Tracing, Android Studio Profiler, Perfetto e métricas de frame time para diagnosticar gargalos.
+- Mantenha o app responsivo, sem trabalho pesado na Main/UI thread.
+
+Godot Engine:
+- Utilize o Godot Engine já presente no projeto, preferencialmente Godot 4.x e o renderer atualmente configurado.
+- Use Godot para o mapa, renderização, shaders, materiais, relevo, água, terrain, recursos gráficos e processamento de renderização.
+- Use GDScript ou C# conforme o projeto já utiliza. Não migre a linguagem sem necessidade.
+- Use ResourceLoader, PackedScene, Resource, ShaderMaterial, MultiMesh quando adequado, sinais e APIs de threading seguras do Godot.
+- Use RenderingDevice/compute apenas quando o renderer, dispositivo e versão suportarem; forneça fallback.
+- Não misture duas engines para renderizar o mesmo mapa nem crie uma ponte Android-Godot desnecessária. Se o projeto já usa integração Godot Android Library, preserve-a e melhore-a; se não usa, avalie a forma menos invasiva de integrar Godot ao app atual, sem reescrever o projeto inteiro.
+
+FASE 1 — AUDITORIA E PROTEÇÃO CONTRA REGRESSÕES
+1. Inspecione o projeto completo e identifique:
+   - Engine e versão exata do Godot.
+   - Renderer (Forward+, Mobile ou Compatibility).
+   - Sistema atual de mapa e projeção.
+   - Formato e tamanho dos dados geográficos.
+   - Como os assets e shaders são carregados.
+   - Como o app implementa zoom, pan, busca, seleção e HUD.
+   - Sistema atual de cache, se existir.
+   - Animações de água antigas ou removidas, procurando histórico Git, cenas, shaders e recursos.
+2. Crie uma lista de funcionalidades que devem permanecer funcionando.
+3. Registre métricas antes das mudanças: FPS, frame time, tempo de abertura, tempo até mapa interativo, uso de RAM/VRAM quando disponível e tamanho do cache.
+4. Faça alterações pequenas, isoladas e verificáveis. Não faça refatoração ampla sem necessidade.
+5. Se encontrar uma mudança que possa quebrar uma funcionalidade, implemente com feature flag ou fallback e mantenha a opção anterior.
+
+FASE 2 — CACHE INICIAL REALISTA, FUNCIONAL E NO PADRÃO DE JOGOS
+Implemente um sistema real de preparação e cache inicial, semelhante ao fluxo de inicialização de jogos modernos. Não crie uma barra falsa nem apenas um delay visual.
+
+O sistema deve:
+- Mostrar uma tela de loading inicial refinada, consistente com o ORBE, enquanto prepara recursos realmente necessários.
+- Carregar e validar os recursos essenciais do mapa: dados geográficos, geometria, materiais, shaders, texturas, tiles/níveis de detalhe e recursos da cena.
+- Pré-carregar shaders e materiais usados pela câmera inicial para reduzir compilação inesperada durante a movimentação.
+- Fazer warm-up/precompilação de shaders e pipelines quando a API/renderer permitir. Não alegue que todos os shaders foram compilados se a engine não oferecer garantia.
+- Criar cache persistente de assets derivados e cache em memória para recursos frequentemente usados.
+- Usar identificadores de versão, hash ou timestamp dos arquivos para invalidar corretamente caches desatualizados.
+- Tratar cache corrompido, incompleto, falta de espaço, atualização do app e interrupção durante a criação.
+- Gravar cache de forma atômica: arquivo temporário, validação e substituição segura.
+- Não baixar dados externos sem que o projeto já tenha essa funcionalidade e sem autorização.
+- Não bloquear a thread principal durante leitura, parsing, geração de geometria ou preparação de recursos.
+- Exibir progresso real por etapas, baseado em tarefas concluídas e bytes/recursos processados quando possível. Não invente percentuais.
+- Exibir mensagens claras, por exemplo: preparando dados do mapa, carregando texturas, preparando shaders, construindo terreno, finalizando cache.
+- Permitir cancelar ou retomar apenas quando isso for seguro; não deixar cache parcial como válido.
+- Se o cache já estiver válido, fazer inicialização incremental e rápida, sem recompilar/reprocessar tudo.
+- Oferecer modo de recuperação: limpar apenas cache inválido e reconstruí-lo, sem apagar dados do usuário ou configurações.
+- Manter registro técnico de duração e erros para diagnóstico, sem expor dados privados.
+
+IMPORTANTE SOBRE “CARREGAR O MAPA TODO NA RAM”
+Não tente carregar o planeta inteiro, todas as texturas e todos os níveis de detalhe simultaneamente na RAM/VRAM. Isso pode causar pressão de memória, travamentos, encerramento pelo Android e pior desempenho em dispositivos diferentes.
+
+Implemente uma estratégia híbrida profissional:
+- Pré-carregue em memória o núcleo do mapa inicial e os recursos essenciais para a primeira interação.
+- Mantenha em cache persistente os recursos processados e reutilizáveis.
+- Carregue regiões/tiles e níveis de detalhe sob demanda, com prioridade para a câmera e áreas próximas.
+- Use fila de carregamento antecipado baseada na direção e velocidade de zoom/pan, sem bloquear a interação.
+- Libere recursos distantes ou pouco usados por política LRU/limite de memória, respeitando referências ativas.
+- Defina orçamento dinâmico de RAM e recursos gráficos conforme o dispositivo.
+- Evite picos de alocação, cópias desnecessárias e recriação constante de objetos.
+- Garanta que o mapa nunca fique congelado esperando uma região distante ser carregada; use fallback de menor detalhe até a versão detalhada estar pronta.
+
+FASE 3 — ÁGUA: PRESERVAR A APARÊNCIA E RESTAURAR ANIMAÇÕES
+A água atual está bonita. Preserve exatamente sua identidade visual, cores principais, textura base, profundidade e estilo. Não volte ao padrão antigo de pontos/partículas e não introduza manchas ciano exageradas.
+
+Restaure as animações de água que existiam anteriormente, investigando shaders, commits, arquivos antigos ou recursos removidos. Se o código antigo não estiver disponível, recrie animações equivalentes de forma sutil, integradas à água atual.
+
+Animações desejadas:
+- Movimento contínuo e discreto de ondas/correntes.
+- Variação suave de brilho e profundidade, sem cintilação agressiva.
+- Movimento em múltiplas escalas para evitar aparência de textura parada.
+- Animação coerente em zoom global e zoom próximo.
+- Sem repetição óbvia, padrões de bolinhas, glitter, estrelas ou blobs brilhantes.
+- Sem bordas visíveis de tiling.
+- Evitar que a água pareça nuvens estáticas ou uma camada opaca sobre o mapa.
+
+Implementação:
+- Prefira shaders de água com tempo e coordenadas apropriadas, mantendo a textura base existente.
+- Use UVs/projeção coerentes com o mapa e evite distorção exagerada em regiões polares.
+- Evite atualizações por CPU a cada frame quando um shader GPU puder fazer o mesmo.
+- Respeite modos de qualidade e reduza a complexidade em dispositivos mais fracos.
+- Ao pausar ou minimizar o app, reduza/suspenda animações e retome corretamente.
+- Verifique que as animações não causem stutter, aquecimento excessivo ou consumo desnecessário de bateria.
+
+FASE 4 — TERRENO, TEXTURAS E RELEVO
+Mantenha a melhoria atual de terreno e refine-a:
+- Reduza borrões e manchas grandes quando o usuário aproxima o mapa.
+- Use texturas em múltiplas resoluções, mipmaps e níveis de detalhe apropriados.
+- Crie ou refine assets de textura reais, não apenas filtros sobre uma imagem.
+- Preserve a geografia verdadeira, polígonos, costas, fronteiras e projeção.
+- Melhore a variação de biomas: florestas, desertos, savanas, tundra, regiões montanhosas e áreas polares, sem inventar geografia.
+- Reforce o relevo/hillshade com iluminação natural e contraste moderado.
+- Evite relevo tão forte que esconda países, fronteiras ou nomes.
+- Mantenha consistência visual em diferentes zooms; não estique uma única textura de baixa resolução.
+- Gere assets de apoio apenas se o projeto realmente precisar e use formatos adequados ao pipeline atual. Documente dimensões, compressão, mipmaps e uso de memória.
+
+FASE 5 — DESEMPENHO E ESTABILIDADE
+Corrija os problemas identificados na atualização:
+- Quedas severas de FPS e frame time no modo Ultra e na visão global.
+- Borramento/baixa definição no zoom próximo.
+- Camada de nuvens/manchas sobre o oceano excessivamente intensa.
+- Antártida com aparência de faixa esticada.
+- Fronteiras muito escuras/espessas.
+
+Objetivos:
+- Evitar picos prolongados de frame time e travamentos durante pan/zoom.
+- Otimizar draw calls, materiais, shaders, geometria, texturas e atualização de labels.
+- Usar batching, instancing/MultiMesh e culling apenas quando apropriado à estrutura atual.
+- Evitar recalcular toda a geometria do mapa a cada frame.
+- Cachear resultados de parsing, projeção e geração de malhas.
+- Atualizar labels e fronteiras apenas quando necessário.
+- Fazer profiling real em dispositivo Android, não apenas no editor ou em emulador.
+- Preservar Ultra como qualidade visual, mas permitir escalonamento adaptativo de efeitos se o dispositivo não sustentar a taxa de quadros.
+- Auto deve ajustar qualidade com estabilidade, sem oscilações rápidas de preset.
+- Não sacrificar a qualidade da água atual para melhorar FPS; primeiro otimizar o shader e o pipeline.
+
+FASE 6 — CORREÇÕES VISUAIS ESPECÍFICAS
+1. Oceano:
+   - Manter a aparência atual e diminuir somente as manchas/nuvens excessivas.
+   - Restaurar ondas/correntes animadas.
+2. Textura do terreno:
+   - Melhorar nitidez em zoom próximo e evitar stretching.
+3. Antártida:
+   - Corrigir geometria/projeção/UVs conforme a causa encontrada.
+   - Preservar a forma geográfica real e evitar uma faixa branca artificial.
+4. Fronteiras:
+   - Afinar e reduzir contraste no estado normal.
+   - Manter destaque claro para país selecionado ou interação ativa.
+5. Labels:
+   - Evitar sobreposição e tremulação.
+   - Ajustar visibilidade por zoom sem remover nomes ou dados.
+6. HUD:
+   - Não redesenhar ou remover elementos funcionais.
+   - Tornar overlays técnicos como FPS discretos e configuráveis, se já existir essa opção ou puder ser adicionada sem alterar o fluxo atual.
+
+FASE 7 — TESTES OBRIGATÓRIOS
+Após implementar, execute e reporte:
+- Build Android debug completo.
+- Teste de primeira inicialização sem cache.
+- Teste de segunda inicialização com cache válido.
+- Teste de cache parcialmente escrito/corrompido.
+- Teste de atualização de versão e invalidação do cache.
+- Teste de pan/zoom rápido, zoom global e zoom próximo.
+- Teste em regiões polares e Antártida.
+- Teste com troca entre Auto, Ultra, Alto e Leve, se esses modos já existirem.
+- Teste de pausa, retomada e rotação/configuração de ciclo de vida, conforme suportado.
+- Teste de pressão de memória e recuperação.
+- Medição de FPS/frame time antes e depois, especialmente Ultra e visão global.
+- Verificação de que busca, seleção de países, fronteiras, coordenadas e demais funcionalidades continuam funcionando.
+
+Não declare um teste como aprovado se não foi executado. Se não houver dispositivo físico disponível, informe exatamente o que foi testado no emulador/editor e o que ainda precisa ser validado no aparelho.
+
+CRITÉRIOS DE ACEITAÇÃO
+- O projeto continua sendo o ORBE atual; nenhuma funcionalidade existente foi removida.
+- O oceano mantém a aparência bonita da versão atual e volta a ter animações sutis e fluidas.
+- A inicialização mostra progresso real e prepara recursos para reduzir stutter.
+- Cache persistente funciona, é validado, versionado e recuperável.
+- O mapa inicial fica pronto para interação antes de liberar o uso, sem carregar todo o planeta indiscriminadamente na RAM.
+- Zoom próximo mostra terreno mais nítido, sem textura esticada.
+- Antártida e fronteiras ficam visualmente mais naturais.
+- Ultra e visão global apresentam melhoria mensurável de estabilidade.
+- O build Android termina com sucesso.
+
+ENTREGA FINAL
+Implemente as melhorias no código real. Não entregue apenas recomendações, mockups ou pseudocódigo.
+
+Ao concluir:
+1. Liste os arquivos alterados e explique brevemente cada mudança.
+2. Liste os novos assets de textura/shader gerados.
+3. Explique como o cache inicial funciona, onde fica armazenado, como é invalidado e recuperado.
+4. Informe o que é mantido em RAM, o que fica no cache persistente e o que é carregado sob demanda.
+5. Apresente métricas de FPS/frame time, tempo de primeira inicialização e inicialização com cache, antes/depois, quando medidas.
+6. Informe os testes realmente executados e seus resultados.
+7. Confirme explicitamente que funcionalidades existentes foram preservadas; se algo não pôde ser validado, declare isso.
+8. Se qualquer requisito não puder ser implementado com a versão/renderer atual, explique a limitação e implemente o fallback mais seguro, sem migrar ou reescrever o projeto inteiro.
+
+ORDEM DE PRIORIDADE
+1. Não regredir nem remover nada.
+2. Cache inicial real, confiável e com progresso verdadeiro.
+3. Restaurar animações da água mantendo sua aparência atual.
+4. Corrigir quedas de desempenho.
+5. Melhorar nitidez de terreno, Antártida, fronteiras e detalhes.
+6. Refinar visual sem descaracterizar o ORBE.
+
+Antes de finalizar, revise o diff completo procurando regressões, recursos removidos, mudanças de comportamento não solicitadas e código duplicado. Corrija tudo o que encontrar e só então apresente o relatório final.
