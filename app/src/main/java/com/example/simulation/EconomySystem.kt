@@ -1,0 +1,317 @@
+package com.example.simulation
+
+import com.example.geo.Country
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+
+/**
+ * Stage 2 National Economy System registered on SimSystemPhase.ECONOMY.
+ *
+ * Executes strictly ONCE per calendar month transition (verified by lastProcessedYearMonth)
+ * and never runs per render frame. All formulas are deterministic, bounded, and auditable.
+ */
+class EconomySystem : SimTickSystem {
+
+    override val phase: SimSystemPhase = SimSystemPhase.ECONOMY
+    override val systemId: String = "national_economy_v1"
+
+    override fun onTick(state: GameState, context: SimTickContext): GameState {
+        val currentYm = context.currentDate.yearMonthKey
+        if (!context.isNewMonth || currentYm <= state.lastProcessedYearMonth) {
+            return state
+        }
+
+        val updatedCountries = LinkedHashMap<String, CountrySimState>(state.countries.size)
+        for ((id, countryState) in state.countries) {
+            val nextEcon = stepMonthlyEconomy(countryState.economy, currentYm)
+            updatedCountries[id] = countryState.copy(economy = nextEcon)
+        }
+
+        return state.copy(
+            lastProcessedYearMonth = currentYm,
+            countries = updatedCountries
+        )
+    }
+
+    companion object {
+
+        /**
+         * Builds a deterministic, valid game-scenario EconomyState for any country in the map.
+         * Values are explicitly tagged as scenario prototype estimates (EconomyConfig.DATA_ORIGIN)
+         * and derived coherently from available Natural Earth population/area scale.
+         */
+        fun createInitialEconomy(country: Country, initialYearMonth: Int = SimCalendarDate.INITIAL.yearMonthKey): EconomyState {
+            val hash = stableHash(country.id)
+            val popMillions = if (country.pop > 0L) country.pop / 1_000_000.0 else 0.0
+            val areaScale = if (country.areaKm > 0L) (country.areaKm / 100_000.0).coerceIn(0.05, 180.0) else 0.5
+
+            // Scenario-estimate GDP per capita band (in thousands of OB$) by deterministic prototype tier
+            val devFactor = when {
+                country.id == "ATA" -> 0.4
+                abs(country.lat) >= 42f -> 26.0 + (hash % 18)
+                abs(country.lat) >= 24f -> 14.0 + (hash % 22)
+                else -> 7.5 + (hash % 16)
+            }
+
+            val rawGdp = when {
+                country.id == "ATA" -> 120.0 // Antarctic scientific/logistics base estimate
+                popMillions > 0.0 -> (popMillions * devFactor * 1_000.0 * 0.55)
+                else -> (180.0 + areaScale * 420.0)
+            }.coerceIn(EconomyConfig.MIN_GDP_MILLIONS, EconomyConfig.MAX_GDP_MILLIONS)
+
+            val taxRate = (EconomyConfig.DEFAULT_TAX_RATE + ((hash % 9) - 4) * 0.01)
+                .coerceIn(EconomyConfig.MIN_TAX_RATE, EconomyConfig.MAX_TAX_RATE)
+
+            val debtRatio = (0.34 + (hash % 42) * 0.01).coerceIn(0.15, 0.95)
+            val publicDebt = sanitizePositive(rawGdp * debtRatio)
+            val treasury = sanitizePositive(rawGdp * (0.045 + (hash % 5) * 0.008))
+            val inflation = (EconomyConfig.TARGET_INFLATION_ANNUAL + ((hash % 7) - 3) * 0.004)
+                .coerceIn(EconomyConfig.MIN_INFLATION_ANNUAL, EconomyConfig.MAX_INFLATION_ANNUAL)
+            val growth = (EconomyConfig.BASE_REAL_GROWTH_ANNUAL + ((hash % 7) - 3) * 0.003)
+                .coerceIn(EconomyConfig.MIN_REAL_GROWTH_ANNUAL, EconomyConfig.MAX_REAL_GROWTH_ANNUAL)
+            val interestRate = computeInterestRate(debtRatio, inflation)
+
+            val resources = createInitialResources(rawGdp, areaScale, hash)
+            val revenue = computeMonthlyRevenue(rawGdp, taxRate, resources)
+            val expenses = computeMonthlyExpenses(rawGdp, publicDebt, interestRate)
+            val balance = revenue.total - expenses.total
+
+            val seedRecord = MonthlyEconomyRecord(
+                yearMonth = initialYearMonth,
+                gdp = rawGdp,
+                realGdp = rawGdp,
+                revenue = revenue.total,
+                expenses = expenses.total,
+                budgetBalance = balance,
+                publicDebt = publicDebt,
+                inflationRate = inflation,
+                growthRate = growth
+            )
+
+            return EconomyState(
+                countryId = country.id,
+                gdp = rawGdp,
+                realGdp = rawGdp,
+                treasury = treasury,
+                taxRate = taxRate,
+                revenue = revenue,
+                expenses = expenses,
+                budgetBalance = balance,
+                publicDebt = publicDebt,
+                debtInterestRate = interestRate,
+                inflationRate = inflation,
+                economicGrowthRate = growth,
+                resources = resources,
+                history = listOf(seedRecord),
+                economyVersion = EconomyConfig.ECONOMY_VERSION,
+                dataOrigin = EconomyConfig.DATA_ORIGIN
+            )
+        }
+
+        /**
+         * Pure preview helper for UI feedback while the player adjusts the tax slider.
+         */
+        fun previewMonthlyRevenue(economy: EconomyState, candidateTaxRate: Double): RevenueBreakdown {
+            val safeTax = candidateTaxRate.coerceIn(EconomyConfig.MIN_TAX_RATE, EconomyConfig.MAX_TAX_RATE)
+            return computeMonthlyRevenue(economy.gdp, safeTax, economy.resources)
+        }
+
+        /**
+         * Advances one country's economy by exactly one simulated month.
+         */
+        fun stepMonthlyEconomy(current: EconomyState, yearMonth: Int): EconomyState {
+            val safeGdp = sanitizeRange(current.gdp, EconomyConfig.MIN_GDP_MILLIONS, EconomyConfig.MAX_GDP_MILLIONS)
+            val safeRealGdp = sanitizeRange(current.realGdp, EconomyConfig.MIN_GDP_MILLIONS, EconomyConfig.MAX_GDP_MILLIONS)
+            val safeTax = sanitizeRange(current.taxRate, EconomyConfig.MIN_TAX_RATE, EconomyConfig.MAX_TAX_RATE)
+            var debt = sanitizeRange(current.publicDebt, 0.0, safeGdp * EconomyConfig.MAX_DEBT_TO_GDP_RATIO)
+            var treasury = sanitizeRange(current.treasury, 0.0, EconomyConfig.MAX_GDP_MILLIONS)
+            val prevInflation = sanitizeRange(current.inflationRate, EconomyConfig.MIN_INFLATION_ANNUAL, EconomyConfig.MAX_INFLATION_ANNUAL)
+            val prevGrowth = sanitizeRange(current.economicGrowthRate, EconomyConfig.MIN_REAL_GROWTH_ANNUAL, EconomyConfig.MAX_REAL_GROWTH_ANNUAL)
+
+            // 1) Update aggregate national resource stocks
+            val nextResources = current.resources.map { res ->
+                val prod = sanitizePositive(res.monthlyProduction * (1.0 + prevGrowth / 12.0))
+                val cons = sanitizePositive(res.monthlyConsumption * (1.0 + max(0.0, prevGrowth) / 14.0))
+                val maxStock = max(250.0, prod * 24.0)
+                val nextStock = (res.stock + prod - cons).coerceIn(0.0, maxStock)
+                res.copy(
+                    stock = sanitizePositive(nextStock),
+                    monthlyProduction = prod,
+                    monthlyConsumption = cons
+                )
+            }
+
+            // 2) Compute monthly revenues & expenses (transparent & auditable)
+            val debtRatioBefore = debt / max(safeGdp, EconomyConfig.MIN_GDP_MILLIONS)
+            val interestRate = computeInterestRate(debtRatioBefore, prevInflation)
+            val revenue = computeMonthlyRevenue(safeGdp, safeTax, nextResources)
+            val expenses = computeMonthlyExpenses(safeGdp, debt, interestRate)
+            val balance = revenue.total - expenses.total
+
+            // 3) Apply fiscal balance to treasury and public debt
+            if (balance >= 0.0) {
+                val debtPaydown = if (debt > 0.0) {
+                    min(debt, balance * EconomyConfig.SURPLUS_DEBT_PAYDOWN_SHARE)
+                } else {
+                    0.0
+                }
+                debt = sanitizePositive(debt - debtPaydown)
+                treasury = sanitizeRange(treasury + (balance - debtPaydown), 0.0, EconomyConfig.MAX_GDP_MILLIONS)
+            } else {
+                val deficit = -balance
+                val fromTreasury = min(treasury, deficit)
+                treasury = sanitizePositive(treasury - fromTreasury)
+                val newBorrowing = deficit - fromTreasury
+                debt = sanitizeRange(debt + newBorrowing, 0.0, safeGdp * EconomyConfig.MAX_DEBT_TO_GDP_RATIO)
+            }
+
+            // 4) Update real growth rate (bounded tax drag/stimulus + debt/inflation headwinds)
+            val taxGrowthEffect = (EconomyConfig.NEUTRAL_TAX_RATE - safeTax) * 0.085
+            val debtRatioAfter = debt / max(safeGdp, EconomyConfig.MIN_GDP_MILLIONS)
+            val debtDrag = max(0.0, debtRatioAfter - 0.65) * 0.018
+            val inflationDrag = max(0.0, prevInflation - 0.06) * 0.14
+            val targetGrowth = (EconomyConfig.BASE_REAL_GROWTH_ANNUAL + taxGrowthEffect - debtDrag - inflationDrag)
+                .coerceIn(EconomyConfig.MIN_REAL_GROWTH_ANNUAL, EconomyConfig.MAX_REAL_GROWTH_ANNUAL)
+            val nextGrowth = (prevGrowth * 0.72 + targetGrowth * 0.28)
+                .coerceIn(EconomyConfig.MIN_REAL_GROWTH_ANNUAL, EconomyConfig.MAX_REAL_GROWTH_ANNUAL)
+
+            // 5) Update national inflation (mild deficit & overheating pressure, reverts smoothly to target)
+            val monthlyGdp = max(safeGdp / 12.0, 1.0)
+            val deficitPressure = max(0.0, -balance) / monthlyGdp
+            val overheating = max(0.0, nextGrowth - 0.032) * 0.40
+            val targetInflation = (EconomyConfig.TARGET_INFLATION_ANNUAL + deficitPressure * 0.055 + overheating)
+                .coerceIn(EconomyConfig.MIN_INFLATION_ANNUAL, EconomyConfig.MAX_INFLATION_ANNUAL)
+            val nextInflation = (prevInflation * 0.78 + targetInflation * 0.22)
+                .coerceIn(EconomyConfig.MIN_INFLATION_ANNUAL, EconomyConfig.MAX_INFLATION_ANNUAL)
+
+            // 6) Advance real GDP (production volume) separately from nominal GDP (volume + price level)
+            val nextRealGdp = sanitizeRange(
+                safeRealGdp * (1.0 + nextGrowth / 12.0),
+                EconomyConfig.MIN_GDP_MILLIONS,
+                EconomyConfig.MAX_GDP_MILLIONS
+            )
+            val nextNominalGdp = sanitizeRange(
+                safeGdp * (1.0 + (nextGrowth + nextInflation) / 12.0),
+                EconomyConfig.MIN_GDP_MILLIONS,
+                EconomyConfig.MAX_GDP_MILLIONS
+            )
+
+            val record = MonthlyEconomyRecord(
+                yearMonth = yearMonth,
+                gdp = nextNominalGdp,
+                realGdp = nextRealGdp,
+                revenue = revenue.total,
+                expenses = expenses.total,
+                budgetBalance = balance,
+                publicDebt = debt,
+                inflationRate = nextInflation,
+                growthRate = nextGrowth
+            )
+
+            val trimmedHistory = if (current.history.size >= EconomyConfig.MAX_HISTORY_MONTHS) {
+                current.history.drop(current.history.size - EconomyConfig.MAX_HISTORY_MONTHS + 1) + record
+            } else {
+                current.history + record
+            }
+
+            return current.copy(
+                gdp = nextNominalGdp,
+                realGdp = nextRealGdp,
+                treasury = treasury,
+                taxRate = safeTax,
+                revenue = revenue,
+                expenses = expenses,
+                budgetBalance = balance,
+                publicDebt = debt,
+                debtInterestRate = computeInterestRate(debt / max(nextNominalGdp, EconomyConfig.MIN_GDP_MILLIONS), nextInflation),
+                inflationRate = nextInflation,
+                economicGrowthRate = nextGrowth,
+                resources = nextResources,
+                history = trimmedHistory,
+                economyVersion = EconomyConfig.ECONOMY_VERSION
+            )
+        }
+
+        private fun computeMonthlyRevenue(
+            annualGdp: Double,
+            taxRate: Double,
+            resources: List<ResourceState>
+        ): RevenueBreakdown {
+            val monthlyGdp = max(annualGdp, EconomyConfig.MIN_GDP_MILLIONS) / 12.0
+            // Gentle diminishing compliance at high tax rates prevents infinite-tax exploits
+            val compliance = (1.0 - max(0.0, taxRate - 0.35) * 0.42).coerceIn(0.80, 1.0)
+            val economicActivity = sanitizePositive(monthlyGdp * taxRate * 0.56 * compliance)
+            val consumption = sanitizePositive(monthlyGdp * taxRate * 0.36 * compliance)
+
+            var resourceRoyalties = 0.0
+            for (i in resources.indices) {
+                val r = resources[i]
+                resourceRoyalties += r.monthlyProduction * r.baseUnitValue * 0.14
+            }
+            val naturalResources = sanitizePositive(resourceRoyalties)
+            val other = sanitizePositive(monthlyGdp * 0.008)
+
+            return RevenueBreakdown(
+                economicActivity = economicActivity,
+                consumption = consumption,
+                naturalResources = naturalResources,
+                other = other
+            )
+        }
+
+        private fun computeMonthlyExpenses(
+            annualGdp: Double,
+            publicDebt: Double,
+            annualInterestRate: Double
+        ): ExpenseBreakdown {
+            val monthlyGdp = max(annualGdp, EconomyConfig.MIN_GDP_MILLIONS) / 12.0
+            return ExpenseBreakdown(
+                publicAdministration = sanitizePositive(monthlyGdp * EconomyConfig.EXPENSE_ADMIN_GDP_SHARE),
+                basicServices = sanitizePositive(monthlyGdp * EconomyConfig.EXPENSE_SERVICES_GDP_SHARE),
+                infrastructureMaintenance = sanitizePositive(monthlyGdp * EconomyConfig.EXPENSE_INFRA_MAINT_GDP_SHARE),
+                defenseAggregate = sanitizePositive(monthlyGdp * EconomyConfig.EXPENSE_DEFENSE_GDP_SHARE),
+                debtInterest = sanitizePositive(publicDebt * (annualInterestRate / 12.0)),
+                other = sanitizePositive(monthlyGdp * EconomyConfig.EXPENSE_OTHER_GDP_SHARE)
+            )
+        }
+
+        private fun computeInterestRate(debtToGdpRatio: Double, inflationRate: Double): Double {
+            val riskSpread = max(0.0, debtToGdpRatio - 0.45) * 0.048
+            val inflationPassThrough = max(0.0, inflationRate - 0.02) * 0.45
+            return (EconomyConfig.BASE_INTEREST_RATE_ANNUAL + riskSpread + inflationPassThrough)
+                .coerceIn(EconomyConfig.MIN_INTEREST_RATE_ANNUAL, EconomyConfig.MAX_INTEREST_RATE_ANNUAL)
+        }
+
+        private fun createInitialResources(gdpMillions: Double, areaScale: Double, hash: Int): List<ResourceState> {
+            val scale = (gdpMillions.pow(0.45) * 0.45 + areaScale * 2.5).coerceIn(8.0, 2200.0)
+            return NationalResourceType.entries.mapIndexed { idx, type ->
+                val affinity = 0.78 + ((hash + idx * 17) % 45) * 0.01
+                val prod = sanitizePositive(scale * affinity)
+                val cons = sanitizePositive(scale * (0.92 + ((hash + idx * 7) % 16) * 0.01))
+                ResourceState(
+                    type = type,
+                    stock = sanitizePositive(prod * 6.0),
+                    monthlyProduction = prod,
+                    monthlyConsumption = cons,
+                    baseUnitValue = type.baseUnitValueMillions
+                )
+            }
+        }
+
+        private fun stableHash(id: String): Int {
+            var h = 2166136261L
+            for (ch in id) {
+                h = (h xor ch.code.toLong()) * 16777619L
+            }
+            return abs((h and 0x7FFFFFFFL).toInt())
+        }
+
+        private fun sanitizePositive(v: Double): Double =
+            if (v.isFinite() && v > 0.0) v else 0.0
+
+        private fun sanitizeRange(v: Double, minVal: Double, maxVal: Double): Double =
+            if (v.isFinite()) v.coerceIn(minVal, maxVal) else minVal
+    }
+}

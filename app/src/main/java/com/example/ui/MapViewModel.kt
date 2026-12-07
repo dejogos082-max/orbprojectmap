@@ -11,7 +11,9 @@ import com.example.cache.OrbeCacheManager
 import com.example.geo.CatalogRow
 import com.example.geo.Country
 import com.example.geo.CountryIndex
+import com.example.geo.CountryReliefProfile
 import com.example.geo.GeoMath
+import com.example.geo.ReliefAtlasRepository
 import com.example.geo.WorldMapDocument
 import com.example.geo.WorldMapRepository
 import com.example.geo.WorldRect
@@ -19,6 +21,14 @@ import com.example.graphics.BakedWorldTextures
 import com.example.graphics.BaseMapTextures
 import com.example.graphics.RegionalTileManager
 import com.example.graphics.WorldTextureBaker
+import com.example.simulation.AutosaveBadgeState
+import com.example.simulation.GameState
+import com.example.simulation.SaveGameRepository
+import com.example.simulation.SaveLoadResult
+import com.example.simulation.SaveRecoveryNotice
+import com.example.simulation.SimSpeed
+import com.example.simulation.SimulationEngine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 enum class QualityMode(val fixedLevel: Int?) {
@@ -101,6 +112,24 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var memoryBudget = cacheManager.estimateMemoryBudget()
     val regionalTileManager = RegionalTileManager(cacheManager, viewModelScope, memoryBudget)
 
+    // Stage 1, 2 & 2.5 core subsystems (decoupled from graphic texture cache)
+    val saveGameRepository = SaveGameRepository(appContext)
+    val reliefAtlasRepository = ReliefAtlasRepository()
+    val simulationEngine = SimulationEngine(
+        onAutosaveRequested = ::scheduleAutosave
+    )
+
+    val gameState: StateFlow<GameState> = simulationEngine.gameState
+
+    private val _autosaveBadge = MutableStateFlow(AutosaveBadgeState.IDLE)
+    val autosaveBadge: StateFlow<AutosaveBadgeState> = _autosaveBadge.asStateFlow()
+
+    private val _saveRecoveryNotice = MutableStateFlow<SaveRecoveryNotice?>(null)
+    val saveRecoveryNotice: StateFlow<SaveRecoveryNotice?> = _saveRecoveryNotice.asStateFlow()
+
+    private val _reliefAtlasRevision = MutableStateFlow(0)
+    val reliefAtlasRevision: StateFlow<Int> = _reliefAtlasRevision.asStateFlow()
+
     private val _uiState = MutableStateFlow(MapUiState())
     val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
 
@@ -113,11 +142,20 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var requestCounter = 0L
     private var initJob: Job? = null
     private var bakeJob: Job? = null
+    private var autosaveJob: Job? = null
     private var lastInitDurationMs: Long = 0L
     private var lastWarmHit: Boolean = false
+    private var simulationBootstrapped: Boolean = false
+    @Volatile
+    private var autosaveBlockedByCorruptSave: Boolean = false
 
     init {
         initializeOrbe(forceRebuild = false)
+    }
+
+    override fun onCleared() {
+        simulationEngine.stopClock()
+        super.onCleared()
     }
 
     fun initializeOrbe(forceRebuild: Boolean = false) {
@@ -188,6 +226,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
+                // Bootstrap Stage 1+2 simulation + autosave restoration & Stage 2.5 relief atlas
+                bootstrapSimulationAndAtlas(initialDoc)
+
                 // Load cached bathymetry & global relief OR bake + save atomically
                 val baked = loadOrBakeGlobalTextures(
                     doc = initialDoc,
@@ -246,6 +287,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                                 searchResults = filterCatalog(fullDoc.catalog, state.searchQuery)
                             )
                         }
+                        simulationEngine.syncCountriesWithDocument(fullDoc)
+                        rebuildReliefAtlasAsync(fullDoc)
                         cacheManager.prepareAndValidate(fullFp)
                         val targetTier = _uiState.value.qualityMode.fixedLevel
                             ?: _telemetryFlow.value.activeQualityLevel
@@ -483,6 +526,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val (lon, lat) = GeoMath.invert(doc.k, doc.dx, doc.dy, country.labelX, country.labelY)
         requestCounter++
         _geoFlow.value = GeoReadout(lon = lon, lat = lat, hasReading = true)
+        simulationEngine.selectCountry(country.id)
         _uiState.update {
             it.copy(
                 selectedCountry = country,
@@ -501,6 +545,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val picked = if (hitIndex >= 0) doc.countries[hitIndex] else null
         updateGeoReadout(doc, worldX, worldY)
         if (state.selectedCountry?.id != picked?.id) {
+            simulationEngine.selectCountry(picked?.id)
             _uiState.update { it.copy(selectedCountry = picked) }
         }
     }
@@ -523,11 +568,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onClearSelection() {
+        simulationEngine.selectCountry(null)
         _uiState.update { it.copy(selectedCountry = null) }
     }
 
     fun onWorldReset() {
         requestCounter++
+        simulationEngine.selectCountry(null)
         _uiState.update {
             it.copy(
                 selectedCountry = null,
@@ -535,6 +582,122 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 searchResults = emptyList(),
                 resetViewToken = requestCounter
             )
+        }
+    }
+
+    // ---- Stage 1, 2 & 2.5 Simulation, Economy, Autosave & Relief Atlas Controls ----
+
+    fun getReliefProfile(countryId: String): CountryReliefProfile? =
+        reliefAtlasRepository.getProfile(countryId)
+
+    fun onTogglePause() {
+        simulationEngine.togglePause()
+    }
+
+    fun onSetSpeed(speed: SimSpeed) {
+        simulationEngine.setSpeed(speed)
+    }
+
+    fun onAssumeGovernment(countryId: String) {
+        simulationEngine.assumeGovernment(countryId)
+    }
+
+    fun onSetPlayerTaxRate(newRate: Double) {
+        simulationEngine.setPlayerTaxRate(newRate)
+    }
+
+    fun onAppBackgrounded() {
+        simulationEngine.onAppBackgrounded()
+    }
+
+    fun onAppResumed() {
+        simulationEngine.onAppResumed()
+    }
+
+    fun onDismissSaveNotice() {
+        _saveRecoveryNotice.value = null
+    }
+
+    fun onStartFreshPreservingCorruptSave() {
+        viewModelScope.launch {
+            saveGameRepository.quarantineCorruptPrimary()
+            autosaveBlockedByCorruptSave = false
+            _saveRecoveryNotice.value = null
+            _uiState.value.document?.let { doc ->
+                simulationEngine.initializeNewMatch(doc)
+                scheduleAutosave(simulationEngine.gameState.value)
+            }
+        }
+    }
+
+    private suspend fun bootstrapSimulationAndAtlas(doc: WorldMapDocument) {
+        rebuildReliefAtlasAsync(doc)
+        if (simulationBootstrapped) {
+            simulationEngine.syncCountriesWithDocument(doc)
+            return
+        }
+        simulationBootstrapped = true
+        when (val result = saveGameRepository.loadLatest(doc)) {
+            is SaveLoadResult.Loaded -> {
+                autosaveBlockedByCorruptSave = false
+                simulationEngine.restoreSavedMatch(result.state, doc)
+                _autosaveBadge.value = if (result.state.lastSavedAtEpochMs > 0L) {
+                    AutosaveBadgeState.SAVED
+                } else {
+                    AutosaveBadgeState.IDLE
+                }
+                if (result.migratedFromVersion != null) {
+                    scheduleAutosave(simulationEngine.gameState.value)
+                }
+            }
+            is SaveLoadResult.RecoveredFromBackup -> {
+                autosaveBlockedByCorruptSave = false
+                simulationEngine.restoreSavedMatch(result.state, doc)
+                _saveRecoveryNotice.value = SaveRecoveryNotice(
+                    message = result.reason,
+                    isFatalToActiveSave = false,
+                    canStartFreshPreservingCorrupt = false
+                )
+                scheduleAutosave(simulationEngine.gameState.value)
+            }
+            is SaveLoadResult.CorruptedOrIncompatible -> {
+                // Keep user's unreadable/newer save untouched on disk until they explicitly decide
+                autosaveBlockedByCorruptSave = true
+                simulationEngine.initializeNewMatch(doc)
+                _saveRecoveryNotice.value = SaveRecoveryNotice(
+                    message = result.reason,
+                    isFatalToActiveSave = true,
+                    canStartFreshPreservingCorrupt = !result.isVersionTooNew
+                )
+            }
+            SaveLoadResult.NotFound -> {
+                autosaveBlockedByCorruptSave = false
+                simulationEngine.initializeNewMatch(doc)
+            }
+        }
+        simulationEngine.startClock(viewModelScope)
+    }
+
+    private fun rebuildReliefAtlasAsync(doc: WorldMapDocument) {
+        viewModelScope.launch {
+            withContext(Dispatchers.Default) {
+                reliefAtlasRepository.buildForDocument(doc)
+            }
+            _reliefAtlasRevision.update { it + 1 }
+        }
+    }
+
+    private fun scheduleAutosave(state: GameState) {
+        if (autosaveBlockedByCorruptSave || state.countries.isEmpty()) return
+        autosaveJob = viewModelScope.launch {
+            _autosaveBadge.value = AutosaveBadgeState.SAVING
+            val saved = saveGameRepository.saveAtomically(state)
+            saved.onSuccess { ts ->
+                simulationEngine.markSavedTimestamp(ts)
+                _autosaveBadge.value = AutosaveBadgeState.SAVED
+            }.onFailure {
+                _autosaveBadge.value = AutosaveBadgeState.ERROR
+            }
         }
     }
 

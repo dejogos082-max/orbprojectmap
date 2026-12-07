@@ -46,6 +46,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        if (::mapViewModel.isInitialized) {
+            mapViewModel.onAppBackgrounded()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::mapViewModel.isInitialized) {
+            mapViewModel.onAppResumed()
+        }
+    }
+
     @Deprecated("Required for API 24-33 memory trim callbacks")
     override fun onTrimMemory(level: Int) {
         @Suppress("DEPRECATION")
@@ -125,6 +139,11 @@ private fun OrbeApp(
             uiState = uiState,
             geoFlow = viewModel.geoFlow,
             telemetryFlow = viewModel.telemetryFlow,
+            gameStateFlow = viewModel.gameState,
+            autosaveBadgeFlow = viewModel.autosaveBadge,
+            saveRecoveryNoticeFlow = viewModel.saveRecoveryNotice,
+            reliefAtlasRevisionFlow = viewModel.reliefAtlasRevision,
+            getReliefProfile = viewModel::getReliefProfile,
             onSearchQueryChanged = viewModel::onSearchQueryChanged,
             onSearchResultPicked = viewModel::onSearchResultPicked,
             onWorldReset = viewModel::onWorldReset,
@@ -132,7 +151,13 @@ private fun OrbeApp(
             onZoomOut = viewModel::onZoomOut,
             onCloseCard = viewModel::onClearSelection,
             onQualityModeSelected = viewModel::onQualityModeSelected,
-            onRebuildCache = viewModel::onRebuildCache
+            onRebuildCache = viewModel::onRebuildCache,
+            onTogglePause = viewModel::onTogglePause,
+            onSetSpeed = viewModel::onSetSpeed,
+            onAssumeGovernment = viewModel::onAssumeGovernment,
+            onSetPlayerTaxRate = viewModel::onSetPlayerTaxRate,
+            onDismissSaveNotice = viewModel::onDismissSaveNotice,
+            onStartFreshPreservingCorruptSave = viewModel::onStartFreshPreservingCorruptSave
         )
 
         StartupLoadingOverlay(

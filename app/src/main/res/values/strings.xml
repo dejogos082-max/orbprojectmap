@@ -35,4 +35,61 @@
     <string name="cache_status_cold">Cache criado</string>
     <string name="action_rebuild_cache">Reconstruir cache</string>
     <string name="action_retry">Tentar novamente</string>
+
+    <!-- Etapa 1: Núcleo de Simulação e Salvamento -->
+    <string name="sim_paused">Pausado</string>
+    <string name="sim_running">Ativo</string>
+    <string name="cd_sim_play">Retomar simulação</string>
+    <string name="cd_sim_pause">Pausar simulação</string>
+    <string name="sim_autosave_saving">Salvando…</string>
+    <string name="sim_autosave_saved">Salvo</string>
+    <string name="sim_autosave_error">Erro ao salvar</string>
+    <string name="action_assume_government">Assumir Governo</string>
+    <string name="badge_your_government">Seu Governo</string>
+    <string name="save_notice_start_fresh">Iniciar nova partida</string>
+    <string name="save_notice_dismiss">Entendi</string>
+
+    <!-- Abas da ficha do país -->
+    <string name="tab_country_general">Geral</string>
+    <string name="tab_country_economy">Economia</string>
+    <string name="tab_country_relief">Relevo</string>
+
+    <!-- Etapa 2: Economia Nacional -->
+    <string name="econ_gdp">PIB</string>
+    <string name="econ_treasury">Tesouro</string>
+    <string name="econ_monthly_balance">Saldo mensal</string>
+    <string name="econ_public_debt">Dívida pública</string>
+    <string name="econ_inflation">Inflação anual</string>
+    <string name="econ_real_growth">Cresc. real</string>
+    <string name="econ_tax_rate">Alíquota tributária</string>
+    <string name="econ_revenue_title">Receitas mensais</string>
+    <string name="econ_expenses_title">Despesas mensais</string>
+    <string name="econ_rev_activity">Atividade econômica</string>
+    <string name="econ_rev_consumption">Consumo interno</string>
+    <string name="econ_rev_resources">Recursos naturais</string>
+    <string name="econ_rev_other">Outras receitas</string>
+    <string name="econ_exp_admin">Administração pública</string>
+    <string name="econ_exp_services">Serviços básicos</string>
+    <string name="econ_exp_infra">Manutenção de infraestrutura</string>
+    <string name="econ_exp_defense">Defesa (agregado)</string>
+    <string name="econ_exp_interest">Juros da dívida</string>
+    <string name="econ_exp_other">Outras despesas</string>
+    <string name="econ_resources_title">Recursos nacionais</string>
+    <string name="econ_history_title">Tendência histórica (PIB)</string>
+    <string name="econ_readonly_hint">Assuma o governo na aba Geral para ajustar impostos.</string>
+    <string name="econ_prototype_note">Estimativa de cenário ORBE (OB$) · atualização mensal</string>
+
+    <!-- Etapa 2.5: Atlas de Relevo -->
+    <string name="relief_min_alt">Mín.</string>
+    <string name="relief_mean_alt">Média</string>
+    <string name="relief_max_alt">Máx.</string>
+    <string name="relief_highest_point">Ponto culminante</string>
+    <string name="relief_bands_title">Distribuição altimétrica estimada</string>
+    <string name="relief_subregions_title">Sub-regiões físicas</string>
+    <string name="relief_landforms_title">Sistemas de relevo conectados</string>
+    <string name="relief_plains">Planícies</string>
+    <string name="relief_plateaus">Planaltos</string>
+    <string name="relief_mountains">Montanhas</string>
+    <string name="relief_glacial">Glacial</string>
+    <string name="relief_loading">Calculando perfil físico do território…</string>
 </resources>

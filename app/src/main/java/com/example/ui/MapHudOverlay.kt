@@ -31,11 +31,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LocationCity
@@ -74,22 +76,39 @@ import com.example.R
 import com.example.cache.CacheDiagnostics
 import com.example.geo.CatalogRow
 import com.example.geo.Country
+import com.example.geo.CountryReliefProfile
 import com.example.geo.GeoMath
+import com.example.simulation.AutosaveBadgeState
+import com.example.simulation.GameState
+import com.example.simulation.SaveRecoveryNotice
+import com.example.simulation.SimSpeed
 import com.example.ui.theme.OrbeColors
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
+enum class CountryCardTab {
+    GENERAL,
+    ECONOMY,
+    RELIEF
+}
+
 /**
  * Refined premium translucent HUD for ORBE in landscape mode:
- * - Compact top-left translucent command bar (ORBE, search, Mundo) leaving the upper map open
+ * - Compact top-left translucent command bar (ORBE, search, Mundo)
+ * - Discreet top-center simulation clock & speed pill (Stage 1)
  * - Discreet collapsed diagnostics/quality icon button in top-right by default
- * - Isolated geoFlow & telemetryFlow collection so dragging/FPS ticks never recompose the HUD
+ * - Isolated geoFlow, telemetryFlow & gameStateFlow collection so dragging/FPS/ticks never recompose the HUD
  */
 @Composable
 fun MapHudOverlay(
     uiState: MapUiState,
     geoFlow: StateFlow<GeoReadout>,
     telemetryFlow: StateFlow<PerformanceTelemetry>,
+    gameStateFlow: StateFlow<GameState>,
+    autosaveBadgeFlow: StateFlow<AutosaveBadgeState>,
+    saveRecoveryNoticeFlow: StateFlow<SaveRecoveryNotice?>,
+    reliefAtlasRevisionFlow: StateFlow<Int>,
+    getReliefProfile: (String) -> CountryReliefProfile?,
     onSearchQueryChanged: (String) -> Unit,
     onSearchResultPicked: (String) -> Unit,
     onWorldReset: () -> Unit,
@@ -98,6 +117,12 @@ fun MapHudOverlay(
     onCloseCard: () -> Unit,
     onQualityModeSelected: (QualityMode) -> Unit,
     onRebuildCache: () -> Unit,
+    onTogglePause: () -> Unit,
+    onSetSpeed: (SimSpeed) -> Unit,
+    onAssumeGovernment: (String) -> Unit,
+    onSetPlayerTaxRate: (Double) -> Unit,
+    onDismissSaveNotice: () -> Unit,
+    onStartFreshPreservingCorruptSave: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
@@ -120,12 +145,20 @@ fun MapHudOverlay(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        // TOP-LEFT: Compact translucent command bar + dropdown + subtle loading indicator
-        Column(
+        // TOP ROW: Non-overlapping adaptive layout (Command Bar | Clock Pill | Diagnostics)
+        Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .widthIn(max = 520.dp)
+                .fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
         ) {
+            // TOP-LEFT: Compact translucent command bar + dropdown + subtle loading indicator
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .widthIn(min = 240.dp, max = 380.dp)
+            ) {
             Surface(
                 shape = RoundedCornerShape(13.dp),
                 color = OrbeColors.PanelSurface,
@@ -298,19 +331,41 @@ fun MapHudOverlay(
                     }
                 }
             }
-        }
+            }
 
-        // TOP-RIGHT: Discreet collapsed FPS/Quality diagnostic button (expands on tap)
-        DiagnosticsControl(
-            telemetryFlow = telemetryFlow,
-            qualityMode = uiState.qualityMode,
-            cacheDiagnostics = uiState.cacheDiagnostics,
-            expanded = diagnosticsExpanded,
-            onToggleExpanded = { diagnosticsExpanded = !diagnosticsExpanded },
-            onQualityModeSelected = onQualityModeSelected,
-            onRebuildCache = onRebuildCache,
-            modifier = Modifier.align(Alignment.TopEnd)
-        )
+            Spacer(Modifier.width(8.dp))
+
+            // TOP-CENTER: Discreet Stage 1 Simulation Clock & Speed Pill + Save Recovery Notice
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SimulationClockBar(
+                    gameStateFlow = gameStateFlow,
+                    autosaveBadgeFlow = autosaveBadgeFlow,
+                    onTogglePause = onTogglePause,
+                    onSetSpeed = onSetSpeed
+                )
+                SaveRecoveryBanner(
+                    noticeFlow = saveRecoveryNoticeFlow,
+                    onDismiss = onDismissSaveNotice,
+                    onStartFresh = onStartFreshPreservingCorruptSave
+                )
+            }
+
+            Spacer(Modifier.width(8.dp))
+
+            // TOP-RIGHT: Discreet collapsed FPS/Quality diagnostic button (expands on tap)
+            DiagnosticsControl(
+                telemetryFlow = telemetryFlow,
+                qualityMode = uiState.qualityMode,
+                cacheDiagnostics = uiState.cacheDiagnostics,
+                expanded = diagnosticsExpanded,
+                onToggleExpanded = { diagnosticsExpanded = !diagnosticsExpanded },
+                onQualityModeSelected = onQualityModeSelected,
+                onRebuildCache = onRebuildCache
+            )
+        }
 
         // BOTTOM-LEFT: Isolated Geo Coordinates + Zoom controls (+ / −)
         Column(
@@ -335,18 +390,23 @@ fun MapHudOverlay(
             }
         }
 
-        // BOTTOM-RIGHT: Selected Country Info Card
+        // BOTTOM-RIGHT: Selected Country Info Card with Geral | Economia | Relevo tabs
         AnimatedVisibility(
             visible = uiState.selectedCountry != null,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .widthIn(min = 270.dp, max = 340.dp)
+                .widthIn(min = 280.dp, max = 385.dp)
         ) {
             uiState.selectedCountry?.let { country ->
                 CountryInfoCard(
                     country = country,
+                    gameStateFlow = gameStateFlow,
+                    reliefAtlasRevisionFlow = reliefAtlasRevisionFlow,
+                    getReliefProfile = getReliefProfile,
+                    onAssumeGovernment = { onAssumeGovernment(country.id) },
+                    onSetPlayerTaxRate = onSetPlayerTaxRate,
                     onClose = onCloseCard
                 )
             }
@@ -726,20 +786,35 @@ private fun SearchResultsPanel(
 @Composable
 private fun CountryInfoCard(
     country: Country,
+    gameStateFlow: StateFlow<GameState>,
+    reliefAtlasRevisionFlow: StateFlow<Int>,
+    getReliefProfile: (String) -> CountryReliefProfile?,
+    onAssumeGovernment: () -> Unit,
+    onSetPlayerTaxRate: (Double) -> Unit,
     onClose: () -> Unit
 ) {
+    val gameState by gameStateFlow.collectAsStateWithLifecycle()
+    val reliefRevision by reliefAtlasRevisionFlow.collectAsStateWithLifecycle()
+    val countrySim = gameState.countries[country.id]
+    val isPlayer = countrySim?.isPlayerCountry == true
+    var activeTab by remember(country.id) { mutableStateOf(CountryCardTab.GENERAL) }
+    val reliefProfile = remember(country.id, reliefRevision) { getReliefProfile(country.id) }
+
     Surface(
         shape = RoundedCornerShape(15.dp),
         color = OrbeColors.PanelSurface,
-        border = BorderStroke(1.dp, OrbeColors.PanelBorder),
+        border = BorderStroke(
+            1.dp,
+            if (isPlayer) OrbeColors.AccentGold.copy(alpha = 0.75f) else OrbeColors.PanelBorder
+        ),
         shadowElevation = 8.dp,
         modifier = Modifier.testTag("country_info_card")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+                .padding(horizontal = 13.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -766,7 +841,7 @@ private fun CountryInfoCard(
                     }
                     Text(
                         text = country.name,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 19.sp, lineHeight = 23.sp),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 18.sp, lineHeight = 22.sp),
                         color = OrbeColors.TextPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -788,34 +863,176 @@ private fun CountryInfoCard(
                 }
             }
 
-            HorizontalDivider(color = OrbeColors.PanelBorder.copy(alpha = 0.5f))
+            // Compact 3-tab selector: Geral | Economia | Relevo
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                CountryTabChip(
+                    label = stringResource(R.string.tab_country_general),
+                    selected = activeTab == CountryCardTab.GENERAL,
+                    onClick = { activeTab = CountryCardTab.GENERAL },
+                    testTag = "tab_country_general",
+                    modifier = Modifier.weight(1f)
+                )
+                CountryTabChip(
+                    label = stringResource(R.string.tab_country_economy),
+                    selected = activeTab == CountryCardTab.ECONOMY,
+                    onClick = { activeTab = CountryCardTab.ECONOMY },
+                    testTag = "tab_country_economy",
+                    modifier = Modifier.weight(1f)
+                )
+                CountryTabChip(
+                    label = stringResource(R.string.tab_country_relief),
+                    selected = activeTab == CountryCardTab.RELIEF,
+                    onClick = { activeTab = CountryCardTab.RELIEF },
+                    testTag = "tab_country_relief",
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
-            if (country.continent.isNotEmpty()) {
-                MetaRow(
-                    icon = Icons.Outlined.Explore,
-                    label = null,
-                    value = country.continent
-                )
+            HorizontalDivider(color = OrbeColors.PanelBorder.copy(alpha = 0.45f))
+
+            when (activeTab) {
+                CountryCardTab.GENERAL -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        if (country.continent.isNotEmpty()) {
+                            MetaRow(
+                                icon = Icons.Outlined.Explore,
+                                label = null,
+                                value = country.continent
+                            )
+                        }
+                        if (country.capital.isNotEmpty()) {
+                            MetaRow(
+                                icon = Icons.Outlined.LocationCity,
+                                label = stringResource(R.string.label_capital),
+                                value = country.capital
+                            )
+                        }
+                        MetaRow(
+                            icon = Icons.Outlined.Groups,
+                            label = stringResource(R.string.label_population),
+                            value = GeoMath.formatPopulation(country.pop)
+                        )
+                        if (country.areaKm > 0L) {
+                            MetaRow(
+                                icon = Icons.Outlined.Straighten,
+                                label = stringResource(R.string.label_area),
+                                value = "${GeoMath.formatAreaKm(country.areaKm)} km²"
+                            )
+                        }
+
+                        // Stage 1: Neutral start -> player explicitly assumes government when ready
+                        if (isPlayer) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = OrbeColors.AccentGold.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                                    .testTag("player_government_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Verified,
+                                        contentDescription = null,
+                                        tint = OrbeColors.AccentGold,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.badge_your_government),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
+                                        color = OrbeColors.AccentGold
+                                    )
+                                }
+                            }
+                        } else {
+                            Surface(
+                                onClick = onAssumeGovernment,
+                                shape = RoundedCornerShape(10.dp),
+                                color = OrbeColors.ButtonSurface,
+                                border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                                    .heightIn(min = 44.dp)
+                                    .testTag("assume_government_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AccountBalance,
+                                        contentDescription = null,
+                                        tint = OrbeColors.AccentGold,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.action_assume_government),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
+                                        color = OrbeColors.TextPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                CountryCardTab.ECONOMY -> {
+                    if (countrySim != null) {
+                        CountryEconomyTab(
+                            countrySim = countrySim,
+                            onSetPlayerTaxRate = onSetPlayerTaxRate
+                        )
+                    }
+                }
+                CountryCardTab.RELIEF -> {
+                    CountryReliefTab(profile = reliefProfile)
+                }
             }
-            if (country.capital.isNotEmpty()) {
-                MetaRow(
-                    icon = Icons.Outlined.LocationCity,
-                    label = stringResource(R.string.label_capital),
-                    value = country.capital
-                )
-            }
-            MetaRow(
-                icon = Icons.Outlined.Groups,
-                label = stringResource(R.string.label_population),
-                value = GeoMath.formatPopulation(country.pop)
+        }
+    }
+}
+
+@Composable
+private fun CountryTabChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) OrbeColors.AccentGold.copy(alpha = 0.22f) else OrbeColors.InputSurface,
+        border = BorderStroke(
+            1.dp,
+            if (selected) OrbeColors.AccentGold.copy(alpha = 0.85f) else OrbeColors.PanelBorder.copy(alpha = 0.45f)
+        ),
+        modifier = modifier
+            .heightIn(min = 36.dp)
+            .testTag(testTag)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp),
+                color = if (selected) OrbeColors.AccentGold else OrbeColors.TextSecondary,
+                maxLines = 1
             )
-            if (country.areaKm > 0L) {
-                MetaRow(
-                    icon = Icons.Outlined.Straighten,
-                    label = stringResource(R.string.label_area),
-                    value = "${GeoMath.formatAreaKm(country.areaKm)} km²"
-                )
-            }
         }
     }
 }

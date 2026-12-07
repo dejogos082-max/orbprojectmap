@@ -1,0 +1,282 @@
+ORBE — ETAPA 2.5
+ATLAS GEOGRÁFICO DE RELEVO — PERFIL FÍSICO DETALHADO DE CADA PAÍS
+PROMPT PARA GOOGLE AI STUDIO
+
+PAPEL
+Atue como uma equipe sênior composta por:
+- Geógrafo físico e geomorfólogo.
+- Especialista em cartografia digital e dados de elevação.
+- Engenheiro de mapas para jogos de estratégia.
+- Especialista em Godot Engine 4.x, terrain, heightmaps, shaders e otimização Android.
+- Especialista em dados geográficos vetoriais e raster.
+
+CONTEXTO
+O ORBE já possui um mapa mundial funcional. O relevo e a coloração atuais foram aprovados pelo usuário e devem permanecer exatamente com a mesma identidade visual do vídeo de referência.
+
+Esta etapa 2.5 deve criar um atlas de relevo geograficamente detalhado para TODOS os países presentes no mapa do ORBE. O propósito é aumentar a precisão e a riqueza do relevo, não alterar o estilo visual aprovado.
+
+Esta etapa é complementar à etapa 2 de Economia Nacional. Não implemente economia, governo, população, diplomacia, guerra ou outros sistemas de jogo nesta tarefa.
+
+REGRA ABSOLUTA — NÃO ALTERAR A APARÊNCIA APROVADA
+Preserve exatamente:
+- Paleta e coloração atual do terreno.
+- Aparência de vegetação, regiões áridas, montanhas e áreas polares.
+- Texturas aprovadas, materiais, shaders e iluminação atual.
+- Oceano, cor, textura, ondas e animações.
+- Projeção do mapa, geometria das fronteiras, costa, labels, câmera, zoom e pan.
+- Interface, HUD, seleção de países, busca, cache e funcionalidades existentes.
+
+Não aplique novo color grading, filtros globais, saturação, contraste global, textura diferente ou novo estilo artístico.
+Não substitua o mapa por uma imagem estática.
+Não altere o relevo visual aprovado apenas para fazê-lo parecer mais dramático.
+O objetivo é corrigir e enriquecer a precisão geográfica mantendo a mesma aparência.
+
+SEM REGREDIR OU MUDAR O QUE JÁ TEM. APENAS APRIMORAR E CORRIGIR.
+
+ANTES DE IMPLEMENTAR
+1. Inspecione o projeto real, os arquivos do mapa, dados de países, geometria, projeção, heightmaps, texturas, shaders e pipeline de renderização.
+2. Identifique a fonte de elevação atualmente usada e sua resolução.
+3. Identifique o ID geográfico de cada país. Reutilize exatamente os IDs existentes.
+4. Determine se o relevo é baseado em dados de elevação reais, textura pintada, shader procedural, mesh ou combinação.
+5. Faça backup/branch lógico dos assets de relevo atuais e registre uma captura visual da versão aprovada para comparação.
+6. Não faça alterações destrutivas. Gere dados novos em arquivos separados e integre-os por etapas.
+7. Se não houver dados geográficos suficientes, pesquise fontes geográficas confiáveis ou informe claramente a lacuna. Não invente altitude ou formas de relevo.
+
+OBJETIVO PRINCIPAL
+Criar um perfil geográfico detalhado para cada país do mapa, com dados que descrevam o relevo real e possam ser utilizados pelo renderer do ORBE.
+
+O atlas deve contemplar:
+- Todos os países e territórios que o projeto realmente representa.
+- Relevo nacional e subdivisões regionais.
+- Principais cadeias montanhosas.
+- Planaltos, escudos e maciços.
+- Grandes planícies e bacias.
+- Vales e depressões.
+- Desertos e regiões áridas.
+- Vulcões e áreas tectonicamente ativas, quando relevantes.
+- Grandes rios e vales fluviais, quando afetarem a forma do terreno.
+- Regiões costeiras, deltas, penínsulas e fiordes.
+- Ilhas, arquipélagos e terrenos insulares.
+- Regiões glaciais, tundra e relevo polar.
+- Altitude mínima, máxima, média e distribuição altimétrica, quando houver dados confiáveis.
+- Transições entre formas de relevo e sua localização geográfica.
+
+1. PERFIL DE RELEVO DE CADA PAÍS
+Para cada país, gere um registro geográfico estruturado, vinculado ao country_id já utilizado no ORBE.
+
+O perfil deve conter, sempre que os dados estiverem disponíveis:
+- country_id estável.
+- Nome oficial e nome exibido no jogo.
+- Fonte dos dados e licença/atribuição.
+- Resolução espacial e sistema de coordenadas.
+- Altitude mínima, máxima e média calculadas a partir do dataset.
+- Distribuição de altitude por faixas, por exemplo: abaixo de 0 m, 0–200 m, 200–500 m, 500–1.000 m, 1.000–2.000 m, 2.000–3.000 m e acima de 3.000 m. Ajuste as faixas quando fizer sentido para países montanhosos ou muito planos.
+- Percentual aproximado de planícies, planaltos, montanhas, depressões e áreas glaciais, apenas se calculado ou sustentado pelos dados.
+- Lista de principais unidades geomorfológicas.
+- Regiões do país onde cada unidade ocorre.
+- Características de forma: altitude, inclinação, rugosidade, orientação e continuidade do relevo.
+- Principais transições de relevo.
+- Particularidades físicas relevantes.
+- Nível de confiança e limitações dos dados.
+
+Não invente estatísticas. Se uma informação não puder ser calculada, marque como desconhecida ou não disponível. Não apresente estimativas como medidas exatas.
+
+2. DESCRIÇÃO GEOGRÁFICA DETALHADA POR REGIÃO
+Não descreva um país inteiro com uma frase genérica.
+Divida cada país em regiões físicas significativas, conforme sua geografia real.
+
+Exemplos de unidades que podem aparecer conforme o país:
+- Cordilheiras e cadeias montanhosas.
+- Planícies costeiras.
+- Planícies interiores.
+- Planaltos e escudos antigos.
+- Bacias sedimentares.
+- Vales intermontanos.
+- Depressões abaixo do nível do mar.
+- Regiões vulcânicas.
+- Grandes desertos.
+- Florestas sobre terrenos montanhosos ou ondulados.
+- Regiões de tundra, gelo ou permafrost.
+- Deltas, estuários e terrenos aluviais.
+
+Para cada região, registre:
+- Nome geográfico reconhecido.
+- País e área aproximada.
+- Localização relativa: norte, sul, leste, oeste, centro ou coordenadas/limites quando disponíveis.
+- Forma dominante do relevo.
+- Faixa de altitude real ou derivada do dataset.
+- Inclinação e rugosidade predominantes.
+- Principais montanhas, planaltos, vales, bacias ou planícies.
+- Como a região se conecta às áreas vizinhas.
+- Características visuais que devem aparecer no mapa.
+- Fonte e confiança da informação.
+
+Não use a localização relativa como substituto de coordenadas quando dados espaciais estiverem disponíveis.
+
+3. CATÁLOGO DE MONTANHAS E GRANDES FORMAS
+Crie um catálogo global das principais formas de relevo, associando cada item aos países e regiões correspondentes.
+
+Para cadeias montanhosas:
+- Nome.
+- Países atravessados.
+- Extensão/área quando houver fonte.
+- Altitude máxima e pico mais alto, com fonte.
+- Orientação aproximada da cadeia.
+- Forma e continuidade do relevo.
+- Relação com planaltos, vales e bacias adjacentes.
+- Representação cartográfica recomendada.
+
+Para planaltos e escudos:
+- Nome e localização.
+- Altitude predominante.
+- Bordas, escarpas e transições.
+- Características de superfície.
+
+Para planícies e bacias:
+- Nome e localização.
+- Altitude predominante.
+- Inclinação geral.
+- Tipo de terreno e relação com rios, deltas ou costas.
+
+Para depressões:
+- Nome e localização.
+- Altitude relativa/absoluta quando confirmada.
+- Forma e extensão.
+- Relação com o terreno circundante.
+
+Para vulcões e regiões vulcânicas:
+- Localização e países.
+- Altitude e status somente quando houver dados confiáveis.
+- Forma de relevo e densidade regional.
+- Não representar atividade vulcânica em tempo real nesta etapa.
+
+4. FONTES E QUALIDADE DOS DADOS
+Priorize dados digitais de elevação e cartografia confiáveis, adequados à cobertura mundial. Avalie fontes como:
+- Copernicus DEM.
+- NASA SRTM, onde sua cobertura e resolução forem adequadas.
+- GEBCO para batimetria oceânica e contexto de fundos marinhos, se o projeto representar isso.
+- Dados nacionais oficiais de elevação quando disponíveis e licenciados.
+- Outras fontes geográficas abertas de qualidade, desde que sua licença permita uso no projeto.
+
+Não assuma que uma fonte é adequada sem verificar resolução, cobertura, sistema de coordenadas, licença e limitações.
+Registre a origem de cada dataset.
+Não baixe ou incorpore assets de licença incompatível.
+Não copie mapas proprietários ou assets de outros jogos.
+
+5. CONSTRUÇÃO DO RELEVO DIGITAL
+A partir dos dados existentes ou de fontes aprovadas:
+- Preserve a projeção e a geometria atuais do mapa.
+- Reprojete dados de elevação corretamente para o sistema utilizado pelo ORBE.
+- Evite deslocamento entre elevação, países, fronteiras e costa.
+- Use interpolação apropriada, sem suavizar excessivamente montanhas nem criar degraus artificiais.
+- Trate NoData, água, lagos, regiões polares e limites de tiles corretamente.
+- Evite seams, costuras e diferenças abruptas entre tiles.
+- Não introduza artefatos nas fronteiras nacionais.
+- Não use fronteiras políticas para deformar o relevo; o relevo deve seguir a geografia física.
+- Mantenha os dados de altitude independentes da coloração artística.
+
+Se o mapa atual usa uma textura pintada e não heightmap, não substitua abruptamente o pipeline. Crie uma integração compatível e preserve a textura e o estilo atuais.
+
+6. RELEVO MULTIRESOLUÇÃO E ZOOM
+O atlas deve suportar detalhe em diferentes níveis de zoom:
+- Visão global: formas continentais e grandes cordilheiras reconhecíveis, sem ruído excessivo.
+- Zoom regional: cadeias, planaltos, bacias e grandes vales distinguíveis.
+- Zoom próximo: relevo local mais nítido, sem esticar uma textura de baixa resolução.
+
+Implemente níveis de detalhe/tiles de forma compatível com o sistema existente.
+- Use mipmaps e LOD quando apropriado.
+- Cacheie tiles derivados.
+- Carregue detalhe adicional sob demanda.
+- Evite carregar todos os dados de alta resolução simultaneamente na RAM.
+- Mantenha a movimentação do mapa responsiva.
+- Use fallback de menor detalhe enquanto tiles refinados são carregados.
+- Não crie pop-in abrupto ou mudanças visuais violentas entre níveis.
+
+7. COERÊNCIA ENTRE RELEVO E COLORAÇÃO ATUAL
+O relevo deve manter a mesma coloração aprovada:
+- Planícies continuam com os tons atuais de planície/vegetação.
+- Regiões áridas continuam com a paleta terrosa atual.
+- Montanhas continuam usando os tons e contrastes atuais.
+- Regiões polares preservam o tratamento atual.
+- Oceano e água não são alterados.
+
+Ajuste somente a correspondência espacial entre a forma do terreno e os dados geográficos. Não invente uma nova paleta baseada em altitude.
+Se for necessário recalcular a textura de relevo, reproduza o mesmo estilo e valores visuais da versão aprovada, com comparação lado a lado.
+
+8. FRONTEIRAS E RELEVO
+- Fronteiras políticas devem continuar legíveis, mas não devem alterar ou cortar o relevo físico.
+- Uma cadeia montanhosa que atravessa vários países deve continuar visualmente contínua através das fronteiras.
+- Não crie montanhas artificiais seguindo linhas de fronteira.
+- Não suavize o relevo de um lado da fronteira e deixe abrupto do outro sem justificativa geográfica.
+- Preserve a seleção de países e a geometria política atual.
+
+9. ANTÁRTIDA, ILHAS E REGIÕES POLARES
+Dê atenção especial a:
+- Antártida: preservar a forma geográfica e evitar aparência de faixa esticada.
+- Groenlândia: gelo, interior elevado e bordas costeiras conforme os dados.
+- Arquipélagos: manter ilhas pequenas e relevo insular, sem apagar detalhes importantes.
+- Regiões polares: tratar projeção, UVs, escala e dados de elevação de forma adequada.
+- Não inventar relevo onde a resolução da fonte não permite.
+
+10. FERRAMENTAS E IMPLEMENTAÇÃO
+Use o máximo de recursos adequados da stack atual:
+- Godot Engine para carregar e renderizar dados de terreno.
+- Resources e formatos de dados organizados para os perfis geográficos.
+- Threading seguro para processamento de dados.
+- Cache persistente para dados derivados.
+- Kotlin/Android somente para integração de plataforma, armazenamento, ciclo de vida ou profiling que já faça parte da arquitetura.
+- Não introduza uma segunda engine nem reescreva o renderizador.
+- Não altere a arquitetura de mapa aprovada sem necessidade comprovada.
+
+Crie uma estrutura de dados limpa e documentada. Pode utilizar JSON, binário compacto, Resource do Godot ou formato já adotado pelo projeto, escolhendo o mais eficiente e compatível.
+
+11. TESTES E VALIDAÇÃO
+Teste:
+- Todos os country_id existentes possuem perfil ou status explícito de dados ausentes.
+- Países grandes, pequenos, insulares, montanhosos, planos e polares.
+- Continuidade das grandes cadeias entre países.
+- Alinhamento de elevação com costa e fronteiras.
+- Ausência de deslocamento, seams e artefatos.
+- Zoom global, regional e próximo.
+- Cache, carregamento assíncrono e memória.
+- Antártida e regiões polares.
+- Build Android.
+- Comparação visual antes/depois com o vídeo aprovado.
+
+Crie uma lista de verificação por país e gere relatório de cobertura do atlas:
+- Países com dados completos.
+- Países com dados parciais.
+- Países sem fonte de elevação adequada.
+- Resolução utilizada por região.
+- Limitações conhecidas.
+
+Não declare cobertura completa se algum país estiver ausente. Não invente que todos os países foram detalhados se a tarefa não foi realmente concluída.
+
+12. CRITÉRIOS DE ACEITAÇÃO
+- Atlas cobre todos os países presentes no mapa do ORBE, ou lista claramente os que ainda faltam.
+- Cada país possui perfil físico detalhado baseado em dados geográficos verificáveis.
+- Principais unidades geomorfológicas estão corretamente associadas aos países e regiões.
+- Relevo mantém continuidade física através das fronteiras.
+- Zoom revela detalhe sem textura esticada.
+- Cache e LOD não causam travamentos.
+- Relevo e coloração permanecem visualmente iguais ao estilo aprovado.
+- Água, animações, mapa, controles e recursos existentes não regrediram.
+- Build Android passa.
+
+ENTREGA
+Implemente no projeto real. Não entregue apenas uma lista de curiosidades ou texto genérico.
+
+Ao finalizar, apresente:
+1. Arquivos criados/alterados.
+2. Formato do atlas e estrutura de dados.
+3. Fontes geográficas e licenças utilizadas.
+4. Países cobertos e países com dados faltantes.
+5. Principais unidades de relevo adicionadas por região.
+6. Resolução e estratégia de LOD/cache.
+7. Testes realmente executados e resultado do build.
+8. Comparação visual confirmando que relevo artístico, coloração, água e mapa aprovado não foram alterados de estilo.
+9. Limitações e próximos passos.
+
+Revise o diff completo. Reverta qualquer mudança não solicitada na paleta, textura, shader, água, fronteiras, HUD, mapa ou funcionalidades.
+
+Esta é a ETAPA 2.5. Não avance para a etapa 3 automaticamente. Conclua, valide e aguarde minha confirmação.

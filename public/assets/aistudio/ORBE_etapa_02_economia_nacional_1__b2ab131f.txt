@@ -1,0 +1,232 @@
+ORBE — ETAPA 2 DE 12
+ECONOMIA NACIONAL
+PROMPT PARA GOOGLE AI STUDIO
+
+PAPEL
+Atue como engenheiro sênior de jogos de estratégia e simuladores presidenciais, com experiência em Godot Engine 4.x, Kotlin/Android, sistemas econômicos de jogos, simulação determinística, UI e otimização.
+
+CONTEXTO
+O ORBE já possui:
+- Mapa mundial funcional.
+- Relevo e coloração visual aprovados pelo usuário.
+- Núcleo da simulação da etapa 1: estado global, países, relógio/ticks e save/load (ou a implementação equivalente existente).
+- Países ligados aos IDs geográficos atuais.
+
+Esta é SOMENTE A ETAPA 2: implementar a economia nacional como sistema funcional integrado ao núcleo. Não avance para governo completo, população avançada, infraestrutura, comércio internacional, diplomacia ou guerra; esses são etapas futuras.
+
+REGRA ABSOLUTA — PRESERVAR O MAPA EXATAMENTE
+O usuário quer manter o relevo e a coloração do vídeo de referência exatamente como estão.
+NÃO altere:
+- Texturas do mapa, terreno, biomas ou cores.
+- Heightmaps, relevo, hillshade, iluminação, projeção ou geometria.
+- Oceano, materiais, shaders, água, ondas ou animações.
+- Fronteiras, costa, labels, zoom, pan, seleção, busca, HUD atual ou cache visual.
+- Renderer, pipeline gráfico ou assets geográficos, salvo correção indispensável e autorizada.
+
+Não aplique filtros globais, saturação, color grading, overlays econômicos sobre o terreno ou mudança de paleta. A economia deve ser apresentada em painéis e elementos de interface separados, sem alterar a renderização do mapa. O mapa deve continuar visualmente idêntico ao vídeo aprovado.
+
+SEM REGREDIR OU MUDAR O QUE JÁ TEM. APENAS APRIMORAR E CORRIGIR.
+Não recrie o projeto do zero, não substitua o mapa por imagem e não remova funcionalidades. Preserve a arquitetura, engine, linguagem e workflow de build existentes.
+
+ANTES DE CODIFICAR
+1. Inspecione o projeto e a implementação real da etapa 1.
+2. Localize GameState, CountryState, tick manager, save/load e seleção de país.
+3. Verifique se já há dados econômicos; reutilize-os, não duplique.
+4. Faça uma linha de base de build, save/load e funcionalidades atuais.
+5. Confira visualmente o mapa antes e depois. Se qualquer mudança afetar relevo ou cor, reverta-a.
+
+OBJETIVO
+Implementar uma economia nacional jogável, inicialmente simplificada, mas coerente:
+- PIB e atividade econômica.
+- Orçamento do governo.
+- Receitas e despesas.
+- Impostos.
+- Saldo orçamentário.
+- Dívida pública e juros.
+- Inflação.
+- Reservas/tesouro.
+- Recursos nacionais básicos.
+- Relatórios e tendências econômicas.
+Todos os países devem possuir seus próprios dados econômicos, mas nesta etapa o jogador administra diretamente apenas o país selecionado. A economia estrangeira pode usar simulação simplificada, claramente definida, sem IA estratégica avançada.
+
+1. MODELO ECONÔMICO POR PAÍS
+Crie um EconomyState associado ao country_id estável já usado pelo mapa e pela etapa 1. Campos sugeridos:
+- gdp: PIB nominal do país.
+- real_gdp ou gdp_index: indicador real de produção, evitando confundir crescimento real com inflação.
+- treasury: caixa/tesouro disponível do governo.
+- tax_rate: taxa tributária geral ou composição de taxas.
+- revenue_per_period: receita pública por período.
+- expenses_per_period: despesas públicas por período.
+- budget_balance: saldo do período.
+- public_debt: dívida pública.
+- debt_interest_rate: taxa de juros da dívida.
+- inflation_rate: inflação.
+- economic_growth_rate: crescimento real.
+- resource_stock/production/consumption para recursos que o projeto realmente suportar.
+- economy_version: versão do modelo econômico.
+
+Use tipos numéricos adequados, unidades e limites claros. Não use valores mágicos espalhados pelo código. Centralize parâmetros em configuração e documente as unidades: moeda do jogo, período mensal/anual, percentuais e escala do PIB.
+
+DADOS INICIAIS
+Não invente nem apresente dados fictícios como estatísticas reais de países. Se não houver dataset confiável já integrado:
+- Use uma configuração de cenário/protótipo com valores fictícios coerentes, identificados como estimativas de jogo.
+- Mantenha os valores iniciais centralizados e fáceis de substituir por dataset validado no futuro.
+- Não misture dados reais e fictícios sem marcar sua origem.
+- Garanta que todos os países tenham dados válidos para que a simulação não quebre.
+
+2. CICLO ECONÔMICO
+Integre a economia ao tick/calendário da etapa 1. Defina um período econômico claro, preferencialmente mensal, e processe a economia apenas quando o calendário atingir o período correspondente.
+
+A economia deve:
+- Calcular receitas e despesas do período.
+- Atualizar saldo do orçamento.
+- Atualizar tesouro.
+- Calcular juros da dívida.
+- Atualizar dívida pública.
+- Atualizar PIB real/nominal e inflação de maneira consistente.
+- Atualizar produção/estoques de recursos suportados.
+- Registrar resultados para o relatório econômico.
+
+Não calcule a economia a cada frame. Não dependa do FPS. Use o tick e o calendário de simulação já existentes. Evite executar duas vezes o mesmo mês após load, pausa ou catch-up.
+
+3. RECEITAS DO GOVERNO
+Implemente receitas iniciais configuráveis, por exemplo:
+- Impostos sobre atividade econômica.
+- Impostos sobre consumo.
+- Impostos sobre renda ou produção, se representados no modelo.
+- Receitas de recursos naturais, quando existirem.
+- Outras receitas claramente nomeadas.
+
+Não crie um sistema fiscal excessivamente complexo nesta etapa. Faça uma fórmula transparente, documentada e testável. Mostre ao jogador de onde vem a receita e como a taxa influencia o valor arrecadado.
+
+4. DESPESAS DO GOVERNO
+Implemente categorias iniciais de despesas:
+- Administração pública.
+- Serviços públicos básicos.
+- Infraestrutura/manutenção como categoria econômica, sem implementar construção da etapa 5.
+- Defesa como despesa agregada, sem implementar unidades militares da etapa 8.
+- Juros da dívida.
+- Outras despesas de cenário.
+
+As categorias devem ser configuráveis e somar corretamente. Não invente sistemas de hospitais, escolas, estradas ou exército completos nesta etapa; apenas despesas agregadas para o orçamento.
+
+5. IMPOSTOS E EFEITOS
+Permita ao jogador ajustar a taxa tributária dentro de limites configurados.
+- Taxa maior pode elevar arrecadação no curto prazo, mas deve reduzir atividade/crescimento de forma gradual e limitada.
+- Taxa menor pode estimular atividade, mas reduzir receita pública.
+- Evite resultados extremos, exploit de taxa infinita, valores negativos ou crescimento ilimitado.
+- Não faça a economia oscilar violentamente por pequenos ajustes.
+- Use fórmulas simples, explicáveis e balanceáveis.
+- Não implemente ainda leis e ministérios completos; isso pertence à etapa 3.
+
+6. DÍVIDA, TESOURO E INFLAÇÃO
+- Se despesas superarem receitas, o déficit deve reduzir o tesouro e/ou aumentar dívida conforme regra clara.
+- Se houver superávit, ele deve aumentar o tesouro e permitir reduzir dívida conforme política configurada.
+- Juros devem incidir no período correto.
+- Não permita dívida, tesouro ou PIB com NaN, infinito ou valores inválidos.
+- Inflação deve afetar PIB nominal e preços de referência de forma coerente, sem confundir crescimento real com nominal.
+- Nesta etapa, não criar mercado mundial nem preços dinâmicos de comércio; apenas uma inflação nacional simplificada e estável.
+- Defina limites e recuperação para cenários extremos.
+
+7. RECURSOS NACIONAIS
+Adicione um modelo básico para recursos que já existam nos dados do projeto ou possam ser configurados como recursos do cenário:
+- quantidade/estoque;
+- produção por período;
+- consumo interno agregado;
+- valor econômico base.
+
+Não altere o mapa nem pinte países/regiões com novos overlays. Não associe recursos a regiões geográficas sem dados confiáveis. A exploração detalhada e construção de minas/fábricas ficará para etapas posteriores.
+
+8. INTERFACE ECONÔMICA
+Crie um painel econômico integrado ao estilo atual do ORBE, sem redesenhar o HUD inteiro.
+O painel do país selecionado deve mostrar:
+- PIB e tendência de crescimento.
+- Tesouro.
+- Receita, despesa e saldo.
+- Dívida pública.
+- Inflação.
+- Taxa de impostos.
+- Recursos agregados disponíveis, se implementados.
+
+Requisitos de UI:
+- Layout legível em tela Android e adaptável a diferentes resoluções.
+- Valores com abreviações e unidades consistentes.
+- Gráficos simples de tendência quando houver histórico suficiente.
+- Explicações curtas para os indicadores; não use números sem contexto.
+- Controles tributários com limites e confirmação/feedback claro.
+- Não cobrir de forma permanente o mapa nem prejudicar pan/zoom.
+- O painel deve ser uma camada de UI independente; nunca altere cor/relevo do mapa para mostrar economia.
+- Se já existir painel de país, amplie-o de forma compatível, preservando funções existentes.
+
+9. HISTÓRICO E RELATÓRIOS
+Registre dados econômicos por período para permitir gráficos:
+- PIB.
+- Receita e despesa.
+- Saldo orçamentário.
+- Dívida.
+- Inflação.
+
+Limite o histórico para não crescer indefinidamente. Defina retenção configurável (por exemplo, últimos 60 ou 120 meses) e armazene apenas dados necessários. Não salve dados de renderização no histórico econômico.
+
+10. SAVE/LOAD E COMPATIBILIDADE
+Integre EconomyState ao sistema de save/load da etapa 1.
+- Atualize save_version de forma compatível.
+- Faça migração segura de saves anteriores sem economia.
+- Se um save antigo não tiver campos econômicos, inicialize-os a partir da configuração de cenário, sem apagar o progresso existente.
+- Não sobrescreva save válido em caso de erro.
+- Salve dados econômicos e histórico necessário, não cache gráfico.
+- Teste salvar, fechar, reabrir e continuar o mesmo mês sem duplicar receita/despesa.
+
+11. DESEMPENHO E QUALIDADE
+- Não processe economia por frame.
+- Evite alocações excessivas e loops desnecessários sobre todos os países a cada frame.
+- Use atualizações por período e estruturas de dados adequadas.
+- A simulação de países estrangeiros pode ser simplificada, mas deve ser determinística e estável.
+- Não introduza dependências externas desnecessárias.
+- Preserve FPS, cache inicial, animações de água e renderização atuais.
+
+12. TESTES OBRIGATÓRIOS
+Crie/execute testes para:
+- Países carregando com EconomyState válido.
+- Cálculo de receita, despesa e saldo.
+- Mudança de impostos e efeitos limitados.
+- Déficit, superávit, tesouro e dívida.
+- Juros de dívida.
+- PIB real versus nominal e inflação.
+- Tick mensal executado uma única vez.
+- Pausa e velocidades do relógio.
+- Save/load com dados econômicos.
+- Migração de save da etapa 1.
+- Valores inválidos, overflow, NaN e divisão por zero.
+- Painel econômico responsivo.
+- Mapa visualmente idêntico antes/depois: relevo, coloração, água, fronteiras, labels e interação.
+
+CRITÉRIOS DE ACEITAÇÃO
+- Build Android completo passa.
+- A economia realmente muda ao avançar o tempo.
+- O orçamento é consistente e auditável.
+- O jogador consegue ver e ajustar impostos.
+- Déficit, dívida, tesouro, inflação e PIB funcionam.
+- Todos os países têm estado econômico válido.
+- Save/load preserva economia e não duplica meses.
+- O mapa permanece exatamente com o relevo e a coloração do vídeo aprovado.
+- Nenhuma funcionalidade da etapa 1 foi removida ou regrediu.
+- Não foram implementados prematuramente sistemas completos das etapas 3–12.
+
+ENTREGA
+Implemente diretamente no projeto real, não entregue somente recomendações ou pseudocódigo.
+
+Ao concluir, reporte:
+1. Arquivos criados/alterados.
+2. Modelo econômico e unidades utilizadas.
+3. Fórmulas e parâmetros principais.
+4. Como o tick mensal é acionado.
+5. Como a economia foi integrada ao save/load e como saves antigos são migrados.
+6. Testes realmente executados e resultados.
+7. Resultado real do build Android.
+8. Comparação visual antes/depois confirmando que relevo e coloração não foram alterados.
+9. Limitações e itens ainda não testados.
+
+Revise o diff completo e reverta qualquer alteração não solicitada no mapa, terreno, cores, texturas, shaders, água, HUD ou funcionalidades existentes.
+
+Esta é a ETAPA 2 DE 12. Não avance automaticamente para a etapa 3. Conclua, compile, valide e aguarde minha confirmação.

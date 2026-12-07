@@ -1,0 +1,138 @@
+ORBE — ETAPA 1 DE 12
+NÚCLEO DA SIMULAÇÃO: PAÍSES, TEMPO, ESTADO E SALVAMENTO
+PROMPT PARA GOOGLE AI STUDIO
+
+PAPEL
+Atue como engenheiro sênior de jogos de estratégia, Godot Engine 4.x, Kotlin/Android, arquitetura de simulação e persistência.
+
+CONTEXTO E REGRA ABSOLUTA
+O ORBE já possui mapa mundial funcional e visualmente aprovado. Esta é a etapa 1 de um plano de 12 etapas para evoluir o ORBE a um simulador presidencial estratégico. Implemente SOMENTE a fundação da simulação nesta etapa.
+
+SEM REGREDIR OU MUDAR O QUE JÁ TEM. APENAS APRIMORAR E CORRIGIR.
+Não recrie o projeto do zero. Preserve mapa, dados geográficos, países, fronteiras, busca, seleção, zoom, pan, coordenadas, HUD, cache, texturas, shaders, água e animações. Não substitua o mapa por imagem estática. Não altere workflow de GitHub Actions ou distribuição. Não implemente ainda economia, governo completo, guerra ou IA; serão etapas futuras.
+
+ANTES DE CODIFICAR
+1. Inspecione o projeto, engine/versão, renderer, linguagem, integração Android, mapa e salvamento existentes.
+2. Descubra os IDs estáveis dos países usados pelo mapa e reutilize-os.
+3. Reutilize relógio, estado ou save/load existente; não crie sistemas duplicados.
+4. Registre build e funcionalidades atuais para comparação.
+5. Faça mudanças incrementais e revise o diff.
+
+OBJETIVO
+Criar:
+- Estado global da partida.
+- Estado básico individual por país.
+- Calendário e relógio de simulação.
+- Tick de simulação independente do FPS.
+- Pausar, retomar e controlar velocidade.
+- Salvamento/carregamento seguro.
+- Separação entre simulação, mapa/renderização e interface.
+
+1) MODELO DE PAÍS
+Crie ou amplie uma estrutura tipada central por país, ligada ao ID geográfico existente. Campos básicos:
+- country_id estável;
+- display_name;
+- is_player_country;
+- population, somente se houver dado confiável;
+- versão/identificador dos dados iniciais;
+- flags básicas necessárias ao núcleo.
+Deixe extensões futuras para economia, aprovação, recursos, infraestrutura, diplomacia e forças armadas. Não invente dados reais. Se precisar de placeholders de protótipo, marque-os claramente e centralize-os em configuração substituível.
+
+2) ESTADO GLOBAL
+Um GameState ou equivalente deve conter:
+- versão do formato de save;
+- identificador da partida;
+- país do jogador, se escolhido;
+- data/hora simulada;
+- pausa e velocidade;
+- contador de ticks;
+- dados necessários para restaurar a partida.
+Use uma fonte única de verdade. Evite estado global espalhado e autoloads duplicados.
+
+3) TEMPO E TICKS
+- Relógio do jogo separado do relógio real do dispositivo.
+- Data inicial configurável.
+- Tempo só avança quando despausado.
+- Velocidades configuráveis, por exemplo 1x, 2x, 5x e 10x, integradas ao design existente.
+- Use tick fixo ou delta acumulado controlado; não dependa do FPS.
+- Queda de FPS não pode acelerar ou desregular o tempo.
+- Não execute toda a simulação a cada frame de renderização.
+- Defina e documente duração do tick e catch-up após pausas/travamentos.
+- Nesta etapa, não adicione lógica econômica ou IA; apenas pontos de extensão reais para sistemas futuros.
+
+4) INTEGRAÇÃO COM MAPA
+- Mapa continua componente visual principal.
+- Seleção no mapa envia o country_id correto ao GameState.
+- Preserve exatamente o comportamento atual de seleção.
+- Simulação não pode depender de câmera, shaders ou renderização.
+- Se nenhum país foi escolhido, mantenha estado neutro; não escolha um país automaticamente.
+
+5) SAVE/LOAD ROBUSTO
+Use armazenamento privado apropriado à arquitetura Android/Godot e APIs compatíveis com a versão existente.
+- Salve estado essencial, data, tick, país selecionado e estados dos países.
+- Inclua save_version e validação.
+- Escrita atômica: arquivo temporário, validação e substituição segura.
+- Preserve backup anterior quando viável.
+- Detecte save ausente, corrompido, incompleto ou incompatível.
+- Não feche o app nem sobrescreva save válido silenciosamente em caso de falha.
+- Ofereça recuperação segura e mensagem clara.
+- Não inclua texturas/cache gráfico no save da partida.
+- Não solicite permissões amplas de armazenamento desnecessárias.
+- Se já existe save, faça integração/migração segura sem apagar dados.
+
+6) ARQUITETURA FUTURA
+Prepare uma forma extensível de registrar sistemas por tick, sem excesso de abstrações vazias. Reserve pontos para:
+EconomySystem (etapa 2), GovernmentSystem (3), PopulationSystem (4), InfrastructureSystem (5), TradeSystem (6), DiplomacySystem (7), MilitarySystem (8), WarSystem (9), CountryAISystem (10), EventSystem (11).
+Não implemente suas lógicas nesta etapa.
+
+7) UI MÍNIMA
+- Mostre data de simulação discretamente se houver espaço no HUD.
+- Adicione/reutilize pausa, retomada e velocidade.
+- Feedback de save/load sem bloquear a interface.
+- Não redesenhe HUD inteiro, não remova controles nem altere identidade visual.
+
+8) DESEMPENHO E CICLO DE VIDA
+- Não bloqueie Main/UI thread com parsing ou save pesado.
+- Use coroutines/async conforme arquitetura.
+- Proteja dados durante save/load.
+- Evite alocação excessiva por tick.
+- Ao voltar do background, não avance milhares de dias pelo tempo real decorrido.
+- Salve em momentos seguros, nunca a cada frame.
+- Não adicione dependências externas desnecessárias.
+
+9) TESTES
+Crie/execute testes de:
+- Estado inicial e IDs de país.
+- Tick e calendário.
+- Pausa e velocidades.
+- Independência do FPS.
+- Save/load de estado.
+- Save corrompido e recuperação.
+- Versão incompatível/migração.
+- Fechar/reabrir app.
+- Mapa, busca, zoom, pan, seleção, coordenadas, água e cache preservados.
+
+10) ACEITAÇÃO
+Só considere concluído se:
+- Build Android passar.
+- Mapa permanecer intacto.
+- GameState central e estado por país existirem.
+- Tempo pausar/retomar e avançar em velocidades.
+- Tick não depender do FPS.
+- Save/load funcionar com validação e recuperação.
+- Base estiver pronta para etapa 2.
+- Nenhum sistema futuro tiver sido implementado prematuramente.
+
+ENTREGA
+Modifique o projeto real; não entregue só recomendações ou pseudocódigo. Ao concluir, reporte:
+1. Arquivos criados/alterados.
+2. Modelo de GameState e países.
+3. Como ticks/tempo funcionam.
+4. Localização, versão e recuperação de saves.
+5. Testes realmente executados.
+6. Resultado real do build.
+7. Confirmação de preservação dos recursos existentes.
+8. Limitações não testadas.
+
+Revise o diff completo, corrija regressões, duplicações e alterações não solicitadas.
+Esta é a ETAPA 1 DE 12. Não avance para a etapa 2 automaticamente. Conclua, compile, valide e aguarde minha confirmação.

@@ -760,6 +760,42 @@ object WorldTextureBaker {
         return (gentleHills + sculptedMountain + (detVal - 0.5f) * detailAmp).coerceIn(0f, 1.25f)
     }
 
+    /**
+     * Read-only elevation estimator in meters derived from ORBE's unified macro relief model.
+     * Used by the Etapa 2.5 Geographic Relief Atlas so physical country profiles stay coherent
+     * with the rendered topographic model without altering a single pixel of the baked map.
+     */
+    fun sampleModelElevationMeters(lon: Float, lat: Float): Int {
+        // Known major continental endorheic depressions below sea level
+        val deadSeaDist = ((lon - 35.5f) * (lon - 35.5f) / 0.35f) + ((lat - 31.4f) * (lat - 31.4f) / 0.65f)
+        if (deadSeaDist < 1.0f) return (-420f * (1f - deadSeaDist)).toInt()
+
+        val caspianDist = ((lon - 49.5f) * (lon - 49.5f) / 22f) + ((lat - 46.8f) * (lat - 46.8f) / 7.5f)
+        if (caspianDist < 1.0f) return (-28f * (1f - caspianDist)).toInt()
+
+        val qattaraDist = ((lon - 27.3f) * (lon - 27.3f) / 4.2f) + ((lat - 29.5f) * (lat - 29.5f) / 1.5f)
+        if (qattaraDist < 1.0f) return (-133f * (1f - qattaraDist)).toInt()
+
+        val afarDist = ((lon - 40.3f) * (lon - 40.3f) / 1.8f) + ((lat - 14.0f) * (lat - 14.0f) / 1.6f)
+        if (afarDist < 1.0f) return (-125f * (1f - afarDist)).toInt()
+
+        val norm = computeElevation(lon, lat, detVal = 0.5f, highDetailPass = false)
+        // Non-linear physical hypsometric mapping: plains 0..350m, plateaus 350..1800m, cordilleras up to ~6800m
+        val meters = when {
+            norm < 0.16f -> (norm / 0.16f) * 210f
+            norm < 0.34f -> 210f + ((norm - 0.16f) / 0.18f) * 590f
+            norm < 0.62f -> 800f + ((norm - 0.34f) / 0.28f) * 1650f
+            else -> 2450f + ((norm - 0.62f) / 0.63f) * 4350f
+        }
+        // Polar ice sheet domes have high physical surface elevation (Antarctica mean ~2300m, Greenland ~1700m)
+        val polarDomeBoost = when {
+            lat < -68f -> smoothstep(-68f, -82f, lat) * 2250f
+            lon in -58f..-22f && lat in 63f..80f -> smoothstep(63f, 73f, lat) * 1750f
+            else -> 0f
+        }
+        return (meters + polarDomeBoost).toInt().coerceIn(-430, 8848)
+    }
+
     private fun computeBiomeColor(
         lon: Float,
         lat: Float,
