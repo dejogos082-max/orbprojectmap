@@ -32,6 +32,7 @@ class SimulationEngine(
         register(PopulationSystem())
         register(PoliticalSystem())
         register(TradeSystem())
+        register(DiplomacySystem())
     },
     private val onAutosaveRequested: (GameState) -> Unit = {}
 ) {
@@ -94,6 +95,7 @@ class SimulationEngine(
             hasUnsavedChanges = false
             _gameState.value = savedState.copy(
                 saveVersion = SimulationConfig.CURRENT_SAVE_VERSION,
+                diplomacy = DiplomacySystem.sanitize(savedState.diplomacy, synced.keys, savedState.lastProcessedYearMonth),
                 playerCountryId = validPlayer,
                 selectedCountryId = validSelected,
                 countries = synced,
@@ -116,7 +118,11 @@ class SimulationEngine(
             } else {
                 TradeSystem.createInitialWorldMarket(merged, current.lastProcessedYearMonth)
             }
-            _gameState.value = current.copy(countries = merged, worldMarket = nextWorld)
+            _gameState.value = current.copy(
+                countries = merged,
+                worldMarket = nextWorld,
+                diplomacy = DiplomacySystem.sanitize(current.diplomacy, merged.keys, current.lastProcessedYearMonth)
+            )
         }
     }
 
@@ -618,6 +624,25 @@ class SimulationEngine(
 
         stateToAutosave?.let { onAutosaveRequested(it) }
         return feedback
+    }
+
+    /**
+     * Executes a validated diplomatic action from the active player's government.
+     * The engine remains the authoritative writer and autosaves the resulting state.
+     */
+    fun executeDiplomacyAction(request: DiplomacyActionRequest): Boolean {
+        var updated: GameState? = null
+        synchronized(decisionLock) {
+            val current = _gameState.value
+            val playerId = current.playerCountryId ?: return false
+            val next = DiplomacySystem.applyAction(current, playerId, request) ?: return false
+            _gameState.value = next
+            hasUnsavedChanges = false
+            ticksSinceLastAutosave = 0L
+            updated = next
+        }
+        updated?.let { onAutosaveRequested(it) }
+        return updated != null
     }
 
     fun markSavedTimestamp(epochMs: Long) {
