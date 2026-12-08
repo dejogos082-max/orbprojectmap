@@ -603,7 +603,10 @@ class TradeSystem : SimTickSystem {
                         val goodsValue = qty * unitPrice
                         val transportCost = goodsValue * freightRate
                         val totalPaid = goodsValue + transportCost
-                        val tariffAmount = goodsValue * buyer.sanitizedTrade.tariffRate
+                        val effectiveTariff = if (DiplomacySystem.hasActiveTradeAgreement(state.diplomacy, buyer.id, seller.id)) {
+                            buyer.sanitizedTrade.tariffRate * DiplomacyConfig.TRADE_TARIFF_DISCOUNT_FACTOR
+                        } else buyer.sanitizedTrade.tariffRate
+                        val tariffAmount = goodsValue * effectiveTariff
 
                         // Atomic single-pass deduction & settlement (ZERO duplication)
                         bid.remainingQty -= qty
@@ -704,7 +707,10 @@ class TradeSystem : SimTickSystem {
                     val surplusTerm = -max(0.0, monthsCover - 4.5).coerceAtMost(8.0) * 0.032
                     val importShare = if (desiredCons > 1e-6) (imp / desiredCons).coerceIn(0.0, 1.0) else 0.0
                     val avgFreight = if (imp > 1e-6) w.importFreightWeighted[tIdx] / imp else 0.0
-                    val tariffFreightTerm = importShare * (prevTrade.tariffRate + avgFreight)
+                    val effectiveTariffRate = if (w.importsValue > 1e-6) {
+                        (w.tariffCollected / w.importsValue).coerceIn(0.0, 1.0)
+                    } else prevTrade.tariffRate
+                    val tariffFreightTerm = importShare * (effectiveTariffRate + avgFreight)
 
                     val domesticEquilibrium = type.baseUnitValueMillions * (1.0 + shortageTerm + surplusTerm)
                     val landedWorld = worldRef * (1.0 + tariffFreightTerm)
