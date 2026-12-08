@@ -603,13 +603,7 @@ class TradeSystem : SimTickSystem {
                         val goodsValue = qty * unitPrice
                         val transportCost = goodsValue * freightRate
                         val totalPaid = goodsValue + transportCost
-                        val hasTariffPref = state.diplomacy.hasTariffPreferenceBetween(buyer.id, seller.id)
-                        val effectiveTariffRate = if (hasTariffPref) {
-                            buyer.sanitizedTrade.tariffRate * (1.0 - DiplomacyConfig.BILATERAL_TARIFF_DISCOUNT_FRACTION)
-                        } else {
-                            buyer.sanitizedTrade.tariffRate
-                        }
-                        val tariffAmount = goodsValue * effectiveTariffRate
+                        val tariffAmount = goodsValue * buyer.sanitizedTrade.tariffRate
 
                         // Atomic single-pass deduction & settlement (ZERO duplication)
                         bid.remainingQty -= qty

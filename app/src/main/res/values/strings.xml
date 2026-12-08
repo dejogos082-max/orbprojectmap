@@ -187,26 +187,4 @@
     <string name="trade_partners_empty">Nenhuma transação internacional liquidada neste período.</string>
     <string name="trade_log_title">Eventos de preço e transações</string>
     <string name="trade_log_empty">As transações e causas de variação de preço aparecerão após o ciclo mensal.</string>
-
-    <!-- Etapa 7: Diplomacia e Relações Internacionais -->
-    <string name="tab_country_diplomacy">Diplomacia</string>
-    <string name="diplo_our_view">Nossa visão</string>
-    <string name="diplo_their_view">Visão deles</string>
-    <string name="diplo_trust_label">Confiança</string>
-    <string name="diplo_tension_label">Tensão</string>
-    <string name="diplo_embassy_active">Embaixada ativa</string>
-    <string name="diplo_embassy_required_title">Embaixada necessária</string>
-    <string name="diplo_embassy_required_desc">Construa uma embaixada para desbloquear todos os tratados com este país.</string>
-    <string name="diplo_build_embassy">Construir embaixada</string>
-    <string name="diplo_improve_relations">Melhorar relações</string>
-    <string name="diplo_reduce_tension">Reduzir tensão</string>
-    <string name="diplo_propose_treaties_title">Propor tratado bilateral</string>
-    <string name="diplo_sweetener_label">Aporte financeiro opcional</string>
-    <string name="diplo_pending_title">Propostas em andamento</string>
-    <string name="diplo_active_treaties_title">Tratados ativos</string>
-    <string name="diplo_relations_directory_title">Relações diplomáticas</string>
-    <string name="diplo_relations_empty">Nenhuma relação formal registrada ainda. Selecione outro país no mapa para abrir embaixada.</string>
-    <string name="diplo_events_title">Eventos diplomáticos recentes</string>
-    <string name="diplo_events_empty">Ações diplomáticas, propostas e tratados aparecerão aqui.</string>
-    <string name="diplo_observer_hint">Assuma o governo de um país na aba Geral para conduzir diplomacia.</string>
 </resources>

@@ -216,7 +216,6 @@ class SaveGameRepository(private val context: Context) {
             }
             put("countries", countriesArr)
             put("world_market", TradeSaveCodec.serializeWorldMarket(state.worldMarket))
-            put("diplomacy", DiplomacySaveCodec.serializeDiplomacy(state.diplomacy))
         }
         val payloadRaw = payload.toString()
         val crc = CRC32().apply { update(payloadRaw.toByteArray(Charsets.UTF_8)) }.value
@@ -593,18 +592,6 @@ class SaveGameRepository(private val context: Context) {
             TradeSystem.createInitialWorldMarket(countriesMap, initialYearMonth = lastProcessedYm)
         }
 
-        // Stage 1..6 -> Stage 7 migration: hydrate clean DiplomacyWorldState when absent
-        val diploObj = if (saveVersion >= 7) payload.optJSONObject("diplomacy") else null
-        val diplomacy = if (diploObj != null) {
-            DiplomacySaveCodec.deserializeDiplomacy(
-                obj = diploObj,
-                validCountryIds = countriesMap.keys,
-                fallbackYearMonth = lastProcessedYm
-            )
-        } else {
-            DiplomacySystem.createInitialDiplomacyState(initialYearMonth = lastProcessedYm)
-        }
-
         return GameState(
             saveVersion = SimulationConfig.CURRENT_SAVE_VERSION,
             matchId = matchId,
@@ -618,8 +605,7 @@ class SaveGameRepository(private val context: Context) {
             initialDataVersion = dataVersion,
             lastSavedAtEpochMs = lastSavedMs,
             countries = countriesMap,
-            worldMarket = worldMarket,
-            diplomacy = diplomacy
+            worldMarket = worldMarket
         )
     }
 

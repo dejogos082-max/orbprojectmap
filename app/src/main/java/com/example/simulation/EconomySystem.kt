@@ -28,7 +28,6 @@ class EconomySystem : SimTickSystem {
             val govModifiers = GovernmentSystem.computeEconomicModifiers(countryState.government)
             val popModifiers = PopulationSystem.computeEconomicModifiers(countryState.populationState)
             val tradeModifiers = TradeSystem.computeEconomicModifiers(countryState.trade, countryState.economy.gdp)
-            val diploModifiers = DiplomacySystem.computeEconomicModifiers(state.diplomacy, id)
             val nextEcon = stepMonthlyEconomy(
                 current = countryState.economy,
                 yearMonth = currentYm,
@@ -36,7 +35,6 @@ class EconomySystem : SimTickSystem {
                 popModifiers = popModifiers,
                 population = countryState.populationState,
                 tradeModifiers = tradeModifiers,
-                diplomacyModifiers = diploModifiers,
                 deferStockClearingToTrade = true
             )
             updatedCountries[id] = countryState.copy(economy = nextEcon)
@@ -159,7 +157,6 @@ class EconomySystem : SimTickSystem {
             popModifiers: PopulationEconomicModifiers = PopulationEconomicModifiers(),
             population: PopulationState? = null,
             tradeModifiers: TradeEconomicModifiers = TradeEconomicModifiers(),
-            diplomacyModifiers: DiplomacyEconomicModifiers = DiplomacyEconomicModifiers(),
             deferStockClearingToTrade: Boolean = false
         ): EconomyState {
             val safeGdp = sanitizeRange(current.gdp, EconomyConfig.MIN_GDP_MILLIONS, EconomyConfig.MAX_GDP_MILLIONS)
@@ -230,8 +227,7 @@ class EconomySystem : SimTickSystem {
                     taxGrowthEffect +
                     modifiers.annualRealGrowthDelta +
                     popModifiers.annualRealGrowthDelta +
-                    tradeModifiers.annualRealGrowthDelta +
-                    diplomacyModifiers.annualRealGrowthDelta -
+                    tradeModifiers.annualRealGrowthDelta -
                     debtDrag -
                     inflationDrag
                 ).coerceIn(EconomyConfig.MIN_REAL_GROWTH_ANNUAL, EconomyConfig.MAX_REAL_GROWTH_ANNUAL)
