@@ -331,6 +331,17 @@ sealed class PresidentialDecisionRequest {
         val priority: MinistryPriority,
         override val decisionKey: String
     ) : PresidentialDecisionRequest()
+
+    data class SetCommodityTradeStance(
+        val commodityId: String,
+        val stance: TradeStance,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class SetTradeTariffRate(
+        val tariffRate: Double,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
 }
 
 data class PresidentialDecisionFeedback(

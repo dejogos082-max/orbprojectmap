@@ -58,8 +58,8 @@ class OrbePopulationAndSocietyTest {
     fun `population initializes validly for all countries reusing Natural Earth POP_EST and scenario fallback when missing`() {
         val engine = SimulationEngine()
         assertEquals(
-            "Explicit deterministic tick order must be ECONOMY -> GOVERNMENT -> POPULATION -> POLITICS",
-            listOf(SimSystemPhase.ECONOMY, SimSystemPhase.GOVERNMENT, SimSystemPhase.POPULATION, SimSystemPhase.POLITICS),
+            "Explicit deterministic tick order must be ECONOMY -> GOVERNMENT -> POPULATION -> POLITICS -> TRADE",
+            listOf(SimSystemPhase.ECONOMY, SimSystemPhase.GOVERNMENT, SimSystemPhase.POPULATION, SimSystemPhase.POLITICS, SimSystemPhase.TRADE),
             engine.registry.registeredPhases()
         )
         engine.initializeNewMatch(doc)

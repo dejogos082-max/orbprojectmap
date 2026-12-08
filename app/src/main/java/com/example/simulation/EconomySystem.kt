@@ -27,7 +27,16 @@ class EconomySystem : SimTickSystem {
         for ((id, countryState) in state.countries) {
             val govModifiers = GovernmentSystem.computeEconomicModifiers(countryState.government)
             val popModifiers = PopulationSystem.computeEconomicModifiers(countryState.populationState)
-            val nextEcon = stepMonthlyEconomy(countryState.economy, currentYm, govModifiers, popModifiers)
+            val tradeModifiers = TradeSystem.computeEconomicModifiers(countryState.trade, countryState.economy.gdp)
+            val nextEcon = stepMonthlyEconomy(
+                current = countryState.economy,
+                yearMonth = currentYm,
+                modifiers = govModifiers,
+                popModifiers = popModifiers,
+                population = countryState.populationState,
+                tradeModifiers = tradeModifiers,
+                deferStockClearingToTrade = true
+            )
             updatedCountries[id] = countryState.copy(economy = nextEcon)
         }
 
@@ -145,7 +154,10 @@ class EconomySystem : SimTickSystem {
             current: EconomyState,
             yearMonth: Int,
             modifiers: GovernmentEconomicModifiers = GovernmentEconomicModifiers(),
-            popModifiers: PopulationEconomicModifiers = PopulationEconomicModifiers()
+            popModifiers: PopulationEconomicModifiers = PopulationEconomicModifiers(),
+            population: PopulationState? = null,
+            tradeModifiers: TradeEconomicModifiers = TradeEconomicModifiers(),
+            deferStockClearingToTrade: Boolean = false
         ): EconomyState {
             val safeGdp = sanitizeRange(current.gdp, EconomyConfig.MIN_GDP_MILLIONS, EconomyConfig.MAX_GDP_MILLIONS)
             val safeRealGdp = sanitizeRange(current.realGdp, EconomyConfig.MIN_GDP_MILLIONS, EconomyConfig.MAX_GDP_MILLIONS)
@@ -155,14 +167,25 @@ class EconomySystem : SimTickSystem {
             val prevInflation = sanitizeRange(current.inflationRate, EconomyConfig.MIN_INFLATION_ANNUAL, EconomyConfig.MAX_INFLATION_ANNUAL)
             val prevGrowth = sanitizeRange(current.economicGrowthRate, EconomyConfig.MIN_REAL_GROWTH_ANNUAL, EconomyConfig.MAX_REAL_GROWTH_ANNUAL)
 
-            // 1) Update aggregate national resource stocks (incorporating bounded policy/ministry bonuses)
+            // 1) Update 5-commodity monthly production (with Stage 3 bonuses) & population-driven consumption
+            //    When running inside the full engine tick, stock stays at openingStock so TradeSystem
+            //    executes the single atomic conservation balance: open + prod + imp - actualCons - exp.
             val nextResources = current.resources.map { res ->
                 val resBonus = modifiers.allResourcesProductionBonus +
                     if (res.type == NationalResourceType.ENERGY) modifiers.energyProductionBonus else 0.0
                 val prod = sanitizePositive(res.monthlyProduction * (1.0 + prevGrowth / 12.0 + resBonus / 12.0))
-                val cons = sanitizePositive(res.monthlyConsumption * (1.0 + max(0.0, prevGrowth) / 14.0))
-                val maxStock = max(250.0, prod * 24.0)
-                val nextStock = (res.stock + prod - cons).coerceIn(0.0, maxStock)
+                val cons = computePopulationDrivenConsumption(
+                    res = res,
+                    annualGdp = safeGdp,
+                    prevGrowth = prevGrowth,
+                    population = population
+                )
+                val nextStock = if (deferStockClearingToTrade) {
+                    sanitizePositive(res.stock)
+                } else {
+                    val maxStock = max(250.0, prod * 24.0)
+                    (res.stock + prod - cons).coerceIn(0.0, maxStock)
+                }
                 res.copy(
                     stock = sanitizePositive(nextStock),
                     monthlyProduction = prod,
@@ -170,10 +193,10 @@ class EconomySystem : SimTickSystem {
                 )
             }
 
-            // 2) Compute monthly revenues & expenses (ministries compose baseline expenses; policies charge once)
+            // 2) Compute monthly revenues & expenses (ministries compose baseline expenses; tariffs enter revenue once)
             val debtRatioBefore = debt / max(safeGdp, EconomyConfig.MIN_GDP_MILLIONS)
             val interestRate = computeInterestRate(debtRatioBefore, prevInflation)
-            val revenue = computeMonthlyRevenue(safeGdp, safeTax, nextResources, modifiers)
+            val revenue = computeMonthlyRevenue(safeGdp, safeTax, nextResources, modifiers, tradeModifiers)
             val expenses = computeMonthlyExpenses(safeGdp, debt, interestRate, modifiers)
             val balance = revenue.total - expenses.total
 
@@ -194,7 +217,7 @@ class EconomySystem : SimTickSystem {
                 debt = sanitizeRange(debt + newBorrowing, 0.0, safeGdp * EconomyConfig.MAX_DEBT_TO_GDP_RATIO)
             }
 
-            // 4) Update real growth rate (bounded tax drag/stimulus + debt/inflation + gradual policy effect)
+            // 4) Update real growth rate (bounded tax, debt, inflation, policies, population & trade competitiveness)
             val taxGrowthEffect = (EconomyConfig.NEUTRAL_TAX_RATE - safeTax) * 0.085
             val debtRatioAfter = debt / max(safeGdp, EconomyConfig.MIN_GDP_MILLIONS)
             val debtDrag = max(0.0, debtRatioAfter - 0.65) * 0.018
@@ -203,14 +226,15 @@ class EconomySystem : SimTickSystem {
                 EconomyConfig.BASE_REAL_GROWTH_ANNUAL +
                     taxGrowthEffect +
                     modifiers.annualRealGrowthDelta +
-                    popModifiers.annualRealGrowthDelta -
+                    popModifiers.annualRealGrowthDelta +
+                    tradeModifiers.annualRealGrowthDelta -
                     debtDrag -
                     inflationDrag
                 ).coerceIn(EconomyConfig.MIN_REAL_GROWTH_ANNUAL, EconomyConfig.MAX_REAL_GROWTH_ANNUAL)
             val nextGrowth = (prevGrowth * 0.72 + targetGrowth * 0.28)
                 .coerceIn(EconomyConfig.MIN_REAL_GROWTH_ANNUAL, EconomyConfig.MAX_REAL_GROWTH_ANNUAL)
 
-            // 5) Update national inflation (mild deficit & overheating pressure + gradual policy delta)
+            // 5) Update national inflation (deficit, overheating, policies & essential-goods trade price/scarcity pressure)
             val monthlyGdp = max(safeGdp / 12.0, 1.0)
             val deficitPressure = max(0.0, -balance) / monthlyGdp
             val overheating = max(0.0, nextGrowth - 0.032) * 0.40
@@ -218,7 +242,8 @@ class EconomySystem : SimTickSystem {
                 EconomyConfig.TARGET_INFLATION_ANNUAL +
                     deficitPressure * 0.055 +
                     overheating +
-                    modifiers.annualInflationDelta
+                    modifiers.annualInflationDelta +
+                    tradeModifiers.annualInflationDelta
                 ).coerceIn(EconomyConfig.MIN_INFLATION_ANNUAL, EconomyConfig.MAX_INFLATION_ANNUAL)
             val nextInflation = (prevInflation * 0.78 + targetInflation * 0.22)
                 .coerceIn(EconomyConfig.MIN_INFLATION_ANNUAL, EconomyConfig.MAX_INFLATION_ANNUAL)
@@ -275,7 +300,8 @@ class EconomySystem : SimTickSystem {
             annualGdp: Double,
             taxRate: Double,
             resources: List<ResourceState>,
-            modifiers: GovernmentEconomicModifiers = GovernmentEconomicModifiers()
+            modifiers: GovernmentEconomicModifiers = GovernmentEconomicModifiers(),
+            tradeModifiers: TradeEconomicModifiers = TradeEconomicModifiers()
         ): RevenueBreakdown {
             val monthlyGdp = max(annualGdp, EconomyConfig.MIN_GDP_MILLIONS) / 12.0
             // Gentle diminishing compliance at high tax rates prevents infinite-tax exploits
@@ -287,10 +313,14 @@ class EconomySystem : SimTickSystem {
             var resourceRoyalties = 0.0
             for (i in resources.indices) {
                 val r = resources[i]
-                resourceRoyalties += r.monthlyProduction * r.baseUnitValue * 0.14
+                // Royalties apply strictly to primary domestic production (never double-counting trade sales)
+                if (r.type == NationalResourceType.ENERGY || r.type == NationalResourceType.MINERALS || r.type == NationalResourceType.FOOD) {
+                    resourceRoyalties += r.monthlyProduction * r.baseUnitValue * 0.14
+                }
             }
             val naturalResources = sanitizePositive(resourceRoyalties)
-            val other = sanitizePositive(monthlyGdp * 0.008)
+            // Bounded tariff revenue enters fiscal revenue ONCE via `other` (never adding gross export value)
+            val other = sanitizePositive(monthlyGdp * 0.008 + sanitizePositive(tradeModifiers.monthlyTariffRevenue))
 
             return RevenueBreakdown(
                 economicActivity = economicActivity,
@@ -339,15 +369,77 @@ class EconomySystem : SimTickSystem {
                 .coerceIn(EconomyConfig.MIN_INTEREST_RATE_ANNUAL, EconomyConfig.MAX_INTEREST_RATE_ANNUAL)
         }
 
-        private fun createInitialResources(gdpMillions: Double, areaScale: Double, hash: Int): List<ResourceState> {
+        /**
+         * Derives monthly commodity consumption directly from existing Stage 4 PopulationState
+         * (without recreating PopulationState) and national GDP scale, keeping smooth continuity.
+         */
+        fun computePopulationDrivenConsumption(
+            res: ResourceState,
+            annualGdp: Double,
+            prevGrowth: Double,
+            population: PopulationState?
+        ): Double {
+            if (population == null || population.totalPopulation <= 0L) {
+                return sanitizePositive(res.monthlyConsumption * (1.0 + max(0.0, prevGrowth) / 14.0))
+            }
+            val popMillions = population.totalPopulation.toDouble() / 1_000_000.0
+            val popScale = popMillions.pow(0.58)
+            val livingFactor = (0.72 + (population.livingStandardIndex.coerceIn(0.0, 100.0) / 100.0) * 0.58)
+            val eduFactor = (0.65 + (population.educationIndex.coerceIn(0.0, 100.0) / 100.0) * 0.70)
+            val gdpScale = annualGdp.coerceAtLeast(EconomyConfig.MIN_GDP_MILLIONS).pow(0.42) * 0.36
+
+            val structuralTarget = when (res.type) {
+                NationalResourceType.FOOD -> (popScale * 18.5 * livingFactor + 4.0)
+                NationalResourceType.ENERGY -> (popScale * 13.0 * livingFactor + gdpScale * 0.55 + 4.0)
+                NationalResourceType.MINERALS -> (gdpScale * 0.72 + popScale * 5.5 + 3.0)
+                NationalResourceType.MANUFACTURED -> (popScale * 10.5 * livingFactor + gdpScale * 0.45 + 3.0)
+                NationalResourceType.TECHNOLOGY -> (gdpScale * 0.58 * eduFactor + popScale * 4.0 + 2.0)
+            }.coerceIn(2.0, 4000.0)
+
+            // Smooth convergence (18%/month) + real population growth rate prevents abrupt jumps
+            val popGrowthMonthly = population.populationGrowthRate.coerceIn(-0.04, 0.04) / 12.0
+            val baselineNext = res.monthlyConsumption * (1.0 + popGrowthMonthly + max(0.0, prevGrowth) / 18.0)
+            return sanitizePositive(baselineNext * 0.82 + structuralTarget * 0.18)
+        }
+
+        /**
+         * Creates deterministic initial 5-commodity endowments with realistic comparative
+         * advantage so countries naturally specialize, export surpluses, and import deficits.
+         */
+        fun createInitialResources(gdpMillions: Double, areaScale: Double, hash: Int): List<ResourceState> {
             val scale = (gdpMillions.pow(0.45) * 0.45 + areaScale * 2.5).coerceIn(8.0, 2200.0)
+            val techTier = ((gdpMillions / max(areaScale * 2500.0, 250.0)).coerceIn(0.25, 2.5)).pow(0.30)
             return NationalResourceType.entries.mapIndexed { idx, type ->
-                val affinity = 0.78 + ((hash + idx * 17) % 45) * 0.01
-                val prod = sanitizePositive(scale * affinity)
-                val cons = sanitizePositive(scale * (0.92 + ((hash + idx * 7) % 16) * 0.01))
+                // Comparative advantage variance [0.62 .. 1.44] creates real international surpluses & deficits
+                val rawAffinity = 0.64 + ((hash + idx * 29) % 80) * 0.01
+                val typeMod = when (type) {
+                    NationalResourceType.ENERGY -> 0.88 + (areaScale / 60.0).coerceAtMost(0.32)
+                    NationalResourceType.MINERALS -> 0.84 + (areaScale / 50.0).coerceAtMost(0.38)
+                    NationalResourceType.FOOD -> 0.90 + (areaScale / 55.0).coerceAtMost(0.28)
+                    NationalResourceType.MANUFACTURED -> 0.78 * techTier
+                    NationalResourceType.TECHNOLOGY -> 0.68 * techTier
+                }
+                val prod = sanitizePositive(scale * rawAffinity * typeMod * when (type) {
+                    NationalResourceType.MANUFACTURED -> 0.82
+                    NationalResourceType.TECHNOLOGY -> 0.62
+                    else -> 1.0
+                })
+                val cons = sanitizePositive(scale * (0.90 + ((hash + idx * 11) % 20) * 0.01) * when (type) {
+                    NationalResourceType.MANUFACTURED -> 0.80
+                    NationalResourceType.TECHNOLOGY -> 0.62
+                    else -> 1.0
+                })
+                val initialStock = if (prod < cons) {
+                    // Structural net importer: safe >1 month coverage with production, lean enough to trigger real imports from Month 1
+                    val coverageRatio = (prod / max(cons, 1e-6)).coerceIn(0.35, 0.99)
+                    sanitizePositive(cons * (0.42 + coverageRatio * 0.34))
+                } else {
+                    // Structural net exporter: healthy inventory above reserve floor to supply world market
+                    sanitizePositive(max(prod * 3.8, cons * 3.2))
+                }
                 ResourceState(
                     type = type,
-                    stock = sanitizePositive(prod * 6.0),
+                    stock = initialStock,
                     monthlyProduction = prod,
                     monthlyConsumption = cons,
                     baseUnitValue = type.baseUnitValueMillions

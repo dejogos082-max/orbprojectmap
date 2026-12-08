@@ -1,0 +1,192 @@
+ORBE — ETAPA 8
+FORÇAS ARMADAS: TROPAS, EQUIPAMENTOS, RECRUTAMENTO, MANUTENÇÃO E BASES
+PROMPT PARA GOOGLE AI STUDIO
+
+OBJETIVO
+Implementar a Etapa 8 no projeto ORBE existente, criando um sistema de forças armadas por país: unidades militares, efetivos, equipamentos, recrutamento, manutenção, treinamento e bases. O sistema deve funcionar na simulação real e integrar-se aos sistemas já implementados nas Etapas 1 a 7.
+
+REGRA FUNDAMENTAL — TODAS AS ETAPAS INTERLIGADAS NA ENGINE
+O ORBE deve continuar sendo uma simulação única, com fonte central de dados.
+- Inspecione o código real antes de modificar o projeto.
+- Reutilize GameState, IDs de países, EconomyState, GovernmentState, PopulationState, sistema político, comércio, diplomacia, relógio/ticks e save/load existentes.
+- Não crie um segundo sistema de países, população, tesouro, orçamento ou políticas.
+- Integre forças armadas ao ciclo oficial da engine, respeitando ticks e atualizações por período.
+- Cada custo, efeito e mudança de estado deve ser aplicado uma única vez, sem duplicação.
+- A população militar deve ser contabilizada de forma coerente com população ativa, mão de obra e demografia existentes.
+- A manutenção e as compras devem passar pelo sistema econômico central.
+- As decisões militares do governo devem utilizar os mecanismos de políticas/decisões já existentes.
+- Salvar e restaurar os dados militares pelo sistema de save/load existente, com migração segura de saves antigos.
+- Implementar somente a Etapa 8. Não iniciar a Etapa 9 sem minha confirmação.
+
+REGRA DE ASSETS VISUAIS — GERAR E INTEGRAR
+Sempre que a etapa precisar de recursos visuais:
+- Utilize ferramentas de geração de imagem disponíveis no Google AI Studio, como Banana/Gemini Image, ou ferramenta equivalente disponível.
+- Gere ícones militares, símbolos de unidades, bases, recrutamento, manutenção e categorias de equipamentos conforme a interface precisar.
+- Se forem úteis, gere sprites ou ilustrações de unidades terrestres, navais e aéreas em estilo consistente com o ORBE; não use imagens genéricas como substituto permanente se houver geração disponível.
+- Produza versões e formatos adequados à engine e à resolução da interface. Gere ICO somente se o projeto tiver necessidade real de ícone Windows/desktop; para Android, use os formatos e tamanhos adequados.
+- Importe os arquivos gerados para os diretórios corretos, configure os recursos na engine e conecte-os aos componentes reais da UI.
+- Não entregue apenas assets soltos. Informe quais foram gerados, seus caminhos e onde são utilizados.
+- Não alegue ter gerado imagens se a ferramenta não estiver disponível. Nesse caso, informe a limitação e use recursos existentes ou placeholders claramente identificados.
+- Preserve os assets e visuais já aprovados. Não alterar mapa, relevo, cores, materiais, oceano ou animações de água.
+
+ESCOPO DA ETAPA 8
+
+1. ESTADO MILITAR POR PAÍS
+Criar ou ampliar, conforme a arquitetura existente, um estado militar por país contendo:
+- efetivo total e efetivo disponível;
+- unidades organizadas por ramo ou categoria;
+- pessoal ativo, reserva e recrutamento em andamento, se implementados;
+- equipamentos disponíveis, operacionais, em manutenção e obsoletos;
+- nível de treinamento/prontidão;
+- orçamento militar e custo de manutenção;
+- bases militares e capacidade logística básica;
+- histórico de mudanças essenciais.
+Use IDs estáveis e modelos de dados compatíveis com os países existentes. Não duplicar estados já existentes.
+
+2. RAMOS E TIPOS DE UNIDADES
+Implementar uma estrutura extensível para forças terrestres, navais e aéreas, de acordo com o escopo atual do jogo.
+- Definir tipos de unidade por dados/configuração, não por código duplicado para cada país.
+- Cada unidade deve ter efetivo, equipamentos necessários, custo, manutenção, treinamento, prontidão e requisitos.
+- Criar unidades iniciais com parâmetros de gameplay claramente documentados.
+- Não inventar capacidades reais específicas de países sem fonte de dados confiável. Se usar valores fictícios, identificá-los como balanceamento do jogo.
+- Não implementar combate, dano, ocupação, invasão ou resolução de guerra nesta etapa.
+
+3. RECRUTAMENTO E RESERVA
+Implementar recrutamento:
+- definir quantidade de efetivos e prazo de formação;
+- validar população disponível, capacidade de treinamento, orçamento e requisitos;
+- reduzir população civil disponível de maneira coerente com PopulationState, sem duplicar a população total;
+- atualizar efetivos gradualmente ao longo dos ticks;
+- permitir encerrar ou ajustar recrutamento quando compatível com a UI;
+- impedir recrutamento acima dos limites de população, capacidade ou regras configuradas.
+Se houver reserva, manter distinção clara entre população civil, pessoal ativo e reservistas, sem contar a mesma pessoa em mais de uma categoria.
+
+4. EQUIPAMENTOS E ESTOQUES
+Criar inventário militar de equipamentos com:
+- quantidade total;
+- quantidade operacional;
+- quantidade em manutenção;
+- quantidade obsoleta ou indisponível;
+- custo de aquisição;
+- custo de manutenção;
+- requisitos para equipar unidades.
+Equipamentos devem ser dados configuráveis com IDs estáveis. Evite duplicar o catálogo de recursos do comércio: quando houver produto correspondente no mercado da Etapa 6, reutilize sua definição ou estabeleça uma integração explícita.
+Compras devem retirar dinheiro do tesouro e adicionar equipamento somente após transação válida. Não criar equipamento ou recursos infinitos.
+
+5. MANUTENÇÃO, ORÇAMENTO E ECONOMIA
+Integrar completamente ao sistema econômico:
+- custo periódico de pessoal;
+- manutenção de equipamentos;
+- manutenção de bases;
+- treinamento e recrutamento;
+- aquisição de equipamentos;
+- orçamento militar e alocação de recursos.
+Todos os custos devem ser debitados uma única vez no tick correto, pelo sistema financeiro existente.
+- O orçamento militar deve estar conectado às despesas e ao saldo orçamentário já calculados.
+- Não criar um tesouro ou orçamento separado.
+- Não contabilizar a mesma despesa duas vezes.
+- Se o país não puder pagar, aplicar regras claras e graduais, como redução de prontidão, atraso de manutenção ou suspensão de compras, sem valores negativos inválidos.
+
+6. BASES MILITARES E CAPACIDADE
+Implementar bases militares de forma compatível com os dados geográficos existentes:
+- tipo de base;
+- capacidade de pessoal e equipamentos;
+- custo de construção/manutenção;
+- status operacional;
+- país e localização por ID geográfico existente.
+Não inventar coordenadas ou locais. Usar dados de localização já disponíveis ou exigir uma localização válida.
+Nesta etapa, bases oferecem capacidade e suporte administrativo/logístico básico. Não implementar rotas de combate, alcance de ataque ou logística de guerra completa.
+
+7. TREINAMENTO E PRONTIDÃO
+- Treinamento deve evoluir gradualmente e depender de tempo, recursos e capacidade.
+- Prontidão deve refletir treinamento, disponibilidade de equipamentos e manutenção.
+- Não permitir que unidades atinjam prontidão máxima instantaneamente sem cumprir requisitos.
+- Definir fórmulas e limites configuráveis.
+- Atualizar os valores no tick da engine, não a cada frame.
+
+8. INTERLIGAÇÃO COM DIPLOMACIA E GOVERNO
+- A diplomacia da Etapa 7 pode consultar capacidades militares agregadas para contexto de relações, apenas se necessário e sem implementar guerra.
+- Ações governamentais de recrutamento, orçamento ou construção devem usar o sistema oficial de decisões e políticas.
+- Mudanças no orçamento ou efetivo podem afetar aprovação e estabilidade por meio dos sistemas da Etapa 5, sem efeitos duplicados.
+- Acordos diplomáticos podem permitir cooperação ou treinamento somente se forem compatíveis com tratados existentes e implementados explicitamente.
+- Não criar efeitos diplomáticos fictícios ou automáticos.
+
+9. INTERFACE
+Adicionar ou integrar uma seção de Forças Armadas à interface atual:
+- efetivo ativo, reserva e recrutamento;
+- unidades por ramo/categoria;
+- equipamentos e disponibilidade;
+- orçamento, manutenção e custos;
+- bases e capacidade;
+- treinamento e prontidão;
+- ações disponíveis e requisitos.
+Use os assets gerados e componentes existentes. Mantenha o HUD e as telas atuais; não refaça a interface inteira.
+
+10. HISTÓRICO E EXPLICAÇÕES
+Registrar ações militares administrativas importantes:
+- recrutamento iniciado/concluído/cancelado;
+- compra de equipamento;
+- manutenção realizada ou atrasada;
+- criação ou encerramento de unidade;
+- construção/expansão de base;
+- alteração de orçamento.
+Mensagens e alertas devem corresponder a eventos reais e explicar custos e efeitos.
+
+11. SAVE/LOAD, DADOS E PERFORMANCE
+- Persistir efetivos, unidades, equipamentos, recrutamento, manutenção, bases e dados essenciais.
+- Implementar migração segura para saves anteriores à Etapa 8.
+- Validar IDs, capacidades, dados ausentes e valores inválidos.
+- Usar estruturas eficientes e atualizações por tick.
+- Garantir determinismo para o mesmo estado e seed.
+- Evitar instanciar objetos ou recalcular todos os dados militares a cada frame.
+
+12. TESTES OBRIGATÓRIOS
+Criar ou atualizar testes para:
+- população civil + pessoal militar sem duplicação;
+- limites de recrutamento e capacidade;
+- progresso de formação por tick;
+- estoque de equipamento e requisitos das unidades;
+- transações e débitos de manutenção sem duplicação;
+- orçamento militar integrado ao saldo fiscal;
+- país sem dinheiro e comportamento de manutenção atrasada;
+- bases com localização válida e capacidade;
+- treinamento e prontidão;
+- integração com governo, políticas, economia, população, diplomacia e sistema político;
+- save/load e migração de saves anteriores;
+- execução uma única vez por tick;
+- regressão das Etapas 1 a 7.
+
+13. LIMITES DESTA ETAPA
+Não implementar nesta etapa:
+- guerra ou declaração de guerra;
+- combate tático ou estratégico;
+- dano, baixas, destruição ou ocupação;
+- invasões, conquistas territoriais ou anexações;
+- sistema completo de logística militar em rotas;
+- armas nucleares ou resolução de conflitos.
+Esses sistemas devem ficar para etapas futuras, sem deixar estruturas quebradas ou falsas funcionalidades.
+
+14. PRESERVAÇÃO DO PROJETO
+É proibido:
+- migrar de engine, linguagem ou arquitetura sem autorização;
+- criar sistemas duplicados de país, população, economia, orçamento, governo ou diplomacia;
+- substituir o mapa interativo por imagem estática;
+- remover ou simplificar funcionalidades anteriores;
+- alterar o workflow do GitHub Actions ou o processo de build;
+- modificar relevo, atlas, cores aprovadas, materiais, oceano ou animações de água;
+- substituir assets aprovados sem autorização;
+- iniciar a Etapa 9 antes da confirmação do usuário.
+
+PROCESSO DE EXECUÇÃO
+1. Inspecione o projeto real e localize os sistemas das Etapas 1 a 7.
+2. Apresente um plano técnico curto indicando os estados e arquivos que serão reutilizados.
+3. Implemente a Etapa 8 diretamente no projeto.
+4. Integre forças armadas ao estado central e ao ciclo real da engine.
+5. Gere, importe e integre os assets visuais necessários usando ferramentas disponíveis, como Banana/Gemini Image; informe limitações reais.
+6. Compile e execute os testes disponíveis.
+7. Corrija os erros introduzidos.
+8. Informe arquivos alterados, sistemas integrados, assets gerados/importados e resultados reais de build/testes. Não declare build/testes aprovados se não foram executados.
+9. Pare ao concluir a Etapa 8 e aguarde minha confirmação antes de iniciar a Etapa 9.
+
+CRITÉRIO DE CONCLUSÃO
+A Etapa 8 só estará concluída quando unidades, efetivos, recrutamento, equipamentos, manutenção, treinamento e bases funcionarem na simulação real; estiverem conectados aos estados econômicos, populacionais, governamentais e diplomáticos existentes; persistirem corretamente; tiverem UI e assets integrados; e passarem pelos testes sem regressões.

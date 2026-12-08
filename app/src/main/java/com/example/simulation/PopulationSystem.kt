@@ -482,22 +482,27 @@ class PopulationSystem(
             val actualUnempRate = if (nextLaborForce > 0L) nextUnemployed.toDouble() / nextLaborForce.toDouble() else 0.0
 
             // 5) Living Standard (0..100) & Poverty Rate (0..100%) — non-circular, smooth, bounded
+            val tradeSocial = TradeSystem.computeSocialModifiers(country.trade)
             val nextGdpPerCapitaThousands = computeGdpPerCapitaThousands(econ.gdp, max(1L, nextTotal))
-            val targetLiving = computeTargetLivingStandard(
-                gdpPerCapitaThousands = nextGdpPerCapitaThousands,
-                employmentRate = actualEmpRate,
-                inflationRate = econ.inflationRate,
-                healthIndex = nextHealth,
-                educationIndex = nextEducation
-            )
+            val targetLiving = (
+                computeTargetLivingStandard(
+                    gdpPerCapitaThousands = nextGdpPerCapitaThousands,
+                    employmentRate = actualEmpRate,
+                    inflationRate = econ.inflationRate,
+                    healthIndex = nextHealth,
+                    educationIndex = nextEducation
+                ) + tradeSocial.livingStandardDelta
+                ).coerceIn(PopulationConfig.INDEX_MIN, PopulationConfig.INDEX_MAX)
             val nextLiving = stepBounded(cur.livingStandardIndex, targetLiving, 0.10, PopulationConfig.MAX_SOCIAL_INDEX_DELTA_PER_MONTH)
                 .coerceIn(PopulationConfig.INDEX_MIN, PopulationConfig.INDEX_MAX)
 
-            val targetPoverty = computeTargetPovertyRate(
-                livingStandard = nextLiving,
-                unemploymentRate = actualUnempRate,
-                inflationRate = econ.inflationRate
-            )
+            val targetPoverty = (
+                computeTargetPovertyRate(
+                    livingStandard = nextLiving,
+                    unemploymentRate = actualUnempRate,
+                    inflationRate = econ.inflationRate
+                ) + tradeSocial.povertyRateDelta
+                ).coerceIn(PopulationConfig.INDEX_MIN, PopulationConfig.INDEX_MAX)
             val nextPoverty = stepBounded(cur.povertyRate, targetPoverty, 0.10, PopulationConfig.MAX_POVERTY_DELTA_PER_MONTH)
                 .coerceIn(PopulationConfig.INDEX_MIN, PopulationConfig.INDEX_MAX)
 

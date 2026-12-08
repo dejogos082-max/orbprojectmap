@@ -31,6 +31,7 @@ class SimulationEngine(
         register(GovernmentSystem())
         register(PopulationSystem())
         register(PoliticalSystem())
+        register(TradeSystem())
     },
     private val onAutosaveRequested: (GameState) -> Unit = {}
 ) {
@@ -55,6 +56,7 @@ class SimulationEngine(
             latestDocument = doc
             processedDecisionKeys.clear()
             val countriesMap = buildCountryMap(doc, existing = emptyMap(), playerCountryId = null)
+            val initialWorldMarket = TradeSystem.createInitialWorldMarket(countriesMap)
             accumulatorSec = 0.0
             ticksSinceLastAutosave = 0L
             hasUnsavedChanges = false
@@ -69,7 +71,8 @@ class SimulationEngine(
                 tickCount = 0L,
                 lastProcessedYearMonth = SimCalendarDate.INITIAL.yearMonthKey,
                 initialDataVersion = SimulationConfig.INITIAL_DATA_VERSION,
-                countries = countriesMap
+                countries = countriesMap,
+                worldMarket = initialWorldMarket
             )
         }
     }
@@ -81,6 +84,11 @@ class SimulationEngine(
             val synced = buildCountryMap(doc, existing = savedState.countries, playerCountryId = savedState.playerCountryId)
             val validPlayer = savedState.playerCountryId?.takeIf { synced.containsKey(it) }
             val validSelected = savedState.selectedCountryId?.takeIf { synced.containsKey(it) }
+            val syncedWorld = if (savedState.worldMarket.commodities.any { it.globalSupply > 0.0 || it.globalDemand > 0.0 }) {
+                TradeSystem.sanitizeWorldMarket(savedState.worldMarket, savedState.lastProcessedYearMonth)
+            } else {
+                TradeSystem.createInitialWorldMarket(synced, savedState.lastProcessedYearMonth)
+            }
             accumulatorSec = 0.0
             ticksSinceLastAutosave = 0L
             hasUnsavedChanges = false
@@ -88,7 +96,8 @@ class SimulationEngine(
                 saveVersion = SimulationConfig.CURRENT_SAVE_VERSION,
                 playerCountryId = validPlayer,
                 selectedCountryId = validSelected,
-                countries = synced
+                countries = synced,
+                worldMarket = syncedWorld
             )
         }
     }
@@ -102,7 +111,12 @@ class SimulationEngine(
             latestDocument = doc
             val current = _gameState.value
             val merged = buildCountryMap(doc, existing = current.countries, playerCountryId = current.playerCountryId)
-            _gameState.value = current.copy(countries = merged)
+            val nextWorld = if (current.worldMarket.commodities.any { it.globalSupply > 0.0 || it.globalDemand > 0.0 }) {
+                TradeSystem.sanitizeWorldMarket(current.worldMarket, current.lastProcessedYearMonth)
+            } else {
+                TradeSystem.createInitialWorldMarket(merged, current.lastProcessedYearMonth)
+            }
+            _gameState.value = current.copy(countries = merged, worldMarket = nextWorld)
         }
     }
 
@@ -230,17 +244,25 @@ class SimulationEngine(
                         population = freshPop
                     )
                     val reconciledEcon = GovernmentSystem.reconcileEconomyPreview(c.economy, freshGov)
+                    val freshTrade = TradeSystem.createFallbackTradeState(
+                        countryId = id,
+                        economy = reconciledEcon,
+                        government = freshGov,
+                        initialYearMonth = SimCalendarDate.INITIAL.yearMonthKey
+                    )
                     rebuilt[id] = c.copy(
                         isPlayerCountry = isPlayer,
                         population = freshPop.totalPopulation,
                         economy = reconciledEcon,
                         government = freshGov,
-                        populationState = freshPop
+                        populationState = freshPop,
+                        trade = freshTrade
                     )
                 }
                 rebuilt
             }
 
+            val freshWorldMarket = TradeSystem.createInitialWorldMarket(freshCountries)
             val fresh = GameState(
                 saveVersion = SimulationConfig.CURRENT_SAVE_VERSION,
                 matchId = UUID.randomUUID().toString(),
@@ -252,7 +274,8 @@ class SimulationEngine(
                 tickCount = 0L,
                 lastProcessedYearMonth = SimCalendarDate.INITIAL.yearMonthKey,
                 initialDataVersion = SimulationConfig.INITIAL_DATA_VERSION,
-                countries = freshCountries
+                countries = freshCountries,
+                worldMarket = freshWorldMarket
             )
             _gameState.value = fresh
             fresh
@@ -517,6 +540,79 @@ class SimulationEngine(
                         message = "Prioridade ajustada para ${request.priority.labelPt}."
                     )
                 }
+
+                is PresidentialDecisionRequest.SetCommodityTradeStance -> {
+                    val commodity = NationalResourceType.fromStableIdOrName(request.commodityId)
+                        ?: return@synchronized PresidentialDecisionFeedback(
+                            id = fbId,
+                            success = false,
+                            title = "Produto inválido",
+                            message = "Identificador de commodity desconhecido."
+                        )
+                    val curMarket = playerCountry.trade.marketFor(commodity)
+                    if (curMarket.stance == request.stance) {
+                        return@synchronized PresidentialDecisionFeedback(
+                            id = fbId,
+                            success = false,
+                            title = commodity.labelPt,
+                            message = "Postura comercial já definida como ${request.stance.shortLabelPt}."
+                        )
+                    }
+
+                    recordDecisionKey(request.decisionKey)
+                    val nextMarkets = playerCountry.trade.markets.map { m ->
+                        if (m.type == commodity) m.copy(stance = request.stance) else m
+                    }
+                    val nextTrade = playerCountry.trade.copy(markets = nextMarkets)
+                    val updatedMap = LinkedHashMap(current.countries)
+                    updatedMap[playerId] = playerCountry.copy(trade = nextTrade)
+                    val next = current.copy(countries = updatedMap)
+                    _gameState.value = next
+                    hasUnsavedChanges = false
+                    ticksSinceLastAutosave = 0L
+                    stateToAutosave = next
+
+                    val warning = if (request.stance == TradeStance.PRIORITIZE_EXPORT && commodity.isEssential) {
+                        " Aviso: reserva essencial reduzida para 0,5 mês."
+                    } else ""
+                    PresidentialDecisionFeedback(
+                        id = fbId,
+                        success = true,
+                        title = "Comércio · ${commodity.labelPt}",
+                        message = "Postura alterada para ${request.stance.shortLabelPt}.$warning"
+                    )
+                }
+
+                is PresidentialDecisionRequest.SetTradeTariffRate -> {
+                    val clamped = if (request.tariffRate.isFinite()) {
+                        request.tariffRate.coerceIn(TradeConfig.MIN_TARIFF_RATE, TradeConfig.MAX_TARIFF_RATE)
+                    } else TradeConfig.DEFAULT_TARIFF_RATE
+                    if (kotlin.math.abs(playerCountry.trade.tariffRate - clamped) < 0.0005) {
+                        return@synchronized PresidentialDecisionFeedback(
+                            id = fbId,
+                            success = false,
+                            title = "Tarifa comercial",
+                            message = "A alíquota já está em ${EconomyConfig.formatPercent(clamped)}."
+                        )
+                    }
+
+                    recordDecisionKey(request.decisionKey)
+                    val nextTrade = playerCountry.trade.copy(tariffRate = clamped)
+                    val updatedMap = LinkedHashMap(current.countries)
+                    updatedMap[playerId] = playerCountry.copy(trade = nextTrade)
+                    val next = current.copy(countries = updatedMap)
+                    _gameState.value = next
+                    hasUnsavedChanges = false
+                    ticksSinceLastAutosave = 0L
+                    stateToAutosave = next
+
+                    PresidentialDecisionFeedback(
+                        id = fbId,
+                        success = true,
+                        title = "Tarifa comercial atualizada",
+                        message = "Nova alíquota de ${EconomyConfig.formatPercent(clamped)} aplicada às próximas importações."
+                    )
+                }
             }
         }
 
@@ -618,12 +714,31 @@ class SimulationEngine(
                     isPlayer = isPlayer
                 )
                 val syncedPop = PopulationSystem.sanitizePopulation(prev.populationState)
+                val syncedTrade = TradeSystem.sanitizeTradeState(
+                    raw = if (prev.trade.continent.isBlank() && country.continent.isNotBlank()) {
+                        val (lonDeg, latDeg) = com.example.geo.GeoMath.invert(
+                            com.example.geo.GeoMath.DEFAULT_K,
+                            com.example.geo.GeoMath.DEFAULT_DX,
+                            com.example.geo.GeoMath.DEFAULT_DY,
+                            country.labelX,
+                            country.labelY
+                        )
+                        prev.trade.copy(
+                            geoLat = if (latDeg.isFinite()) latDeg.toDouble().coerceIn(-89.0, 89.0) else country.lat.toDouble(),
+                            geoLon = if (lonDeg.isFinite()) lonDeg.toDouble().coerceIn(-180.0, 180.0) else 0.0,
+                            continent = country.continent
+                        )
+                    } else prev.trade,
+                    economy = prev.economy,
+                    government = syncedGov
+                )
                 map[country.id] = prev.copy(
                     displayName = country.name,
                     isPlayerCountry = isPlayer,
                     population = syncedPop.totalPopulation,
                     government = syncedGov,
-                    populationState = syncedPop
+                    populationState = syncedPop,
+                    trade = syncedTrade
                 )
             } else {
                 val flags = HashSet<String>(2).apply {
@@ -642,6 +757,11 @@ class SimulationEngine(
                     population = initialPop
                 )
                 val reconciledEcon = GovernmentSystem.reconcileEconomyPreview(initialEcon, initialGov)
+                val initialTrade = TradeSystem.createInitialTradeState(
+                    country = country,
+                    economy = reconciledEcon,
+                    government = initialGov
+                )
                 map[country.id] = CountrySimState(
                     countryId = country.id,
                     displayName = country.name,
@@ -651,7 +771,8 @@ class SimulationEngine(
                     flags = flags,
                     economy = reconciledEcon,
                     government = initialGov,
-                    populationState = initialPop
+                    populationState = initialPop,
+                    trade = initialTrade
                 )
             }
         }

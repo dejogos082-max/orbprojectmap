@@ -60,7 +60,7 @@ class OrbeSimulationAndEconomyTest {
             assertNotNull("Country ${c.id} missing from GameState", sim)
             assertFalse(sim!!.isPlayerCountry)
             assertTrue("Initial GDP must be positive finite", sim.economy.gdp.isFinite() && sim.economy.gdp > 0.0)
-            assertTrue("Initial resources populated", sim.economy.resources.size == 3)
+            assertEquals("Initial 5 unified commodities populated", com.example.simulation.NationalResourceType.entries.size, sim.economy.resources.size)
         }
     }
 

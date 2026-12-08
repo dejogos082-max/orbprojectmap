@@ -1,0 +1,163 @@
+ORBE — ETAPA 7
+DIPLOMACIA E RELAÇÕES INTERNACIONAIS
+PROMPT PARA GOOGLE AI STUDIO
+
+OBJETIVO
+Implementar a Etapa 7 no projeto ORBE existente, adicionando um sistema de diplomacia e relações internacionais entre países. O sistema deve estar integrado à simulação real da engine e aos sistemas das Etapas 1 a 6: núcleo, economia, atlas geográfico, governo/políticas, população/sociedade, sistema político/aprovação e comércio/mercado mundial.
+
+REGRA FUNDAMENTAL — TODAS AS ETAPAS INTERLIGADAS NA ENGINE
+O ORBE deve continuar sendo uma simulação única e coerente.
+- Inspecione o código real antes de alterar qualquer coisa.
+- Reutilize GameState, IDs de países, estados econômicos, políticos, sociais, comerciais e serviços existentes.
+- Não crie cópias paralelas de países, economia, população, governo ou mercado.
+- Integre a diplomacia ao ciclo oficial de simulação e ao sistema de eventos/decisões já existente.
+- Toda alteração diplomática deve atualizar o estado central e ser refletida pelos sistemas dependentes apropriados.
+- Aplicar efeitos uma única vez por tick/transação; evitar duplicação, loops e valores inconsistentes.
+- Salvar e restaurar os dados diplomáticos no sistema de save/load existente, com migração segura dos saves antigos.
+- Implementar somente a Etapa 7. Não iniciar a Etapa 8 sem minha confirmação.
+
+REGRA DE ASSETS VISUAIS — GERAR, IMPORTAR E INTEGRAR
+Sempre que esta etapa precisar de recursos visuais, não se limite a placeholders ou instruções textuais:
+- Use ferramentas de geração de imagem disponíveis no Google AI Studio, como Banana/Gemini Image, ou ferramenta equivalente disponível, para criar os assets necessários.
+- Gerar ícones de relações diplomáticas, acordos, embaixadas, alianças, negociações, confiança, tensão e status diplomático, conforme a UI realmente precisar.
+- Criar variações consistentes, com estilo visual compatível com o ORBE.
+- Exportar nos formatos e tamanhos apropriados ao projeto; gerar ICO apenas se o projeto precisar de ícone Windows/desktop, e formatos Android adequados se necessário.
+- Se forem necessários materiais, texturas, bandeiras ou fundos, gerar apenas os recursos pertinentes e respeitar licenças e direitos de uso.
+- Importar os arquivos gerados para os diretórios corretos, configurar importação/recursos na engine e utilizá-los na interface real.
+- Não entregar apenas imagens soltas. Confirmar quais assets foram gerados, onde foram integrados e quais componentes os utilizam.
+- Se uma ferramenta de geração não estiver disponível, não alegue que gerou imagens; use recursos existentes ou placeholders temporários claramente identificados e informe a limitação.
+- Não substituir nem modificar assets já aprovados sem autorização.
+
+ESCOPO DA ETAPA 7
+
+1. ESTADO DIPLOMÁTICO BILATERAL
+Criar um estado diplomático por par de países, usando IDs estáveis:
+- relação diplomática ou opinião bilateral, com escala e limites definidos;
+- nível de confiança;
+- tensão diplomática;
+- status de relacionamento;
+- histórico resumido de ações e mudanças;
+- data/período da última atualização.
+As relações podem ser assimétricas quando fizer sentido: A pode ter opinião diferente de B. Evite armazenar duplicatas inconsistentes; documente como os dois sentidos são representados.
+
+2. STATUS E RELAÇÕES
+Implementar estados diplomáticos básicos, conforme a arquitetura permitir:
+- sem relação formal / relação normal;
+- relação cordial;
+- relação tensa;
+- parceria ou acordo ativo;
+- aliança formal, se criada por decisão válida.
+Definir transições claras, requisitos, custos e efeitos. Não atribuir automaticamente alianças ou tratados sem ação ou evento fundamentado.
+
+3. AÇÕES DIPLOMÁTICAS
+Adicionar ações diplomáticas disponíveis ao jogador, por exemplo:
+- estabelecer ou melhorar relações;
+- enviar proposta de acordo;
+- aceitar, rejeitar ou cancelar proposta;
+- negociar parceria;
+- propor pacto de não agressão;
+- formar ou encerrar aliança;
+- reduzir tensão ou reparar relações.
+Cada ação deve ter requisitos, custo quando aplicável, prazo de resposta, resultado e registro histórico. Não permitir que uma proposta seja aceita por um país sem que exista uma proposta válida e compatível.
+
+4. ACORDOS E TRATADOS
+Criar estrutura de acordo com:
+- ID único;
+- países signatários;
+- tipo;
+- data de início e duração, quando aplicável;
+- condições e efeitos;
+- status: proposta, ativo, expirado, cancelado ou rejeitado;
+- regras de encerramento e consequências.
+Começar com acordos simples e testáveis, como parceria comercial, cooperação econômica e pacto de não agressão. Não implementar sistemas militares ou de guerra completos nesta etapa.
+
+5. INTEGRAÇÃO COM COMÉRCIO E ECONOMIA
+Conectar acordos diplomáticos ao comércio da Etapa 6:
+- acordos comerciais podem reduzir tarifas ou custos configurados, apenas se o sistema de comércio já suportar esses parâmetros;
+- acordos podem melhorar confiança e facilitar transações dentro dos limites existentes;
+- encerramento ou deterioração de relações pode afetar acordos por regras explícitas;
+- todos os custos, receitas e tarifas devem passar pelo sistema econômico central.
+Não criar dinheiro, comércio ou tarifas em uma economia paralela. Evitar contabilização duplicada.
+
+6. INTEGRAÇÃO COM GOVERNO E SISTEMA POLÍTICO
+- Decisões diplomáticas devem ser registradas no governo do país.
+- Custos de ações devem afetar o tesouro pelo sistema financeiro existente.
+- Resultados diplomáticos podem afetar aprovação popular e estabilidade de forma gradual, somente através dos sistemas oficiais da Etapa 5.
+- Políticas públicas já existentes podem influenciar prioridades diplomáticas se houver dados compatíveis.
+- Não aplicar efeitos políticos duplicados nem alterar diretamente indicadores sem passar pelos mecanismos centrais.
+
+7. NEGOCIAÇÃO E IA DOS PAÍSES
+Implementar comportamento básico e determinístico para países controlados pela simulação:
+- avaliar propostas com base em relações, confiança, benefícios, custos e condições;
+- aceitar, rejeitar ou apresentar contraproposta apenas quando a regra estiver definida;
+- evitar decisões aleatórias sem seed ou explicação;
+- garantir que países sem dados suficientes usem regras padrão documentadas.
+Não usar APIs online ou serviços de IA externos durante a simulação. A lógica deve ser local, eficiente e reproduzível.
+
+8. EVENTOS E NOTIFICAÇÕES
+Registrar eventos diplomáticos relevantes:
+- proposta enviada/recebida;
+- acordo assinado, recusado, expirado ou cancelado;
+- relação melhorada ou deteriorada;
+- alteração de status diplomático.
+Notificações devem ser derivadas de eventos reais, sem mensagens falsas. Integrar ao sistema de eventos/notificações existente, se houver.
+
+9. INTERFACE
+Adicionar ou integrar painel diplomático ao UI atual:
+- lista de países e relações;
+- indicadores de confiança e tensão;
+- ações disponíveis e seus requisitos;
+- propostas pendentes;
+- acordos ativos;
+- histórico diplomático;
+- explicação dos fatores que alteraram uma relação.
+Usar componentes existentes e os assets visuais gerados. Manter o HUD atual e não remover telas ou controles.
+
+10. DADOS, SAVE/LOAD E PERFORMANCE
+- Salvar relações bilaterais, propostas, tratados ativos e histórico essencial.
+- Migrar saves anteriores sem corromper dados.
+- Validar países removidos, IDs inválidos, propostas duplicadas e acordos inconsistentes.
+- Evitar atualizar todas as relações a cada frame; usar ticks e atualizações incrementais.
+- Usar estruturas eficientes para muitos países.
+- Manter resultados determinísticos para o mesmo estado e seed.
+
+11. TESTES OBRIGATÓRIOS
+Criar ou atualizar testes para:
+- representação bilateral e assimétrica;
+- limites dos indicadores;
+- criação, aceitação, rejeição e expiração de propostas;
+- validação de signatários e requisitos;
+- assinatura, cancelamento e expiração de tratados;
+- integração com custos/tesouro;
+- integração com comércio e tarifas sem duplicação;
+- efeitos em aprovação/estabilidade através dos sistemas oficiais;
+- execução correta no tick;
+- save/load e migração de saves anteriores;
+- comportamento determinístico dos países simulados;
+- países ou dados incompletos;
+- regressão das Etapas 1 a 6.
+
+12. PRESERVAÇÃO DO PROJETO
+É proibido:
+- migrar de engine, linguagem ou arquitetura sem autorização;
+- criar sistemas duplicados de país, economia, comércio, governo ou população;
+- substituir o mapa interativo por imagem estática;
+- remover ou simplificar funcionalidades anteriores;
+- alterar o workflow do GitHub Actions ou processo de build;
+- alterar relevo, atlas, cores aprovadas, materiais, oceano ou animações de água;
+- modificar assets aprovados sem autorização;
+- implementar antecipadamente as Etapas 8 a 12.
+
+PROCESSO DE EXECUÇÃO
+1. Inspecione o projeto e localize os sistemas reais das Etapas 1 a 6.
+2. Apresente um plano técnico curto, citando os arquivos/sistemas existentes que serão reutilizados.
+3. Implemente a Etapa 7 diretamente no projeto.
+4. Conecte diplomacia ao estado central e ao ciclo real da engine.
+5. Gere, importe e integre os assets visuais necessários usando ferramentas disponíveis; não afirme geração se não foi realizada.
+6. Compile e execute os testes disponíveis.
+7. Corrija os erros introduzidos.
+8. Informe arquivos alterados, sistemas interligados, assets criados/integrados e resultados reais de build/testes.
+9. Pare após concluir a Etapa 7 e aguarde minha confirmação antes da Etapa 8.
+
+CRITÉRIO DE CONCLUSÃO
+A Etapa 7 só estará concluída quando as relações bilaterais, propostas e tratados funcionarem na simulação real; estiverem integrados aos sistemas econômicos, comerciais, governamentais e políticos já existentes; persistirem corretamente; tiverem UI e assets integrados; e passarem pelos testes sem regressões.

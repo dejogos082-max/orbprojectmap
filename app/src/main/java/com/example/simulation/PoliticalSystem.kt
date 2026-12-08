@@ -336,8 +336,10 @@ class PoliticalSystem : SimTickSystem {
             val livMiddle = (living - 56.0) * 0.012 - max(0.0, poverty - 22.0) * 0.008
             val livProd = 0.0
 
-            // Factor G: Fiscal discipline / debt signal (matters directly to Productive Sector)
-            val fiscalProd = -deficitRatio * 3.8 - excessDebt * 1.6 + minOf(surplusRatio * 1.5, 0.25)
+            // Factor G: Fiscal discipline / debt signal + Stage 6 trade competitiveness (non-duplicative)
+            val tradePol = TradeSystem.computePoliticalModifiers(country.trade, econ.gdp)
+            val fiscalProd = -deficitRatio * 3.8 - excessDebt * 1.6 + minOf(surplusRatio * 1.5, 0.25) +
+                tradePol.productiveCompetitivenessDelta
 
             // Gentle mean-reversion damping prevents runaway saturation at 0 or 100
             val dampWorkers = (55.0 - cur.groupApprovals.workers) * 0.026
@@ -345,10 +347,12 @@ class PoliticalSystem : SimTickSystem {
             val dampProd = (57.0 - cur.groupApprovals.productiveSector) * 0.026
 
             val rawWorkersDelta = (
-                inflWorkers + empWorkers + growthWorkers + taxWorkers + servWorkers + livWorkers + policyWorkers + dampWorkers
+                inflWorkers + empWorkers + growthWorkers + taxWorkers + servWorkers + livWorkers +
+                    tradePol.supplySecurityDelta + policyWorkers + dampWorkers
                 ).coerceIn(-PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH, PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH)
             val rawMiddleDelta = (
-                inflMiddle + empMiddle + growthMiddle + taxMiddle + servMiddle + livMiddle + policyMiddle + dampMiddle
+                inflMiddle + empMiddle + growthMiddle + taxMiddle + servMiddle + livMiddle +
+                    tradePol.supplySecurityDelta * 0.5 + policyMiddle + dampMiddle
                 ).coerceIn(-PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH, PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH)
             val rawProdDelta = (
                 inflProd + empProd + growthProd + taxProd + servProd + fiscalProd + policyProductive + dampProd
@@ -532,6 +536,17 @@ class PoliticalSystem : SimTickSystem {
                             labelPt = "Tensão social (emprego e pobreza)",
                             target = PoliticalMetricTarget.STABILITY,
                             impact = stabSocialTension,
+                            yearMonth = yearMonth
+                        )
+                    )
+                }
+                if (tradePol.factorLabelPt != null && abs(tradePol.factorImpact) >= PoliticalConfig.MIN_VISIBLE_FACTOR_ABS) {
+                    add(
+                        PoliticalFactorImpact(
+                            factorKey = "trade_market",
+                            labelPt = tradePol.factorLabelPt,
+                            target = PoliticalMetricTarget.APPROVAL,
+                            impact = tradePol.factorImpact,
                             yearMonth = yearMonth
                         )
                     )

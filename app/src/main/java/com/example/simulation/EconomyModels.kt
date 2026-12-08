@@ -79,10 +79,61 @@ object EconomyConfig {
     }
 }
 
-enum class NationalResourceType(val labelPt: String, val unitLabel: String, val baseUnitValueMillions: Double) {
-    ENERGY("Energia", "un", 0.45),
-    MINERALS("Minerais", "un", 0.38),
-    FOOD("Alimentos", "un", 0.30)
+enum class NationalResourceType(
+    val stableId: String,
+    val labelPt: String,
+    val categoryPt: String,
+    val unitLabel: String,
+    val baseUnitValueMillions: Double,
+    val isEssential: Boolean
+) {
+    ENERGY(
+        stableId = "commodity_energy",
+        labelPt = "Energia",
+        categoryPt = "Essencial",
+        unitLabel = "un",
+        baseUnitValueMillions = 0.45,
+        isEssential = true
+    ),
+    MINERALS(
+        stableId = "commodity_minerals",
+        labelPt = "Minerais",
+        categoryPt = "Primário",
+        unitLabel = "un",
+        baseUnitValueMillions = 0.38,
+        isEssential = false
+    ),
+    FOOD(
+        stableId = "commodity_food",
+        labelPt = "Alimentos",
+        categoryPt = "Essencial",
+        unitLabel = "un",
+        baseUnitValueMillions = 0.30,
+        isEssential = true
+    ),
+    MANUFACTURED(
+        stableId = "commodity_manufactured",
+        labelPt = "Manufaturados",
+        categoryPt = "Industrial",
+        unitLabel = "un",
+        baseUnitValueMillions = 0.62,
+        isEssential = false
+    ),
+    TECHNOLOGY(
+        stableId = "commodity_technology",
+        labelPt = "Tecnologia",
+        categoryPt = "Avançado",
+        unitLabel = "un",
+        baseUnitValueMillions = 0.95,
+        isEssential = false
+    );
+
+    companion object {
+        fun fromStableIdOrName(raw: String?): NationalResourceType? {
+            if (raw.isNullOrBlank()) return null
+            return entries.firstOrNull { it.stableId == raw || it.name == raw }
+        }
+    }
 }
 
 data class ResourceState(

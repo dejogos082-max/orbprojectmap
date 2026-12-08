@@ -164,4 +164,27 @@
     <string name="pol_factors_title">Principais fatores recentes</string>
     <string name="pol_factors_empty">Avance para o próximo mês para visualizar os fatores calculados.</string>
     <string name="pol_history_title">Histórico político</string>
+
+    <!-- Etapa 6: Comércio, Mercado Mundial, Importação e Exportação -->
+    <string name="tab_country_trade">Comércio</string>
+    <string name="trade_balance_label">Balança comercial</string>
+    <string name="trade_exports_short">Exportações</string>
+    <string name="trade_imports_short">Importações</string>
+    <string name="trade_logistics_label">Logística</string>
+    <string name="trade_shortage_short">escassez</string>
+    <string name="trade_surplus_short">excedente</string>
+    <string name="trade_tariff_label">Tarifa comercial (importação)</string>
+    <string name="trade_tariff_high_hint">Tarifa alta eleva custo interno e inflação.</string>
+    <string name="trade_tariff_balanced_hint">Incide sobre importações e compõe receita fiscal.</string>
+    <string name="trade_apply_tariff">Aplicar</string>
+    <string name="trade_products_title">Produtos e mercado</string>
+    <string name="trade_world_ref_hint">Toque para ver histórico</string>
+    <string name="trade_price_dom_short">Nac.</string>
+    <string name="trade_price_world_short">Mund.</string>
+    <string name="trade_price_history_title">Histórico de preços</string>
+    <string name="trade_history_empty">Avance para o próximo mês para comparar preços nacional e mundial.</string>
+    <string name="trade_partners_title">Principais parceiros comerciais</string>
+    <string name="trade_partners_empty">Nenhuma transação internacional liquidada neste período.</string>
+    <string name="trade_log_title">Eventos de preço e transações</string>
+    <string name="trade_log_empty">As transações e causas de variação de preço aparecerão após o ciclo mensal.</string>
 </resources>

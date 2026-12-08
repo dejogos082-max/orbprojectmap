@@ -215,6 +215,7 @@ class SaveGameRepository(private val context: Context) {
                 countriesArr.put(serializeCountry(c))
             }
             put("countries", countriesArr)
+            put("world_market", TradeSaveCodec.serializeWorldMarket(state.worldMarket))
         }
         val payloadRaw = payload.toString()
         val crc = CRC32().apply { update(payloadRaw.toByteArray(Charsets.UTF_8)) }.value
@@ -236,6 +237,7 @@ class SaveGameRepository(private val context: Context) {
         put("economy", serializeEconomy(c.economy))
         put("government", serializeGovernment(c.government))
         put("population_state", serializePopulation(c.populationState))
+        put("trade", TradeSaveCodec.serializeCountryTrade(c.trade))
     }
 
     private fun serializePopulation(p: PopulationState): JSONObject = JSONObject().apply {
@@ -543,6 +545,32 @@ class SaveGameRepository(private val context: Context) {
                 )
             }
 
+            // Stage 1..5 -> Stage 6 migration: hydrate TradeState cleanly preserving saved economy & geo
+            val tradeObj = if (saveVersion >= 6) obj.optJSONObject("trade") else null
+            val tradeState = if (tradeObj != null) {
+                TradeSaveCodec.deserializeCountryTrade(
+                    countryId = id,
+                    obj = tradeObj,
+                    economy = economy,
+                    government = government,
+                    fallbackLastYm = lastProcessedYm
+                )
+            } else if (geoCountry != null) {
+                TradeSystem.createInitialTradeState(
+                    country = geoCountry,
+                    economy = economy,
+                    government = government,
+                    initialYearMonth = lastProcessedYm
+                )
+            } else {
+                TradeSystem.createFallbackTradeState(
+                    countryId = id,
+                    economy = economy,
+                    government = government,
+                    initialYearMonth = lastProcessedYm
+                )
+            }
+
             countriesMap[id] = CountrySimState(
                 countryId = id,
                 displayName = name,
@@ -552,8 +580,16 @@ class SaveGameRepository(private val context: Context) {
                 flags = flags,
                 economy = economy,
                 government = government,
-                populationState = populationState
+                populationState = populationState,
+                trade = tradeState
             )
+        }
+
+        val worldMarketObj = if (saveVersion >= 6) payload.optJSONObject("world_market") else null
+        val worldMarket = if (worldMarketObj != null) {
+            TradeSaveCodec.deserializeWorldMarket(worldMarketObj, fallbackYearMonth = lastProcessedYm)
+        } else {
+            TradeSystem.createInitialWorldMarket(countriesMap, initialYearMonth = lastProcessedYm)
         }
 
         return GameState(
@@ -568,7 +604,8 @@ class SaveGameRepository(private val context: Context) {
             lastProcessedYearMonth = lastProcessedYm,
             initialDataVersion = dataVersion,
             lastSavedAtEpochMs = lastSavedMs,
-            countries = countriesMap
+            countries = countriesMap,
+            worldMarket = worldMarket
         )
     }
 
@@ -608,23 +645,31 @@ class SaveGameRepository(private val context: Context) {
             )
         } else ExpenseBreakdown()
 
-        val resources = ArrayList<ResourceState>(3)
+        val resourcesByType = LinkedHashMap<NationalResourceType, ResourceState>(NationalResourceType.entries.size)
         val resArr = obj.optJSONArray("resources")
         if (resArr != null) {
             for (i in 0 until resArr.length()) {
                 val r = resArr.optJSONObject(i) ?: continue
-                val type = runCatching { NationalResourceType.valueOf(r.optString("type")) }.getOrNull() ?: continue
-                resources.add(
-                    ResourceState(
-                        type = type,
-                        stock = finiteOr(r.optDouble("stock", 0.0), 0.0).coerceAtLeast(0.0),
-                        monthlyProduction = finiteOr(r.optDouble("prod", 0.0), 0.0).coerceAtLeast(0.0),
-                        monthlyConsumption = finiteOr(r.optDouble("cons", 0.0), 0.0).coerceAtLeast(0.0),
-                        baseUnitValue = finiteOr(r.optDouble("val", type.baseUnitValueMillions), type.baseUnitValueMillions).coerceAtLeast(0.01)
-                    )
+                val type = NationalResourceType.fromStableIdOrName(r.optString("type")) ?: continue
+                resourcesByType[type] = ResourceState(
+                    type = type,
+                    stock = finiteOr(r.optDouble("stock", 0.0), 0.0).coerceAtLeast(0.0),
+                    monthlyProduction = finiteOr(r.optDouble("prod", 0.0), 0.0).coerceAtLeast(0.0),
+                    monthlyConsumption = finiteOr(r.optDouble("cons", 0.0), 0.0).coerceAtLeast(0.0),
+                    baseUnitValue = finiteOr(r.optDouble("val", type.baseUnitValueMillions), type.baseUnitValueMillions).coerceAtLeast(0.01)
                 )
             }
         }
+        // Seamless v2..v5 -> v6 resource completion: preserve existing Energy/Minerals/Food and hydrate missing commodities
+        if (resourcesByType.size < NationalResourceType.entries.size) {
+            val defaults = EconomySystem.createInitialResources(gdp, areaScale = 4.0, hash = kotlin.math.abs(countryId.hashCode()))
+            for (def in defaults) {
+                if (!resourcesByType.containsKey(def.type)) {
+                    resourcesByType[def.type] = def
+                }
+            }
+        }
+        val resources = NationalResourceType.entries.mapNotNull { resourcesByType[it] }
 
         val history = ArrayList<MonthlyEconomyRecord>()
         val histArr = obj.optJSONArray("history")

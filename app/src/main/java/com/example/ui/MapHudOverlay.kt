@@ -88,6 +88,7 @@ enum class CountryCardTab {
     ECONOMY,
     GOVERNMENT,
     SOCIETY,
+    TRADE,
     RELIEF
 }
 
@@ -822,6 +823,13 @@ private fun CountryInfoCard(
                         modifier = Modifier.widthIn(min = 76.dp)
                     )
                     CountryTabChip(
+                        label = stringResource(R.string.tab_country_trade),
+                        selected = activeTab == CountryCardTab.TRADE,
+                        onClick = { activeTab = CountryCardTab.TRADE },
+                        testTag = "tab_country_trade",
+                        modifier = Modifier.widthIn(min = 74.dp)
+                    )
+                    CountryTabChip(
                         label = stringResource(R.string.tab_country_relief),
                         selected = activeTab == CountryCardTab.RELIEF,
                         onClick = { activeTab = CountryCardTab.RELIEF },
@@ -950,6 +958,16 @@ private fun CountryInfoCard(
                 CountryCardTab.SOCIETY -> {
                     if (countrySim != null) {
                         CountrySocietyTab(countrySim = countrySim)
+                    }
+                }
+                CountryCardTab.TRADE -> {
+                    if (countrySim != null) {
+                        CountryTradeTab(
+                            countrySim = countrySim,
+                            worldMarket = gameState.worldMarket,
+                            countriesById = gameState.countries,
+                            onExecuteDecision = onExecutePresidentialDecision
+                        )
                     }
                 }
                 CountryCardTab.RELIEF -> {
