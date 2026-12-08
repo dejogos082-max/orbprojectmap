@@ -172,6 +172,7 @@ private fun OrbeApp(
             onExecutePresidentialDecision = viewModel::onExecutePresidentialDecision,
             onDismissDecisionFeedback = viewModel::onDismissDecisionFeedback,
             onSetPlayerTaxRate = viewModel::onSetPlayerTaxRate,
+            onDiplomacyAction = viewModel::onDiplomacyAction,
             onDismissSaveNotice = viewModel::onDismissSaveNotice,
             onStartFreshPreservingCorruptSave = viewModel::onStartFreshPreservingCorruptSave
         )
