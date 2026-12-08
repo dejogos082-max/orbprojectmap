@@ -23,6 +23,7 @@ import com.example.graphics.RegionalTileManager
 import com.example.graphics.WorldTextureBaker
 import com.example.simulation.AutosaveBadgeState
 import com.example.simulation.GameState
+import com.example.simulation.DiplomacyActionRequest
 import com.example.simulation.PresidentialDecisionFeedback
 import com.example.simulation.PresidentialDecisionRequest
 import com.example.simulation.SaveGameRepository
@@ -688,6 +689,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 _decisionFeedback.value = null
             }
         }
+    }
+
+    fun onDiplomacyAction(request: DiplomacyActionRequest) {
+        simulationEngine.executeDiplomacyAction(request)
     }
 
     fun onDismissDecisionFeedback() {
