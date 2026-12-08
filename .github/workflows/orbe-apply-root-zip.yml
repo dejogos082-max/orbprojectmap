@@ -1,0 +1,131 @@
+name: ORBE - Aplicar ZIP da raiz
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: orbe-apply-root-zip
+  cancel-in-progress: false
+
+jobs:
+  apply-root-zip:
+    name: Aplicar ZIP e disparar build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Detectar e aplicar ZIP da raiz
+        id: apply
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=( *.zip )
+          if (( ${#zips[@]} == 0 )); then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "Nenhum ZIP na raiz. Nada a fazer."
+            exit 0
+          fi
+
+          python3 - <<'PY'
+          import pathlib, zipfile, shutil, stat
+
+          root = pathlib.Path.cwd().resolve()
+          archives = sorted(root.glob("*.zip"))
+          protected = {
+              ".github/workflows/orbe-debug-apk.yml",
+              ".github/workflows/orbe-apply-root-zip.yml",
+              "WATCH-ROOT-ZIP.ps1",
+              "INICIAR-MONITOR-ZIP.bat",
+          }
+
+          def safe_name(name):
+              name = name.replace("\\\\", "/")
+              p = pathlib.PurePosixPath(name)
+              if p.is_absolute() or any(part in ("", ".", "..") for part in p.parts):
+                  raise RuntimeError(f"Caminho inseguro no ZIP: {name}")
+              if p.parts and p.parts[0] == ".git":
+                  raise RuntimeError("ZIP não pode conter .git")
+              return p.as_posix()
+
+          for archive_path in archives:
+              with zipfile.ZipFile(archive_path) as z:
+                  files = [i for i in z.infolist() if not i.is_dir()]
+                  if not files:
+                      raise RuntimeError(f"ZIP vazio: {archive_path.name}")
+
+                  normalized = [(i, safe_name(i.filename)) for i in files]
+                  first = {name.split("/", 1)[0] for _, name in normalized}
+                  has_root_file = any("/" not in name for _, name in normalized)
+                  strip = None
+                  if not has_root_file and len(first) == 1:
+                      candidate = next(iter(first))
+                      if any(name.startswith(candidate + "/") for _, name in normalized):
+                          strip = candidate
+
+                  for info, name in normalized:
+                      mode = (info.external_attr >> 16) & 0xF000
+                      if mode == stat.S_IFLNK:
+                          raise RuntimeError(f"Link simbólico não permitido: {name}")
+                      if strip:
+                          if name == strip:
+                              continue
+                          if not name.startswith(strip + "/"):
+                              raise RuntimeError(f"Raiz inesperada no ZIP: {name}")
+                          name = name[len(strip) + 1:]
+                      if not name or name in protected:
+                          print(f"Preservado: {name or info.filename}")
+                          continue
+
+                      target = (root / pathlib.Path(name)).resolve()
+                      if root not in target.parents:
+                          raise RuntimeError(f"Destino fora do projeto: {name}")
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      with z.open(info) as src, open(target, "wb") as dst:
+                          shutil.copyfileobj(src, dst)
+                      print(f"Aplicado: {name}")
+
+              archive_path.unlink()
+              print(f"ZIP removido após aplicação: {archive_path.name}")
+          PY
+
+          echo "found=true" >> "$GITHUB_OUTPUT"
+
+      - name: Commit e push do projeto atualizado
+        if: steps.apply.outputs.found == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "ZIP não produziu alterações; nenhum commit necessário."
+            exit 0
+          fi
+          git commit -m "Aplicar ZIP da raiz e atualizar projeto ORBE"
+          git push origin main
+
+      - name: Disparar workflow de APK para o commit atualizado
+        if: steps.apply.outputs.found == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run orbe-debug-apk.yml --repo "$REPO" --ref main
+          echo "Workflow de APK acionado para main."
