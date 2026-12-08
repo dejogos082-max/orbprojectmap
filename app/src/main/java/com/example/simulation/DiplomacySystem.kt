@@ -38,10 +38,16 @@ class DiplomacySystem : SimTickSystem {
             return state.relations[relationKey(a, b)] ?: DiplomacyRelation(a, b)
         }
 
-        fun hasActiveTradeAgreement(state: DiplomacyState, countryOneId: String, countryTwoId: String): Boolean {
+        fun hasActiveTradeAgreement(
+            state: DiplomacyState,
+            countryOneId: String,
+            countryTwoId: String,
+            yearMonth: Int? = null
+        ): Boolean {
             if (countryOneId == countryTwoId) return false
             return state.treaties.any { treaty ->
                 treaty.isActive &&
+                    (yearMonth == null || yearMonth < treaty.expiresYearMonth) &&
                     treaty.type == DiplomacyAgreementType.TRADE_PARTNERSHIP &&
                     setOf(treaty.countryAId, treaty.countryBId) == setOf(countryOneId, countryTwoId)
             }
@@ -192,10 +198,13 @@ class DiplomacySystem : SimTickSystem {
 
         private fun processMonth(state: GameState, raw: DiplomacyState, yearMonth: Int): DiplomacyState {
             val relations = LinkedHashMap(raw.relations)
+            val processedTradePairs = HashSet<String>()
             state.countries.values.forEach { country ->
                 country.trade.topPartners.forEach partnerLoop@ { partner ->
                     if (partner.partnerId !in state.countries || partner.partnerId == country.countryId) return@partnerLoop
                     if (partner.totalVolume <= 0.0) return@partnerLoop
+                    val pairKey = relationKey(country.countryId, partner.partnerId)
+                    if (!processedTradePairs.add(pairKey)) return@partnerLoop
                     val relation = relationFor(raw.copy(relations = relations), country.countryId, partner.partnerId)
                     val updated = relation.copy(
                         relationScore = safeIndex(relation.relationScore + 0.15, relation.relationScore),
