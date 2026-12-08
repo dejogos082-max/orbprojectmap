@@ -23,10 +23,12 @@ import kotlin.coroutines.coroutineContext
 import kotlin.math.min
 
 enum class AssetLoadStage(val stageResId: Int) {
+    PURGING_PREVIOUS(R.string.startup_stage_purging),
     MEMORY_BUDGET(R.string.startup_stage_memory),
     GEO_DATASET(R.string.startup_stage_geo),
     BASE_TEXTURES(R.string.startup_stage_textures),
     BATHYMETRY(R.string.startup_stage_bathymetry),
+    COAST_SDF(R.string.startup_stage_coast_sdf),
     TERRAIN_TEXTURE(R.string.startup_stage_terrain),
     SAVING_CACHE(R.string.startup_stage_saving),
     INTEGRITY_CHECK(R.string.startup_stage_integrity),
@@ -53,7 +55,8 @@ data class CountryIntegrityReport(
     val requestedQualityTier: Int,
     val activeQualityTier: Int,
     val fallbackUsed: Boolean,
-    val fallbackReasons: List<String>
+    val fallbackReasons: List<String>,
+    val coastSdfWidth: Int = 0
 ) {
     val allCountriesValid: Boolean
         get() = totalCountries > 0 && validCountries == totalCountries && invalidCountryIds.isEmpty()
@@ -133,17 +136,47 @@ class MapAssetCoordinator(
     }
 
     /**
+     * Immediately detaches and recycles all active & pending tier-specific bitmaps (terrain, heightMap,
+     * coastSdf) so switching obligatorily into Ultra HD 4K starts with clean heap memory (zero OOM
+     * caused by holding old tier + 4K bitmaps simultaneously). Caller MUST first detach `bakedTextures`
+     * from UI state so Canvas is not drawing these bitmaps.
+     */
+    fun purgeActiveTierBitmaps(keepBathymetry: Boolean = true) {
+        synchronized(commitLock) {
+            val prev = activeBaked
+            activeBaked = null
+            activeReport = null
+            for (i in pendingRetirement.indices) {
+                val bmp = pendingRetirement[i]
+                if (!bmp.isRecycled) runCatching { bmp.recycle() }
+            }
+            pendingRetirement.clear()
+            if (prev != null) {
+                if (!prev.terrainRelief.isRecycled) runCatching { prev.terrainRelief.recycle() }
+                prev.heightMap?.takeIf { !it.isRecycled }?.let { runCatching { it.recycle() } }
+                prev.coastSdf?.takeIf { !it.isRecycled }?.let { runCatching { it.recycle() } }
+                if (!keepBathymetry && !prev.bathymetry.isRecycled) {
+                    runCatching { prev.bathymetry.recycle() }
+                }
+            }
+        }
+        Log.i(TAG, "Purged previous tier terrain/height/SDF bitmaps before Ultra HD load")
+    }
+
+    /**
      * Coordinated, dependency-ordered preparation of all essential map resources for [doc]
      * at [requestedQualityTier] (0=Low, 1=Medium, 2=High, 3=Ultra).
      *
-     * Progress advances strictly upon real resource completion (6 dependency units).
-     * Never mutates the currently rendered textures until the entire bundle is ready & verified.
+     * Progress advances strictly upon real resource completion (7 dependency units).
+     * When [purgePreviousBeforeLoad] is true (mandatory on Ultra switch), previous lower-tier
+     * graphics are eliminated FIRST so Ultra 4K + heightMap + CoastSdf allocate cleanly.
      */
     suspend fun prepareMapBundle(
         doc: WorldMapDocument,
         requestedQualityTier: Int,
         memoryBudget: DeviceMemoryBudget,
         forceRebuild: Boolean = false,
+        purgePreviousBeforeLoad: Boolean = false,
         generation: Long = nextGeneration(),
         failBaseAssetsForTest: Set<String> = emptySet(),
         simulateTerrainFailureForTiers: Set<Int> = emptySet(),
@@ -152,7 +185,7 @@ class MapAssetCoordinator(
         val startMs = SystemClock.elapsedRealtime()
         val targetTier = requestedQualityTier.coerceIn(WorldTextureBaker.TIER_LOW, WorldTextureBaker.TIER_ULTRA)
         val fingerprint = WorldTextureBaker.computeDatasetFingerprint(doc)
-        val totalUnits = 6
+        val totalUnits = 7
 
         fun ensureLatestGeneration() {
             coroutineContext.ensureActive()
@@ -162,20 +195,39 @@ class MapAssetCoordinator(
             }
         }
 
-        // Unit 1: Cache & budget validation
+        // Unit 1: Mandatory purge (when switching to Ultra) + Cache & budget validation
         ensureLatestGeneration()
+        if (purgePreviousBeforeLoad) {
+            onProgress?.invoke(
+                AssetLoadProgress(
+                    stage = AssetLoadStage.PURGING_PREVIOUS,
+                    completedUnits = 1,
+                    totalUnits = totalUnits,
+                    detailNote = "Eliminando gráfico anterior para carregar ${tierLabel(targetTier)}…"
+                )
+            )
+            purgeActiveTierBitmaps(keepBathymetry = false)
+        } else {
+            onProgress?.invoke(
+                AssetLoadProgress(
+                    stage = AssetLoadStage.MEMORY_BUDGET,
+                    completedUnits = 1,
+                    totalUnits = totalUnits,
+                    detailNote = "RAM ${memoryBudget.totalRamMb} MB · Nível ${tierLabel(targetTier)}"
+                )
+            )
+        }
+
+        val needsShaderHeight = WorldTextureBaker.shaderReliefEnabled(targetTier)
         val warmAvailable = !forceRebuild &&
             failBaseAssetsForTest.isEmpty() &&
             simulateTerrainFailureForTiers.isEmpty() &&
-            cacheManager.hasValidWarmCache(fingerprint, targetTier)
-        onProgress?.invoke(
-            AssetLoadProgress(
-                stage = AssetLoadStage.MEMORY_BUDGET,
-                completedUnits = 1,
-                totalUnits = totalUnits,
-                detailNote = "RAM ${memoryBudget.totalRamMb} MB · Nível ${tierLabel(targetTier)}"
+            cacheManager.hasValidWarmCache(
+                datasetFingerprint = fingerprint,
+                qualityTier = targetTier,
+                requireHeightMap = needsShaderHeight,
+                requireCoastSdf = true
             )
-        )
 
         if (forceRebuild) {
             cacheManager.clearAllDerivedCache(fingerprint)
@@ -259,7 +311,45 @@ class MapAssetCoordinator(
             )
         )
 
-        // Unit 4: Global terrain texture for requested tier with progressive safe fallback
+        // Unit 4: High-resolution CoastSdf (beaches, shallow turquoise water & surf foam)
+        ensureLatestGeneration()
+        val sdfKey = cacheManager.coastSdfKey(targetTier)
+        var sdfWasBaked = false
+        var coastSdf: Bitmap? = if (!forceRebuild &&
+            existingActive != null &&
+            existingActive.datasetFingerprint == fingerprint &&
+            existingActive.qualityTier == targetTier &&
+            existingActive.coastSdf != null &&
+            !existingActive.coastSdf.isRecycled
+        ) {
+            existingActive.coastSdf
+        } else if (!forceRebuild) {
+            cacheManager.loadBitmap(sdfKey)
+        } else {
+            null
+        }
+        if (coastSdf == null) {
+            coastSdf = runCatching { CoastSdf.bake(doc, targetTier) }.getOrElse { err ->
+                if (err is CancellationException) throw err
+                Log.w(TAG, "CoastSdf bake failed at tier $targetTier; retrying compact SDF", err)
+                runCatching { CoastSdf.bake(doc, WorldTextureBaker.TIER_LOW) }.getOrNull()
+            }
+            if (coastSdf != null) sdfWasBaked = true
+        }
+        onProgress?.invoke(
+            AssetLoadProgress(
+                stage = AssetLoadStage.COAST_SDF,
+                completedUnits = 4,
+                totalUnits = totalUnits,
+                detailNote = if (coastSdf != null) {
+                    "Praias e costa SDF (${coastSdf.width}×${coastSdf.height}) prontos"
+                } else {
+                    "Costa base pronta"
+                }
+            )
+        )
+
+        // Unit 5: Global terrain texture (+ 16-bit heightMap on Ultra) with Ultra OOM retry & safe fallback
         ensureLatestGeneration()
         val fallbackReasons = ArrayList<String>(base.fallbackReasons)
         var resolvedTier = targetTier
@@ -272,18 +362,44 @@ class MapAssetCoordinator(
         while (attemptTier >= WorldTextureBaker.TIER_LOW && terrain == null) {
             ensureLatestGeneration()
             val tierKey = cacheManager.globalTerrainKey(attemptTier)
+            val heightKey = cacheManager.globalHeightKey(attemptTier)
+            val shaderRelief = WorldTextureBaker.shaderReliefEnabled(attemptTier)
             try {
                 if (attemptTier in simulateTerrainFailureForTiers) {
                     throw OutOfMemoryError("Simulated HD allocation failure at tier $attemptTier")
                 }
-                // Fase 3A: o terreno com relevo no shader não é reaproveitado do cache (precisa do mapa de altura)
-                val shaderRelief = WorldTextureBaker.shaderReliefEnabled(attemptTier)
-                val fromDisk = if (!forceRebuild && !shaderRelief) cacheManager.loadBitmap(tierKey) else null
-                if (fromDisk != null && !fromDisk.isRecycled && fromDisk.width > 0 && fromDisk.height > 0) {
-                    terrain = fromDisk
+                val fromDiskColor = if (!forceRebuild) cacheManager.loadBitmap(tierKey) else null
+                val fromDiskHeight = if (!forceRebuild && shaderRelief && fromDiskColor != null) {
+                    cacheManager.loadBitmap(heightKey)
+                } else {
+                    null
+                }
+                val diskHitValid = fromDiskColor != null && !fromDiskColor.isRecycled &&
+                    fromDiskColor.width > 0 && fromDiskColor.height > 0 &&
+                    (!shaderRelief || (fromDiskHeight != null && !fromDiskHeight.isRecycled))
+
+                if (diskHitValid) {
+                    terrain = fromDiskColor
+                    heightMap = fromDiskHeight
                     resolvedTier = attemptTier
                 } else {
-                    val layers = WorldTextureBaker.bakeGlobalTerrainLayers(doc, base, attemptTier)
+                    fromDiskColor?.takeIf { !it.isRecycled }?.let { runCatching { it.recycle() } }
+                    val layers = try {
+                        WorldTextureBaker.bakeGlobalTerrainLayers(doc, base, attemptTier)
+                    } catch (oom: OutOfMemoryError) {
+                        // On Ultra, retry 3840x2000 STILL in Ultra HD before ever downgrading to High!
+                        if (attemptTier == WorldTextureBaker.TIER_ULTRA) {
+                            Log.w(TAG, "Ultra 4096x2133 OOM; retrying Ultra 3840x2000 cleanly")
+                            WorldTextureBaker.bakeGlobalTerrainLayers(
+                                doc = doc,
+                                base = base,
+                                qualityTier = attemptTier,
+                                overrideDimensions = 3840 to 2000
+                            )
+                        } else {
+                            throw oom
+                        }
+                    }
                     val bakedBmp = layers.color
                     if (bakedBmp.isRecycled || bakedBmp.width <= 0 || bakedBmp.height <= 0) {
                         throw IllegalStateException("Baked terrain bitmap invalid for tier $attemptTier")
@@ -322,37 +438,43 @@ class MapAssetCoordinator(
         onProgress?.invoke(
             AssetLoadProgress(
                 stage = AssetLoadStage.TERRAIN_TEXTURE,
-                completedUnits = 4,
+                completedUnits = 5,
                 totalUnits = totalUnits,
                 detailNote = "Terreno ${tierLabel(resolvedTier)} (${finalTerrain.width}×${finalTerrain.height}) pronto"
             )
         )
 
-        // Unit 5: Atomic disk cache persistence (only for newly baked non-emergency artifacts)
+        // Unit 6: Atomic disk cache persistence (persists terrain + Ultra heightMap + CoastSdf in schema v9!)
         ensureLatestGeneration()
-        if ((bathyWasBaked || terrainWasBaked) && simulateTerrainFailureForTiers.isEmpty()) {
+        if ((bathyWasBaked || terrainWasBaked || sdfWasBaked) && simulateTerrainFailureForTiers.isEmpty()) {
             onProgress?.invoke(
                 AssetLoadProgress(
                     stage = AssetLoadStage.SAVING_CACHE,
-                    completedUnits = 5,
+                    completedUnits = 6,
                     totalUnits = totalUnits,
-                    detailNote = "Gravando cache validado CRC32…"
+                    detailNote = "Gravando cache HD validado CRC32…"
                 )
             )
             if (bathyWasBaked) {
                 cacheManager.saveBitmapAtomic(bathyKey, bathy, fingerprint)
             }
-            // Terreno 3A (com heightMap) não é gravado no cache: a cor está sem sombra e não é reutilizável sozinha
-            if (terrainWasBaked && heightMap == null) {
+            if (sdfWasBaked && coastSdf != null && !coastSdf.isRecycled) {
+                cacheManager.saveBitmapAtomic(cacheManager.coastSdfKey(resolvedTier), coastSdf, fingerprint)
+            }
+            if (terrainWasBaked) {
                 cacheManager.saveBitmapAtomic(cacheManager.globalTerrainKey(resolvedTier), finalTerrain, fingerprint)
+                val hm = heightMap
+                if (hm != null && !hm.isRecycled) {
+                    cacheManager.saveBitmapAtomic(cacheManager.globalHeightKey(resolvedTier), hm, fingerprint)
+                }
             }
         } else {
             onProgress?.invoke(
                 AssetLoadProgress(
                     stage = AssetLoadStage.SAVING_CACHE,
-                    completedUnits = 5,
+                    completedUnits = 6,
                     totalUnits = totalUnits,
-                    detailNote = "Cache persistente validado"
+                    detailNote = "Cache persistente HD validado"
                 )
             )
         }
@@ -366,10 +488,11 @@ class MapAssetCoordinator(
             requestedQualityTier = targetTier,
             isFallback = terrainFallbackUsed || base.fallbackReasons.isNotEmpty(),
             fallbackReason = fallbackReasons.firstOrNull(),
-            heightMap = heightMap
+            heightMap = heightMap,
+            coastSdf = coastSdf
         )
 
-        // Unit 6: Country integrity validation before releasing loading screen / atomic commit
+        // Unit 7: Country integrity validation before releasing loading screen / atomic commit
         ensureLatestGeneration()
         val report = validateCountryIntegrity(doc, bakedBundle, fallbackReasons)
         if (!report.allCountriesValid) {
@@ -422,7 +545,7 @@ class MapAssetCoordinator(
             baseTextures = base,
             bakedTextures = bakedBundle,
             integrityReport = report,
-            isWarmHit = warmAvailable && !bathyWasBaked && !terrainWasBaked,
+            isWarmHit = warmAvailable && !bathyWasBaked && !terrainWasBaked && !sdfWasBaked,
             durationMs = elapsed
         )
     }
@@ -503,7 +626,8 @@ class MapAssetCoordinator(
             requestedQualityTier = baked.requestedQualityTier,
             activeQualityTier = baked.qualityTier,
             fallbackUsed = baked.isFallback || allReasons.isNotEmpty(),
-            fallbackReasons = allReasons.toList()
+            fallbackReasons = allReasons.toList(),
+            coastSdfWidth = baked.coastSdf?.takeIf { !it.isRecycled }?.width ?: 0
         )
     }
 
@@ -525,7 +649,12 @@ class MapAssetCoordinator(
         // once a second swap occurs, older retired bitmaps are guaranteed no longer referenced.
         while (pendingRetirement.size >= 2) {
             val oldest = pendingRetirement.removeAt(0)
-            if (oldest !== next.terrainRelief && oldest !== next.bathymetry && !oldest.isRecycled) {
+            if (oldest !== next.terrainRelief &&
+                oldest !== next.bathymetry &&
+                oldest !== next.heightMap &&
+                oldest !== next.coastSdf &&
+                !oldest.isRecycled
+            ) {
                 runCatching { oldest.recycle() }
             }
         }
@@ -535,6 +664,12 @@ class MapAssetCoordinator(
             }
             if (previous.bathymetry !== next.bathymetry && !previous.bathymetry.isRecycled) {
                 pendingRetirement.add(previous.bathymetry)
+            }
+            previous.heightMap?.let { prevHm ->
+                if (prevHm !== next.heightMap && !prevHm.isRecycled) pendingRetirement.add(prevHm)
+            }
+            previous.coastSdf?.let { prevSdf ->
+                if (prevSdf !== next.coastSdf && !prevSdf.isRecycled) pendingRetirement.add(prevSdf)
             }
         }
     }
@@ -568,7 +703,9 @@ class MapAssetCoordinator(
             !base.polarIce.isRecycled &&
             !base.cloudWisps.isRecycled &&
             !base.urbanFabric.isRecycled &&
-            !base.terrainMicro.isRecycled
+            !base.terrainMicro.isRecycled &&
+            !base.rainforestCanopy.isRecycled &&
+            !base.borealForest.isRecycled
 
     private fun bakeEmergencyVectorFallback(doc: WorldMapDocument): Bitmap {
         val w = 1024

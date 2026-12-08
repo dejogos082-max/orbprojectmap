@@ -1,6 +1,8 @@
 package com.example
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import com.example.cache.DeviceMemoryBudget
 import com.example.cache.OrbeCacheManager
@@ -10,13 +12,19 @@ import com.example.geo.GeoJsonParser
 import com.example.geo.WorldRect
 import com.example.graphics.AssetLoadProgress
 import com.example.graphics.AssetLoadStage
+import com.example.graphics.CapitalSatelliteRepository
 import com.example.graphics.MapAssetCoordinator
 import com.example.graphics.WorldTextureBaker
 import com.example.ui.MapUiState
 import com.example.ui.QualityMode
 import com.example.ui.ScreenSpaceLabelEngine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -74,7 +82,7 @@ class OrbeMapHdAndLoadingTest {
         assertEquals(3840, ultraConstrainedW)
         assertEquals(2000, ultraConstrainedH)
         assertTrue("Resolution strictly increases from Low -> Medium -> High -> Ultra", lowW < medW && medW < highW && highW < ultraW)
-        assertTrue("Cache schema bumped to >= 8", OrbeCacheManager.CURRENT_SCHEMA_VERSION >= 8)
+        assertTrue("Cache schema bumped to >= 10", OrbeCacheManager.CURRENT_SCHEMA_VERSION >= 10)
     }
 
     @Test
@@ -361,5 +369,313 @@ class OrbeMapHdAndLoadingTest {
         assertTrue("Zero invisible countries even under total HD texture failure", emergency.integrityReport.allCountriesValid)
         assertEquals(doc.countries.size, emergency.integrityReport.validCountries)
         coordinator.releaseAll()
+    }
+
+    @Test
+    fun `switching to Ultra with mandatory purge recycles old tier bitmaps and caches Ultra 4K heightMap and CoastSdf`() = runBlocking {
+        val doc = GeoJsonParser.parseNaturalEarthGeoJson(FallbackWorldData.buildGeoJsonString(), isFullDataset = false)
+        val cacheManager = OrbeCacheManager(context)
+        val coordinator = MapAssetCoordinator(context, cacheManager)
+        val budget = DeviceMemoryBudget(
+            totalRamMb = 6144L,
+            availRamMb = 3072L,
+            memoryClassMb = 512,
+            isLowRamDevice = false,
+            maxRegionalTilesInRam = 12,
+            maxRegionalTilesOnDisk = 24
+        )
+
+        // Start on High tier first
+        val highPrepared = coordinator.prepareMapBundle(
+            doc = doc,
+            requestedQualityTier = WorldTextureBaker.TIER_HIGH,
+            memoryBudget = budget
+        )
+        val oldHighTerrain = highPrepared.bakedTextures.terrainRelief
+        assertFalse("High terrain bitmap should be active prior to Ultra purge", oldHighTerrain.isRecycled)
+
+        // Switch obligatorily into Ultra with purgePreviousBeforeLoad = true
+        val progressEvents = mutableListOf<AssetLoadProgress>()
+        val ultraPrepared = coordinator.prepareMapBundle(
+            doc = doc,
+            requestedQualityTier = WorldTextureBaker.TIER_ULTRA,
+            memoryBudget = budget,
+            purgePreviousBeforeLoad = true,
+            onProgress = { progressEvents.add(it) }
+        )
+
+        assertTrue(
+            "Mandatory purge must emit PURGING_PREVIOUS stage",
+            progressEvents.any { it.stage == AssetLoadStage.PURGING_PREVIOUS }
+        )
+        assertTrue(
+            "Ultra build must emit COAST_SDF stage",
+            progressEvents.any { it.stage == AssetLoadStage.COAST_SDF }
+        )
+        assertEquals(AssetLoadStage.READY, progressEvents.last().stage)
+        assertTrue("Previous High terrain bitmap must be recycled by mandatory purge", oldHighTerrain.isRecycled)
+        assertEquals(WorldTextureBaker.TIER_ULTRA, ultraPrepared.bakedTextures.qualityTier)
+        assertTrue(
+            "Ultra terrain must be 4K-class (>= 3840px wide), was ${ultraPrepared.bakedTextures.terrainRelief.width}",
+            ultraPrepared.bakedTextures.terrainRelief.width >= 3840
+        )
+        assertNotNull("Ultra on API 34 must produce 16-bit shader heightMap", ultraPrepared.bakedTextures.heightMap)
+        assertNotNull("Ultra must produce coordinated CoastSdf", ultraPrepared.bakedTextures.coastSdf)
+        assertEquals(3072, ultraPrepared.bakedTextures.coastSdf!!.width)
+        assertEquals(3072, ultraPrepared.integrityReport.coastSdfWidth)
+        assertTrue("All countries must pass integrity validation in Ultra", ultraPrepared.integrityReport.allCountriesValid)
+
+        // Warm cache check: re-entering Ultra after High must hit persisted schema v9 cache (terrain + heightMap + coastSdf)
+        coordinator.prepareMapBundle(
+            doc = doc,
+            requestedQualityTier = WorldTextureBaker.TIER_HIGH,
+            memoryBudget = budget
+        )
+        val ultraWarm = coordinator.prepareMapBundle(
+            doc = doc,
+            requestedQualityTier = WorldTextureBaker.TIER_ULTRA,
+            memoryBudget = budget,
+            purgePreviousBeforeLoad = true
+        )
+        assertTrue("Second Ultra switch must hit warm persisted v9 cache", ultraWarm.isWarmHit)
+        assertNotNull("Warm Ultra hit must restore heightMap from disk", ultraWarm.bakedTextures.heightMap)
+        assertNotNull("Warm Ultra hit must restore CoastSdf from disk", ultraWarm.bakedTextures.coastSdf)
+        assertEquals(3072, ultraWarm.bakedTextures.coastSdf!!.width)
+
+        coordinator.releaseAll()
+    }
+
+    @Test
+    fun `biome coastal beach shading renders warm sand in tropics and cool ice frost at poles`() {
+        val jungleGreen = Color.rgb(48, 92, 54)
+        val desertTan = Color.rgb(188, 160, 120)
+        val polarSlate = Color.rgb(156, 174, 186)
+
+        // Tropical low shoreline -> warm golden-coral beach (R > G > B and much brighter than forest)
+        val tropicalBeach = WorldTextureBaker.applyCoastalBeachColor(
+            baseRgb = jungleGreen,
+            lat = -12.0f,
+            elev = 0.04f,
+            shoreWorld = 0.25f,
+            maxBeachW = 2.6f,
+            grain = 0.55f,
+            isPolarCap = false
+        )
+        val tr = Color.red(tropicalBeach)
+        val tg = Color.green(tropicalBeach)
+        val tb = Color.blue(tropicalBeach)
+        assertTrue("Tropical beach must brighten strongly into warm sand ($tr,$tg,$tb)", tr > 155 && tr > tg && tg > tb)
+
+        // Arid desert coast -> luminous pale sand
+        val aridBeach = WorldTextureBaker.applyCoastalBeachColor(
+            baseRgb = desertTan,
+            lat = 23.0f,
+            elev = 0.03f,
+            shoreWorld = 0.2f,
+            maxBeachW = 2.6f,
+            grain = 0.5f,
+            isPolarCap = false
+        )
+        assertTrue("Arid coast must shift toward pale dune sand", Color.red(aridBeach) > 210 && Color.green(aridBeach) > 190)
+
+        // Polar ice cap -> crisp cool ice-white (B >= G >= R, zero warm yellow sand!)
+        val polarEdge = WorldTextureBaker.applyCoastalBeachColor(
+            baseRgb = polarSlate,
+            lat = -74.0f,
+            elev = 0.08f,
+            shoreWorld = 0.2f,
+            maxBeachW = 2.6f,
+            grain = 0.5f,
+            isPolarCap = true
+        )
+        val pr = Color.red(polarEdge)
+        val pg = Color.green(polarEdge)
+        val pb = Color.blue(polarEdge)
+        assertTrue("Polar coast must remain cool glacial ice ($pr,$pg,$pb), never yellow sand", pb >= pg && pg >= pr && pb > 195)
+
+        // Steep coastal mountain -> slate/granite cliff instead of bright beach sand
+        val cliffCoast = WorldTextureBaker.applyCoastalBeachColor(
+            baseRgb = jungleGreen,
+            lat = -22.0f,
+            elev = 0.42f,
+            shoreWorld = 0.2f,
+            maxBeachW = 2.6f,
+            grain = 0.5f,
+            isPolarCap = false
+        )
+        assertTrue("Steep coastal mountain must render darker rocky cliff rather than bright sand", Color.red(cliffCoast) < 130)
+
+        // Far inland pixel -> strictly unmodified
+        val inland = WorldTextureBaker.applyCoastalBeachColor(
+            baseRgb = jungleGreen,
+            lat = -12.0f,
+            elev = 0.04f,
+            shoreWorld = 4.0f,
+            maxBeachW = 2.6f,
+            grain = 0.5f,
+            isPolarCap = false
+        )
+        assertEquals("Pixels inland beyond beach width must remain unchanged", jungleGreen, inland)
+    }
+
+    @Test
+    fun `capital satellite repository maps WGS84 to Mercator tiles masks organically caches offline and degrades safely`() = runBlocking {
+        // 1) Deterministic Web Mercator slippy-map tile coordinate check (z = 12, n = 4096)
+        val brasiliaTile = CapitalSatelliteRepository.latLonToMercatorTile(lonDeg = -47.8825f, latDeg = -15.7942f, zoom = 12)
+        assertEquals(12, brasiliaTile.zoom)
+        assertEquals(1503, brasiliaTile.x)
+        assertEquals(2230, brasiliaTile.y)
+        assertEquals(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/12/2230/1503",
+            CapitalSatelliteRepository.buildEsriWorldImageryUrl(brasiliaTile)
+        )
+
+        val tokyoTile = CapitalSatelliteRepository.latLonToMercatorTile(lonDeg = 139.6917f, latDeg = 35.6895f, zoom = 12)
+        assertEquals(3637, tokyoTile.x)
+        assertEquals(1612, tokyoTile.y)
+
+        // 2) Organic biome-harmonized satellite mask: 256x256, opaque core, transparent outer corners, biome color match
+        val rawSat = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+        rawSat.eraseColor(Color.rgb(168, 154, 132))
+        val amazonGreenBiome = WorldTextureBaker.sampleCapitalBiomeRgb(-60.0f, -3.1f)
+        val arabianDesertBiome = WorldTextureBaker.sampleCapitalBiomeRgb(46.67f, 24.71f)
+        val maskedLush = CapitalSatelliteRepository.applyOrganicSatelliteMask(
+            src = rawSat,
+            seedHash = "BRA".hashCode(),
+            biomeRgb = amazonGreenBiome,
+            latDeg = -15.79f
+        )
+        val maskedArid = CapitalSatelliteRepository.applyOrganicSatelliteMask(
+            src = rawSat,
+            seedHash = "SAU".hashCode(),
+            biomeRgb = arabianDesertBiome,
+            latDeg = 24.71f
+        )
+        assertEquals(256, CapitalSatelliteRepository.MASKED_PATCH_SIZE)
+        assertEquals(CapitalSatelliteRepository.MASKED_PATCH_SIZE, maskedLush.width)
+        assertEquals(CapitalSatelliteRepository.MASKED_PATCH_SIZE, maskedLush.height)
+        val centerPxLush = maskedLush.getPixel(maskedLush.width / 2, maskedLush.height / 2)
+        val centerPxArid = maskedArid.getPixel(maskedArid.width / 2, maskedArid.height / 2)
+        val centerAlpha = Color.alpha(centerPxLush)
+        val cornerAlpha = Color.alpha(maskedLush.getPixel(0, 0))
+        val cornerBRAlpha = Color.alpha(maskedLush.getPixel(maskedLush.width - 1, maskedLush.height - 1))
+        val outerRingAlpha = Color.alpha(maskedLush.getPixel(maskedLush.width / 2, 16))
+        assertTrue("Satellite city core must be richly visible ($centerAlpha)", centerAlpha >= 215)
+        assertTrue("Outer sprawl ring must dissolve softly below core ($outerRingAlpha < $centerAlpha)", outerRingAlpha < centerAlpha / 2)
+        assertEquals("Top-left corner must be fully transparent (no square seam)", 0, cornerAlpha)
+        assertEquals("Bottom-right corner must be fully transparent (no square seam)", 0, cornerBRAlpha)
+        assertTrue(
+            "Arid capital harmonization must be noticeably warmer/sandier than lush tropical capital",
+            Color.red(centerPxArid) > Color.red(centerPxLush) + 25
+        )
+        maskedLush.recycle()
+        maskedArid.recycle()
+
+        // Encode synthetic PNG payload for injected fetcher
+        val pngBytes = ByteArrayOutputStream().use { baos ->
+            rawSat.compress(Bitmap.CompressFormat.PNG, 100, baos)
+            baos.toByteArray()
+        }
+        rawSat.recycle()
+
+        val doc = GeoJsonParser.parseNaturalEarthGeoJson(FallbackWorldData.buildGeoJsonString(), isFullDataset = false)
+        val braCap = doc.countries.first { it.id == "BRA" }.capitalCoord!!
+        val jpnCap = doc.countries.first { it.id == "JPN" }.capitalCoord!!
+
+        val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            var fetchCalls = 0
+            val onlineRepo = CapitalSatelliteRepository(
+                context = context,
+                scope = repoScope,
+                tileFetcher = { _, _, _ ->
+                    fetchCalls++
+                    pngBytes
+                }
+            )
+
+            // Cold fetch -> masks, stores in RAM + private offline disk cache
+            val fetched = onlineRepo.loadOrFetchCapital(braCap)
+            assertNotNull("Online capital satellite fetch must succeed", fetched)
+            assertEquals(1, fetchCalls)
+            assertEquals(1, onlineRepo.cachedDiskCapitalCount())
+            assertNotNull("Sync draw lookup must immediately return RAM-cached bitmap", onlineRepo.getLoadedCapitalSatellite("BRA"))
+
+            // Evict RAM + instantiate strictly offline repo (fetcher returns null) -> must reload seamlessly from disk!
+            onlineRepo.clearRamCache()
+            assertNull(onlineRepo.getLoadedCapitalSatellite("BRA"))
+
+            val offlineRepo = CapitalSatelliteRepository(
+                context = context,
+                scope = repoScope,
+                tileFetcher = { _, _, _ -> null }
+            )
+            val fromDisk = offlineRepo.loadOrFetchCapital(braCap)
+            assertNotNull("Cached capital satellite must reload offline from disk", fromDisk)
+            assertEquals(0, Color.alpha(fromDisk!!.getPixel(0, 0)))
+
+            // Uncached capital while offline -> returns null cleanly without throwing so local HD urban fabric stays visible
+            val offlineUncached = offlineRepo.loadOrFetchCapital(jpnCap)
+            assertNull("Uncached capital while offline must return null gracefully", offlineUncached)
+        } finally {
+            repoScope.cancel()
+        }
+    }
+
+    @Test
+    fun `amazon and global forest biomes apply unique canopy textures natural relief and meandering river corridors`() = runBlocking {
+        // 1) Bundled unique HD forest textures decode cleanly without fallback
+        val base = WorldTextureBaker.loadBaseTextures(context)
+        assertFalse(base.rainforestCanopy.isRecycled)
+        assertFalse(base.borealForest.isRecycled)
+        assertEquals(512, base.rainforestCanopyW)
+        assertEquals(512, base.borealForestW)
+        assertTrue("No fallback expected for bundled forest textures: ${base.fallbackReasons}", base.fallbackReasons.isEmpty())
+
+        // 2) Geographic forest classification across Amazon, Congo, Siberia Taiga, Europe Temperate, and Sahara Desert
+        val amazon = WorldTextureBaker.evaluateForestBiome(lon = -62.0f, lat = -3.5f, elev = 0.06f, ix = -62f, iy = -3.5f)
+        val congo = WorldTextureBaker.evaluateForestBiome(lon = 21.0f, lat = -0.5f, elev = 0.08f, ix = 21f, iy = -0.5f)
+        val siberiaTaiga = WorldTextureBaker.evaluateForestBiome(lon = 100.0f, lat = 61.0f, elev = 0.12f, ix = 100f, iy = 61f)
+        val europeForest = WorldTextureBaker.evaluateForestBiome(lon = 10.0f, lat = 49.0f, elev = 0.10f, ix = 10f, iy = 49f)
+        val sahara = WorldTextureBaker.evaluateForestBiome(lon = 12.0f, lat = 23.0f, elev = 0.10f, ix = 12f, iy = 23f)
+        val highAndesPeak = WorldTextureBaker.evaluateForestBiome(lon = -70.0f, lat = -16.0f, elev = 0.72f, ix = -70f, iy = -16f)
+
+        assertTrue("Amazon core must carry strong tropical rainforest weight (${amazon.tropicalWeight})", amazon.tropicalWeight > 0.70f)
+        assertTrue("Congo core must carry strong tropical rainforest weight (${congo.tropicalWeight})", congo.tropicalWeight > 0.70f)
+        assertTrue("Siberia must classify primarily as boreal taiga (${siberiaTaiga.borealWeight})", siberiaTaiga.borealWeight > 0.55f)
+        assertTrue("Central Europe must carry temperate forest weight (${europeForest.temperateWeight})", europeForest.temperateWeight > 0.40f)
+        assertEquals("Sahara desert must have zero forest canopy weight", 0f, sahara.tropicalWeight + sahara.borealWeight + sahara.temperateWeight, 0.02f)
+        assertEquals("High alpine peaks must suppress forest canopy completely", 0f, highAndesPeak.tropicalWeight + highAndesPeak.borealWeight, 0.01f)
+
+        // 3) Natural canopy crown relief lifts lowland rainforest gently without turning it into mountains,
+        // while Amazon river channel carves below adjacent canopy banks
+        val baseLowlandElev = 0.08f
+        val lushCrownTex = Color.rgb(66, 138, 62)
+        val amazonCanopyOnly = amazon.copy(riverFactor = 0f)
+        val amazonRiverChannel = amazon.copy(riverFactor = 0.90f, isAmazonBasin = true)
+
+        val canopyElev = WorldTextureBaker.applyForestCanopyElevation(
+            baseElev = baseLowlandElev,
+            canopyTexRgb = lushCrownTex,
+            forestInfo = amazonCanopyOnly,
+            crownCluster = 0.75f,
+            isRegionalClosePass = false
+        )
+        val riverElev = WorldTextureBaker.applyForestCanopyElevation(
+            baseElev = baseLowlandElev,
+            canopyTexRgb = lushCrownTex,
+            forestInfo = amazonRiverChannel,
+            crownCluster = 0.50f,
+            isRegionalClosePass = false
+        )
+        assertTrue("Rainforest canopy must add gentle positive crown relief ($canopyElev)", canopyElev in 0.11f..0.19f)
+        assertTrue("Amazon river channel must carve cleanly below surrounding canopy ($riverElev < $canopyElev)", riverElev < baseLowlandElev)
+
+        // 4) Visual modulation enriches Amazon foliage emerald depth and paints deep teal-alluvial river channel
+        val flatBase = Color.rgb(62, 86, 60)
+        val lushRgb = WorldTextureBaker.applyForestCanopyVisuals(flatBase, lushCrownTex, amazonCanopyOnly, crownCluster = 0.7f)
+        val riverRgb = WorldTextureBaker.applyForestCanopyVisuals(flatBase, lushCrownTex, amazonRiverChannel, crownCluster = 0.5f)
+        assertTrue("Amazon rainforest canopy must stay rich green (G > R and G > B)", Color.green(lushRgb) > Color.red(lushRgb) + 20)
+        assertTrue("Amazon river channel must shift toward deeper blue-teal vs canopy", Color.blue(riverRgb) > Color.blue(lushRgb) + 10)
     }
 }

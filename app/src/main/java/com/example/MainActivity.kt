@@ -135,6 +135,8 @@ private fun OrbeApp(
             bakedTextures = uiState.bakedTextures,
             regionalTileManager = viewModel.regionalTileManager,
             tileRevisionFlow = viewModel.regionalTileManager.tileRevision,
+            capitalSatelliteRepository = viewModel.capitalSatelliteRepository,
+            satelliteRevisionFlow = viewModel.capitalSatelliteRepository.satelliteRevision,
             selectedCountryId = uiState.selectedCountry?.id,
             qualityMode = uiState.qualityMode,
             displayRefreshHz = displayRefreshHz,

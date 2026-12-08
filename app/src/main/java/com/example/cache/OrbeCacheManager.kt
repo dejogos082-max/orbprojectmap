@@ -50,7 +50,9 @@ data class CacheDiagnostics(
     val validatedCountries: Int = 0,
     val totalCountries: Int = 0,
     val fallbackActive: Boolean = false,
-    val fallbackReason: String? = null
+    val fallbackReason: String? = null,
+    val coastSdfWidth: Int = 0,
+    val cachedSatelliteCapitals: Int = 0
 )
 
 /**
@@ -78,7 +80,7 @@ class OrbeCacheManager(
 
     companion object {
         private const val TAG = "OrbeCacheManager"
-        const val CURRENT_SCHEMA_VERSION = 8
+        const val CURRENT_SCHEMA_VERSION = 10
         private const val MAGIC = 0x4F524242 // "ORBB"
         private const val FORMAT_VERSION: Short = 1
         private const val CONFIG_RGB_565: Short = 0
@@ -151,13 +153,29 @@ class OrbeCacheManager(
      * Quick non-blocking check used on startup to decide whether warm-start can bypass
      * the full step-by-step loading overlay.
      */
-    fun hasValidWarmCache(datasetFingerprint: String, qualityTier: Int): Boolean {
+    fun hasValidWarmCache(
+        datasetFingerprint: String,
+        qualityTier: Int,
+        requireHeightMap: Boolean = false,
+        requireCoastSdf: Boolean = false
+    ): Boolean {
         if (!manifestFile.exists()) return false
         val manifest = readManifest() ?: return false
         if (!manifestMatches(manifest, datasetFingerprint)) return false
         val bathy = artifactFile(bathymetryKey())
         val terrain = artifactFile(globalTerrainKey(qualityTier))
-        return bathy.exists() && bathy.length() > 64L && terrain.exists() && terrain.length() > 64L
+        if (!bathy.exists() || bathy.length() <= 64L || !terrain.exists() || terrain.length() <= 64L) {
+            return false
+        }
+        if (requireHeightMap) {
+            val hFile = artifactFile(globalHeightKey(qualityTier))
+            if (!hFile.exists() || hFile.length() <= 64L) return false
+        }
+        if (requireCoastSdf) {
+            val sdfFile = artifactFile(coastSdfKey(qualityTier))
+            if (!sdfFile.exists() || sdfFile.length() <= 64L) return false
+        }
+        return true
     }
 
     /**
@@ -202,6 +220,10 @@ class OrbeCacheManager(
     fun bathymetryKey(): String = "bathymetry_global"
 
     fun globalTerrainKey(qualityTier: Int): String = "terrain_global_q$qualityTier"
+
+    fun globalHeightKey(qualityTier: Int): String = "terrain_height_q$qualityTier"
+
+    fun coastSdfKey(qualityTier: Int): String = "coast_sdf_q$qualityTier"
 
     fun regionalTileKey(row: Int, col: Int, qualityTier: Int): String =
         "$TILES_SUBDIR/tile_r${row}_c${col}_q$qualityTier"

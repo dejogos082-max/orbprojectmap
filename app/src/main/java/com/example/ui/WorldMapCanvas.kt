@@ -54,7 +54,7 @@ import com.example.geo.WorldMapDocument
 import com.example.geo.WorldRect
 import com.example.graphics.BakedWorldTextures
 import com.example.graphics.BaseMapTextures
-import com.example.graphics.CoastSdf
+import com.example.graphics.CapitalSatelliteRepository
 import com.example.graphics.MapShaders
 import com.example.graphics.RegionalTileManager
 import com.example.graphics.WorldTextureBaker
@@ -94,6 +94,8 @@ fun WorldMapCanvas(
     bakedTextures: BakedWorldTextures?,
     regionalTileManager: RegionalTileManager?,
     tileRevisionFlow: StateFlow<Int>,
+    capitalSatelliteRepository: CapitalSatelliteRepository? = null,
+    satelliteRevisionFlow: StateFlow<Int>? = null,
     selectedCountryId: String?,
     qualityMode: QualityMode,
     displayRefreshHz: Float,
@@ -111,6 +113,11 @@ fun WorldMapCanvas(
     val density = LocalDensity.current.density
     val lifecycleOwner = LocalLifecycleOwner.current
     val tileRevision by tileRevisionFlow.collectAsStateWithLifecycle()
+    val satelliteRevision = if (satelliteRevisionFlow != null) {
+        satelliteRevisionFlow.collectAsStateWithLifecycle().value
+    } else {
+        0
+    }
 
     val latestOnTap by rememberUpdatedState(onMapTapped)
     val latestOnGeoMoved by rememberUpdatedState(onGeoMoved)
@@ -168,19 +175,8 @@ fun WorldMapCanvas(
     val effectiveQualityLevel = qualityMode.tier
     val oceanShaderQuality = bakedTextures?.qualityTier ?: effectiveQualityLevel
 
-    // Fase 1: campo de distância da costa gerado em background para o tier atual.
-    // Enquanto não estiver pronto, o oceano usa o caminho de fallback (batimetria RGB).
-    var coastSdfBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(document, oceanShaderQuality) {
-        val doc = document ?: return@LaunchedEffect
-        try {
-            coastSdfBitmap = CoastSdf.bake(doc, oceanShaderQuality)
-        } catch (err: CancellationException) {
-            throw err
-        } catch (err: Throwable) {
-            coastSdfBitmap = null
-        }
-    }
+    // Coordinated CoastSdf prepared and cached inside MapAssetCoordinator alongside terrain textures
+    val coastSdfBitmap = bakedTextures?.coastSdf?.takeIf { !it.isRecycled }
 
     // AGSL animated texture-sampled ocean shader (API 33+)
     val oceanShader = remember {
@@ -194,7 +190,7 @@ fun WorldMapCanvas(
         }
     }
 
-    // Bind BitmapShaders once when textures load/update (zero per-frame allocation)
+    // Bind BitmapShaders synchronously inside remember so the VERY FIRST frame has valid GPU inputs
     val oceanSurfaceShader = remember(baseTextures?.oceanSurface) {
         baseTextures?.oceanSurface?.takeIf { !it.isRecycled }?.let {
             BitmapShader(it, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR)
@@ -211,7 +207,7 @@ fun WorldMapCanvas(
         }
     }
 
-    LaunchedEffect(oceanShader, oceanSurfaceShader, coastSdfShader) {
+    val oceanShaderReady = remember(oceanShader, oceanSurfaceShader, coastSdfShader) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             oceanShader != null &&
             oceanSurfaceShader != null &&
@@ -219,26 +215,39 @@ fun WorldMapCanvas(
         ) {
             oceanShader.setInputShader("ocean_tex", oceanSurfaceShader)
             oceanShader.setInputShader("coast_sdf", coastSdfShader)
+            true
+        } else {
+            false
         }
     }
 
-    // Fase 3A: relevo sombreado no shader (Ultra em Android 13+). Nulo em outros casos -> bake sombreado.
+    // Fase 3A: relevo sombreado no shader (Ultra em Android 13+) com binding síncrono zero-race
     val reliefShader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MapShaders.createReliefShader() else null
     }
     val reliefPaint = remember { Paint() }
-    LaunchedEffect(reliefShader, bakedTextures, baseTextures) {
-        val rs = reliefShader ?: return@LaunchedEffect
-        val bt = bakedTextures ?: return@LaunchedEffect
-        val bs = baseTextures ?: return@LaunchedEffect
-        val color = bt.terrainRelief.takeIf { !it.isRecycled } ?: return@LaunchedEffect
-        val height = bt.heightMap?.takeIf { !it.isRecycled } ?: return@LaunchedEffect
-        val detail = bs.terrainDetail.takeIf { !it.isRecycled } ?: return@LaunchedEffect
-        val micro = bs.terrainMicro.takeIf { !it.isRecycled } ?: return@LaunchedEffect
-        rs.setInputShader("color_tex", BitmapShader(color, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
-        rs.setInputShader("height_tex", BitmapShader(height, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
-        rs.setInputShader("detail_tex", BitmapShader(detail, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
-        rs.setInputShader("micro_tex", BitmapShader(micro, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+    val reliefShaderReady = remember(reliefShader, bakedTextures, baseTextures) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            reliefShader != null &&
+            bakedTextures != null &&
+            baseTextures != null
+        ) {
+            val color = bakedTextures.terrainRelief.takeIf { !it.isRecycled }
+            val height = bakedTextures.heightMap?.takeIf { !it.isRecycled }
+            val detail = baseTextures.terrainDetail.takeIf { !it.isRecycled }
+            val micro = baseTextures.terrainMicro.takeIf { !it.isRecycled }
+            if (color != null && height != null && detail != null && micro != null) {
+                reliefShader.setInputShader("color_tex", BitmapShader(color, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+                reliefShader.setInputShader("height_tex", BitmapShader(height, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+                reliefShader.setInputShader("detail_tex", BitmapShader(detail, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+                reliefShader.setInputShader("micro_tex", BitmapShader(micro, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        }
     }
 
     val labelEngine = remember { ScreenSpaceLabelEngine() }
@@ -250,6 +259,9 @@ fun WorldMapCanvas(
     val bitmapDrawPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     }
+    val capitalSatellitePaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    }
     val fallbackOceanOverlayPaint = remember {
         Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 92 }
     }
@@ -259,6 +271,7 @@ fun WorldMapCanvas(
     val shaderMatrix = remember { Matrix() }
     val worldDestRect = remember { RectF(0f, 0f, GeoMath.WORLD_W, GeoMath.WORLD_H) }
     val tileDestRect = remember { RectF() }
+    val capitalSatDestRect = remember { RectF() }
     val selectedPillRect = remember { RectF() }
 
     val fillPaint = remember {
@@ -456,7 +469,7 @@ fun WorldMapCanvas(
         if (isCameraMoving) return@LaunchedEffect
         val baseFit = fitZoom(viewSize, doc)
         val zoomRel = camZoom / max(baseFit, 0.0001f)
-        if (zoomRel >= RegionalTileManager.MIN_STREAM_ZOOM_REL) {
+        if (zoomRel >= 1.15f) {
             val invZ = 1f / max(camZoom, 0.00001f)
             val halfW = (viewSize.width * 0.5f) * invZ
             val halfH = (viewSize.height * 0.5f) * invZ
@@ -560,12 +573,13 @@ fun WorldMapCanvas(
     }
 
     fun drawReliefLayer(target: AndroidCanvas, doc: WorldMapDocument, w: Float, h: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val rs = reliefShader ?: return
-        val terrain = bakedTextures?.terrainRelief ?: return
+        val terrain = bakedTextures?.terrainRelief?.takeIf { !it.isRecycled } ?: return
         val calib = WorldTextureBaker.reliefCalibrationForTier(WorldTextureBaker.TIER_ULTRA, false)
         val bs = baseTextures ?: return
-        val detailTex = bs.terrainDetail
-        val microTex = bs.terrainMicro
+        val detailTex = bs.terrainDetail.takeIf { !it.isRecycled } ?: return
+        val microTex = bs.terrainMicro.takeIf { !it.isRecycled } ?: return
         rs.setFloatUniform("det_size", detailTex.width.toFloat(), detailTex.height.toFloat())
         rs.setFloatUniform("mic_size", microTex.width.toFloat(), microTex.height.toFloat())
         rs.setFloatUniform("cam_pos", camX, camY)
@@ -581,11 +595,9 @@ fun WorldMapCanvas(
         rs.setFloatUniform("min_shade", calib.minShade)
         rs.setFloatUniform("max_shade", calib.maxShade)
         reliefPaint.shader = rs
-        // Desenho em coordenadas de tela, como o oceano: matriz zerada dentro do save/restore
-        target.save()
-        target.setMatrix(Matrix())
+        // Drawn directly in Compose local Canvas screen coordinates (identical to oceanAgslPaint,
+        // avoiding RecordingCanvas.setMatrix(Matrix()) which breaks window inset alignment!).
         target.drawRect(0f, 0f, w, h, reliefPaint)
-        target.restore()
     }
 
     fun drawLandLayer(
@@ -599,19 +611,26 @@ fun WorldMapCanvas(
         val invZoom = 1f / max(camZoom, 0.00001f)
         worldDestRect.set(0f, 0f, doc.width, doc.height)
 
+        val baked = bakedTextures
+        val terrainBmp = baked?.terrainRelief?.takeIf { !it.isRecycled }
+        val useAgslRelief = terrainBmp != null &&
+            reliefShaderReady &&
+            baked.heightMap != null &&
+            !baked.heightMap.isRecycled
+
+        // 1a) Ultra AGSL relief layer rendered in local screen space BEFORE world transform
+        if (useAgslRelief) {
+            drawReliefLayer(target, doc, w, h)
+        }
+
         target.save()
         target.translate(w * 0.5f, h * 0.5f)
         target.scale(camZoom, camZoom)
         target.translate(-camX, -camY)
 
-        // 1) High-res pre-baked ARGB_8888 continents (already includes coastline shadow, shoreline, urban fabric & borders)
-        val baked = bakedTextures
-        val terrainBmp = baked?.terrainRelief
-        if (terrainBmp != null && !terrainBmp.isRecycled) {
-            val heightBmp = baked?.heightMap
-            if (reliefShader != null && heightBmp != null && !heightBmp.isRecycled) {
-                drawReliefLayer(target, doc, w, h)
-            } else {
+        if (terrainBmp != null) {
+            // 1b) Standard pre-baked ARGB_8888 continents (when not using Ultra AGSL shader)
+            if (!useAgslRelief) {
                 target.drawBitmap(terrainBmp, null, worldDestRect, bitmapDrawPaint)
             }
 
@@ -638,6 +657,33 @@ fun WorldMapCanvas(
                         val tr = tile.worldRect
                         tileDestRect.set(tr.left, tr.top, tr.right, tr.bottom)
                         target.drawBitmap(tile.bitmap, null, tileDestRect, bitmapDrawPaint)
+                    }
+                }
+            }
+
+            // 1c) Biome-harmonized real satellite textures at each verified national capital (larger organic footprint, clipped to country land)
+            if (capitalSatelliteRepository != null && zoomRel >= 1.20f) {
+                val satAlpha = (((zoomRel - 1.20f) / 1.15f).coerceIn(0f, 1f) * 224f).roundToInt()
+                if (satAlpha > 6) {
+                    capitalSatellitePaint.alpha = satAlpha
+                    val countries = doc.countries
+                    for (i in countries.indices) {
+                        val country = countries[i]
+                        val cap = country.capitalCoord ?: continue
+                        if (!visibleWorld.contains(cap.worldX, cap.worldY) && !country.bbox.intersects(visibleWorld)) continue
+                        val satBmp = capitalSatelliteRepository.getLoadedCapitalSatellite(country.id) ?: continue
+                        if (satBmp.isRecycled) continue
+                        val halfSpan = cap.radiusWorld * 2.08f
+                        capitalSatDestRect.set(
+                            cap.worldX - halfSpan,
+                            cap.worldY - halfSpan,
+                            cap.worldX + halfSpan,
+                            cap.worldY + halfSpan
+                        )
+                        target.save()
+                        target.clipPath(country.fillPath)
+                        target.drawBitmap(satBmp, null, capitalSatDestRect, capitalSatellitePaint)
+                        target.restore()
                     }
                 }
             }
@@ -1018,10 +1064,9 @@ fun WorldMapCanvas(
         val bathyBmp = bakedTextures?.bathymetry
         val sdfBmp = coastSdfBitmap
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            oceanShaderReady &&
             oceanShader != null &&
             oceanAgslPaint != null &&
-            oceanSurfaceShader != null &&
-            coastSdfShader != null &&
             sdfBmp != null &&
             !sdfBmp.isRecycled
         ) {
@@ -1076,9 +1121,11 @@ fun WorldMapCanvas(
         val baseFitZoom = fitZoom(IntSize(iw, ih), doc)
         val zoomRel = camZoom / max(baseFitZoom, 0.0001f)
 
-        // 2) Continents & Already-Cached Regional HD Tiles (direct GPU quad draws — zero per-frame vector thrash!)
+        // 2) Continents, Regional HD Tiles & Real Satellite Capital Overlays
         @Suppress("UNUSED_VARIABLE")
         val observedTileRev = tileRevision
+        @Suppress("UNUSED_VARIABLE")
+        val observedSatRev = satelliteRevision
         drawIntoCanvas { canvas ->
             drawLandLayer(canvas.nativeCanvas, doc, w, h, zoomRel, visibleWorld)
         }

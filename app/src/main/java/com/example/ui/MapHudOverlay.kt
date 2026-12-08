@@ -589,14 +589,20 @@ private fun ExpandedDiagnosticsCard(
 
             if (cacheDiagnostics.activeTextureResolution.isNotEmpty() || cacheDiagnostics.totalCountries > 0) {
                 val resPart = cacheDiagnostics.activeTextureResolution.ifEmpty { "—" }
+                val sdfPart = if (cacheDiagnostics.coastSdfWidth > 0) " · SDF ${cacheDiagnostics.coastSdfWidth}" else ""
                 val countriesPart = if (cacheDiagnostics.totalCountries > 0) {
                     " · ${cacheDiagnostics.validatedCountries}/${cacheDiagnostics.totalCountries} países"
                 } else {
                     ""
                 }
+                val satPart = if (cacheDiagnostics.cachedSatelliteCapitals > 0) {
+                    " · Satélite ${cacheDiagnostics.cachedSatelliteCapitals}"
+                } else {
+                    ""
+                }
                 val fallbackPart = if (cacheDiagnostics.fallbackActive) " · fallback" else ""
                 Text(
-                    text = "Textura $resPart$countriesPart$fallbackPart",
+                    text = "Textura $resPart$sdfPart$countriesPart$satPart$fallbackPart",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = if (cacheDiagnostics.fallbackActive) OrbeColors.AccentGold else OrbeColors.TextSecondary
                 )

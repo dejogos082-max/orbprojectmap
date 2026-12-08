@@ -21,6 +21,7 @@ import com.example.geo.WorldMapRepository
 import com.example.geo.WorldRect
 import com.example.graphics.BakedWorldTextures
 import com.example.graphics.BaseMapTextures
+import com.example.graphics.CapitalSatelliteRepository
 import com.example.graphics.CountryIntegrityReport
 import com.example.graphics.MapAssetCoordinator
 import com.example.graphics.RegionalTileManager
@@ -91,9 +92,10 @@ data class StartupState(
     val isReady: Boolean = false,
     val showLoadingOverlay: Boolean = true,
     val progress: Float = 0f,
-    @StringRes val stageResId: Int = R.string.startup_stage_memory,
+    @param:StringRes val stageResId: Int = R.string.startup_stage_memory,
     val detailNote: String = "",
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val isUltraTransition: Boolean = false
 )
 
 /**
@@ -135,6 +137,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     val assetCoordinator = MapAssetCoordinator(appContext, cacheManager)
     private var memoryBudget = cacheManager.estimateMemoryBudget()
     val regionalTileManager = RegionalTileManager(cacheManager, viewModelScope, memoryBudget)
+    val capitalSatelliteRepository = CapitalSatelliteRepository(
+        context = appContext,
+        scope = viewModelScope,
+        isLowRamDevice = memoryBudget.isLowRamDevice
+    )
 
     // Stage 1..6 + Diplomacy core subsystems (preserved untouched)
     val saveGameRepository = SaveGameRepository(appContext)
@@ -192,6 +199,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         feedbackClearJob?.cancel()
         simulationEngine.stopClock()
         regionalTileManager.clearRamCache()
+        capitalSatelliteRepository.clearRamCache()
         assetCoordinator.releaseAll()
         super.onCleared()
     }
@@ -357,9 +365,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Coordinated atomic quality-tier switch:
-     * Keeps the previous valid map rendering while preparing the target tier off the main thread,
-     * cancels superseded requests safely on rapid switching, validates country integrity, and swaps
-     * atomically only when ready.
+     * - Switching to ULTRA is MANDATORY blocking: shows full loading overlay, detaches & purges
+     *   all previous lower-tier graphics + tiles from RAM first, prepares full Ultra HD 4K + heightMap
+     *   + Ultra CoastSdf + pre-warms priority capital satellite cache, validates 100% of countries,
+     *   and only then reveals the Ultra HD map.
+     * - Switching between Low / Medium / High stays fast and non-blocking off the main thread.
      */
     private fun scheduleCoordinatedQualitySwitch(
         doc: WorldMapDocument,
@@ -372,38 +382,93 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             current.qualityTier == targetTier &&
             current.requestedQualityTier == targetTier &&
             current.datasetFingerprint == fingerprint &&
-            !current.terrainRelief.isRecycled
+            !current.terrainRelief.isRecycled &&
+            (targetTier < WorldTextureBaker.TIER_ULTRA || current.coastSdf != null)
         ) {
-            _uiState.update { it.copy(isSwitchingQuality = false, qualitySwitchNote = "") }
+            _uiState.update {
+                it.copy(
+                    isSwitchingQuality = false,
+                    qualitySwitchNote = "",
+                    startupState = it.startupState.copy(showLoadingOverlay = false, isUltraTransition = false)
+                )
+            }
             return
         }
 
         bakeJob?.cancel()
         val generation = assetCoordinator.nextGeneration()
         val label = assetCoordinator.tierLabel(targetTier)
-        _uiState.update {
-            it.copy(
-                isSwitchingQuality = true,
-                qualitySwitchNote = "Preparando $label…"
-            )
+        val mandatoryUltraBlocking = (targetMode == QualityMode.ULTRA)
+
+        if (mandatoryUltraBlocking) {
+            // 1) Immediately show blocking Ultra loading screen & detach old tier textures from Canvas
+            regionalTileManager.clearRamCache()
+            capitalSatelliteRepository.clearRamCache()
+            _uiState.update { state ->
+                state.copy(
+                    bakedTextures = null,
+                    isSwitchingQuality = true,
+                    qualitySwitchNote = "Carregando $label…",
+                    startupState = state.startupState.copy(
+                        showLoadingOverlay = true,
+                        isUltraTransition = true,
+                        progress = 0.06f,
+                        stageResId = R.string.startup_stage_purging,
+                        detailNote = "Eliminando gráfico anterior da memória para carregar $label…",
+                        errorMessage = null
+                    )
+                )
+            }
+        } else {
+            _uiState.update { state ->
+                state.copy(
+                    isSwitchingQuality = true,
+                    qualitySwitchNote = "Preparando $label…",
+                    startupState = state.startupState.copy(
+                        showLoadingOverlay = false,
+                        isUltraTransition = false
+                    )
+                )
+            }
         }
 
         bakeJob = viewModelScope.launch {
             try {
+                if (mandatoryUltraBlocking) {
+                    // Allow Compose to commit the blocking overlay & drop previous Canvas bitmap references
+                    delay(40L)
+                }
+
                 val prepared = assetCoordinator.prepareMapBundle(
                     doc = doc,
                     requestedQualityTier = targetTier,
                     memoryBudget = memoryBudget,
                     forceRebuild = false,
+                    purgePreviousBeforeLoad = mandatoryUltraBlocking,
                     generation = generation,
                     onProgress = { progress ->
                         if (assetCoordinator.currentGeneration() == generation) {
-                            val pct = (progress.fraction * 100f).toInt().coerceIn(0, 100)
-                            _uiState.update { state ->
-                                state.copy(
-                                    isSwitchingQuality = true,
-                                    qualitySwitchNote = "Preparando $label · $pct%"
+                            val scaled = if (mandatoryUltraBlocking) {
+                                0.08f + progress.fraction * 0.80f
+                            } else {
+                                progress.fraction
+                            }
+                            val pct = (scaled * 100f).toInt().coerceIn(0, 100)
+                            if (mandatoryUltraBlocking) {
+                                updateStartup(
+                                    showOverlay = true,
+                                    progress = scaled,
+                                    stageResId = progress.stage.stageResId,
+                                    detailNote = progress.detailNote,
+                                    isUltraTransition = true
                                 )
+                            } else {
+                                _uiState.update { state ->
+                                    state.copy(
+                                        isSwitchingQuality = true,
+                                        qualitySwitchNote = "Preparando $label · $pct%"
+                                    )
+                                }
                             }
                         }
                     }
@@ -412,8 +477,34 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 // Only commit if this generation is still the latest requested switch
                 if (assetCoordinator.currentGeneration() != generation) return@launch
 
+                if (mandatoryUltraBlocking) {
+                    updateStartup(
+                        showOverlay = true,
+                        progress = 0.93f,
+                        stageResId = R.string.startup_stage_capitals_sat,
+                        detailNote = "Preparando satélite real das capitais em cache offline…",
+                        isUltraTransition = true
+                    )
+                    capitalSatelliteRepository.prewarmPriorityCapitals(
+                        doc = doc,
+                        selectedCountryId = _uiState.value.selectedCountry?.id,
+                        timeoutMs = 2200L
+                    )
+                    if (assetCoordinator.currentGeneration() != generation) return@launch
+                    updateStartup(
+                        showOverlay = true,
+                        progress = 1.0f,
+                        stageResId = R.string.startup_stage_ready,
+                        detailNote = "Ultra HD ${prepared.bakedTextures.terrainRelief.width}×${prepared.bakedTextures.terrainRelief.height} pronto",
+                        isUltraTransition = true
+                    )
+                }
+
                 regionalTileManager.updateContext(fingerprint, prepared.bakedTextures.qualityTier, memoryBudget)
+                lastWarmHit = prepared.isWarmHit
+                lastInitDurationMs = prepared.durationMs
                 val diag = buildDiagnostics(prepared.integrityReport)
+                _telemetryFlow.update { it.copy(activeQualityLevel = prepared.bakedTextures.qualityTier) }
                 _uiState.update { state ->
                     if (state.document === doc && assetCoordinator.currentGeneration() == generation) {
                         state.copy(
@@ -421,7 +512,14 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                             bakedTextures = prepared.bakedTextures,
                             cacheDiagnostics = diag,
                             isSwitchingQuality = false,
-                            qualitySwitchNote = ""
+                            qualitySwitchNote = "",
+                            startupState = state.startupState.copy(
+                                isReady = true,
+                                showLoadingOverlay = false,
+                                isUltraTransition = false,
+                                progress = 1f,
+                                errorMessage = null
+                            )
                         )
                     } else {
                         state
@@ -430,9 +528,23 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             } catch (err: CancellationException) {
                 throw err
             } catch (err: Throwable) {
-                Log.e(TAG, "Coordinated quality switch to $label failed; preserving active textures", err)
+                Log.e(TAG, "Coordinated quality switch to $label failed", err)
                 if (assetCoordinator.currentGeneration() == generation) {
-                    _uiState.update { it.copy(isSwitchingQuality = false, qualitySwitchNote = "") }
+                    _uiState.update { state ->
+                        state.copy(
+                            isSwitchingQuality = false,
+                            qualitySwitchNote = "",
+                            startupState = if (mandatoryUltraBlocking) {
+                                state.startupState.copy(
+                                    showLoadingOverlay = true,
+                                    isUltraTransition = true,
+                                    errorMessage = err.message ?: "Falha ao carregar gráfico $label"
+                                )
+                            } else {
+                                state.startupState
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -445,7 +557,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             ramTilesMax = regionalTileManager.maxTilesInRam,
             lastInitMs = lastInitDurationMs
         )
-        if (report == null) return base
+        val cachedSatCount = capitalSatelliteRepository.cachedDiskCapitalCount()
+        if (report == null) return base.copy(cachedSatelliteCapitals = cachedSatCount)
         return base.copy(
             activeTextureResolution = if (report.textureWidth > 0 && report.textureHeight > 0) {
                 "${report.textureWidth}×${report.textureHeight}"
@@ -455,7 +568,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             validatedCountries = report.validCountries,
             totalCountries = report.totalCountries,
             fallbackActive = report.fallbackUsed,
-            fallbackReason = report.fallbackReasons.firstOrNull()
+            fallbackReason = report.fallbackReasons.firstOrNull(),
+            coastSdfWidth = report.coastSdfWidth,
+            cachedSatelliteCapitals = cachedSatCount
         )
     }
 
@@ -463,7 +578,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         showOverlay: Boolean,
         progress: Float,
         @StringRes stageResId: Int,
-        detailNote: String
+        detailNote: String,
+        isUltraTransition: Boolean = false
     ) {
         _uiState.update { state ->
             state.copy(
@@ -472,7 +588,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     progress = progress,
                     stageResId = stageResId,
                     detailNote = detailNote,
-                    errorMessage = null
+                    errorMessage = null,
+                    isUltraTransition = isUltraTransition
                 )
             )
         }
@@ -502,6 +619,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             datasetFingerprint = baked.datasetFingerprint,
             onCacheMutated = null
         )
+        if (zoomRel >= 1.15f) {
+            capitalSatelliteRepository.requestCapitalsInViewport(
+                visibleWorld = visibleWorld,
+                doc = doc,
+                selectedCountryId = state.selectedCountry?.id
+            )
+        }
     }
 
     fun onDiagnosticsPanelOpened() {
@@ -510,6 +634,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onTrimMemory(level: Int) {
         regionalTileManager.onTrimMemory(level)
+        capitalSatelliteRepository.clearRamCache()
         refreshDiagnosticsAsync()
     }
 
@@ -568,6 +693,12 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         requestCounter++
         _geoFlow.value = GeoReadout(lon = lon, lat = lat, hasReading = true)
         simulationEngine.selectCountry(country.id)
+        capitalSatelliteRepository.requestCapitalsInViewport(
+            visibleWorld = country.focusBbox,
+            doc = doc,
+            selectedCountryId = country.id,
+            maxRequestsPerPass = 2
+        )
         _uiState.update {
             it.copy(
                 selectedCountry = country,
@@ -587,6 +718,14 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         updateGeoReadout(doc, worldX, worldY)
         if (state.selectedCountry?.id != picked?.id) {
             simulationEngine.selectCountry(picked?.id)
+            if (picked != null) {
+                capitalSatelliteRepository.requestCapitalsInViewport(
+                    visibleWorld = picked.focusBbox,
+                    doc = doc,
+                    selectedCountryId = picked.id,
+                    maxRequestsPerPass = 2
+                )
+            }
             _uiState.update { it.copy(selectedCountry = picked) }
         }
     }

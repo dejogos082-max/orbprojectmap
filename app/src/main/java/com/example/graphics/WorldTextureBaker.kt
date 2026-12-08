@@ -49,6 +49,14 @@ data class BaseMapTextures(
     val terrainMicroPx: IntArray,
     val terrainMicroW: Int,
     val terrainMicroH: Int,
+    val rainforestCanopy: Bitmap,
+    val rainforestCanopyPx: IntArray,
+    val rainforestCanopyW: Int,
+    val rainforestCanopyH: Int,
+    val borealForest: Bitmap,
+    val borealForestPx: IntArray,
+    val borealForestW: Int,
+    val borealForestH: Int,
     val fallbackReasons: List<String> = emptyList()
 )
 
@@ -93,7 +101,9 @@ data class BakedWorldTextures(
     val isFallback: Boolean = false,
     val fallbackReason: String? = null,
     /** Fase 3A: mapa de altura (16 bits em R,G) para o shader de relevo. Nulo fora do modo Ultra em API 33+. */
-    val heightMap: Bitmap? = null
+    val heightMap: Bitmap? = null,
+    /** Campo de distância com sinal da costa (16-bit SDF) preparado e validado junto do pacote de texturas. */
+    val coastSdf: Bitmap? = null
 )
 
 object WorldTextureBaker {
@@ -150,6 +160,89 @@ object WorldTextureBaker {
         val rx: Float,
         val ry: Float,
         val strength: Float
+    )
+
+    private data class ForestBiomeZone(
+        val lon: Float,
+        val lat: Float,
+        val rx: Float,
+        val ry: Float,
+        val strength: Float,
+        val type: Int
+    )
+
+    private data class ForestRiverSegment(
+        val lon1: Float,
+        val lat1: Float,
+        val lon2: Float,
+        val lat2: Float,
+        val widthDeg: Float,
+        val depth: Float,
+        val isAmazonSystem: Boolean
+    )
+
+    internal data class ForestSampleInfo(
+        val tropicalWeight: Float,
+        val borealWeight: Float,
+        val temperateWeight: Float,
+        val riverFactor: Float,
+        val isAmazonBasin: Boolean
+    )
+
+    private const val FOREST_TYPE_TROPICAL = 1
+    private const val FOREST_TYPE_BOREAL = 2
+    private const val FOREST_TYPE_TEMPERATE = 3
+
+    // Dedicated global forest regions (Amazon, Congo, SE Asia rainforests + Boreal Taiga + Temperate woodlands)
+    private val FOREST_BIOME_ZONES = listOf(
+        // --- Tropical Rainforests (dense multi-layer emerald canopy) ---
+        ForestBiomeZone(-63.5f, -3.5f, 14.5f, 8.2f, 1.00f, FOREST_TYPE_TROPICAL),   // Amazon Core
+        ForestBiomeZone(-72.2f, -6.2f, 6.8f, 6.5f, 0.94f, FOREST_TYPE_TROPICAL),    // Western Amazon / Loreto / Acre
+        ForestBiomeZone(-52.5f, -2.5f, 7.6f, 6.2f, 0.92f, FOREST_TYPE_TROPICAL),    // Eastern Amazon / Pará / Amapá
+        ForestBiomeZone(-58.5f, 4.2f, 8.2f, 4.2f, 0.90f, FOREST_TYPE_TROPICAL),     // Guiana Shield Rainforest
+        ForestBiomeZone(-43.8f, -20.5f, 4.8f, 6.4f, 0.66f, FOREST_TYPE_TROPICAL),   // Atlantic Forest (Mata Atlântica)
+        ForestBiomeZone(-84.5f, 11.5f, 7.2f, 5.2f, 0.78f, FOREST_TYPE_TROPICAL),    // Central America / Darién
+        ForestBiomeZone(21.5f, -0.5f, 10.8f, 6.4f, 0.96f, FOREST_TYPE_TROPICAL),    // Congo Basin Core
+        ForestBiomeZone(-7.5f, 6.2f, 6.6f, 3.1f, 0.74f, FOREST_TYPE_TROPICAL),      // West African Guinea Rainforest
+        ForestBiomeZone(48.2f, -18.5f, 2.3f, 5.5f, 0.72f, FOREST_TYPE_TROPICAL),    // Eastern Madagascar
+        ForestBiomeZone(101.5f, 1.0f, 6.4f, 5.8f, 0.90f, FOREST_TYPE_TROPICAL),     // Sumatra & Malay Peninsula
+        ForestBiomeZone(114.8f, 0.8f, 5.4f, 4.6f, 0.95f, FOREST_TYPE_TROPICAL),     // Borneo Rainforest
+        ForestBiomeZone(140.5f, -5.0f, 8.6f, 3.8f, 0.92f, FOREST_TYPE_TROPICAL),    // New Guinea Rainforest
+        ForestBiomeZone(102.5f, 15.5f, 6.5f, 6.2f, 0.76f, FOREST_TYPE_TROPICAL),    // Indochina / Mekong
+
+        // --- Boreal Taiga (spruce-pine conifer belt) ---
+        ForestBiomeZone(74.0f, 60.5f, 16.0f, 6.0f, 0.86f, FOREST_TYPE_BOREAL),      // West Siberian Taiga
+        ForestBiomeZone(112.0f, 61.5f, 25.0f, 6.5f, 0.84f, FOREST_TYPE_BOREAL),     // Central & East Siberian Taiga
+        ForestBiomeZone(38.0f, 62.0f, 21.0f, 5.8f, 0.82f, FOREST_TYPE_BOREAL),      // European Russia & Fenno-Scandia
+        ForestBiomeZone(-98.0f, 55.5f, 28.0f, 6.2f, 0.84f, FOREST_TYPE_BOREAL),     // Canadian Boreal Shield
+        ForestBiomeZone(-152.0f, 64.0f, 10.5f, 3.2f, 0.74f, FOREST_TYPE_BOREAL),    // Alaska Boreal Interior
+
+        // --- Temperate Forests (mixed deciduous & coastal conifer woodlands) ---
+        ForestBiomeZone(-81.0f, 38.5f, 11.5f, 7.2f, 0.72f, FOREST_TYPE_TEMPERATE),  // Eastern North America
+        ForestBiomeZone(-123.5f, 47.5f, 4.2f, 6.5f, 0.82f, FOREST_TYPE_TEMPERATE),  // Pacific Northwest
+        ForestBiomeZone(11.0f, 49.0f, 14.5f, 6.0f, 0.66f, FOREST_TYPE_TEMPERATE),   // Central & Western Europe
+        ForestBiomeZone(117.0f, 28.5f, 11.5f, 7.5f, 0.68f, FOREST_TYPE_TEMPERATE),  // Southern China Woodlands
+        ForestBiomeZone(137.0f, 36.5f, 5.5f, 6.2f, 0.74f, FOREST_TYPE_TEMPERATE),   // Japan & Korea Forests
+        ForestBiomeZone(-72.5f, -41.5f, 2.5f, 5.8f, 0.76f, FOREST_TYPE_TEMPERATE),  // Valdivian Forest (Chile)
+        ForestBiomeZone(171.5f, -42.5f, 5.5f, 5.5f, 0.72f, FOREST_TYPE_TEMPERATE)   // New Zealand / Tasmania
+    )
+
+    // Major meandering tropical forest river corridors carved gently through canopy relief
+    private val FOREST_RIVER_SEGMENTS = listOf(
+        // Amazon / Solimões mainstem (Peru -> Manaus -> Santarém -> Delta)
+        ForestRiverSegment(-73.5f, -3.8f, -66.0f, -2.9f, 0.55f, 0.90f, true),
+        ForestRiverSegment(-66.0f, -2.9f, -60.0f, -3.1f, 0.68f, 1.00f, true),
+        ForestRiverSegment(-60.0f, -3.1f, -54.7f, -2.4f, 0.74f, 1.00f, true),
+        ForestRiverSegment(-54.7f, -2.4f, -49.6f, -0.5f, 0.86f, 0.96f, true),
+        // Major Amazon tributaries (Negro, Madeira, Tapajós, Xingu, Purus)
+        ForestRiverSegment(-67.2f, 0.4f, -60.0f, -3.1f, 0.50f, 0.86f, true),
+        ForestRiverSegment(-65.4f, -9.8f, -58.8f, -3.4f, 0.48f, 0.82f, true),
+        ForestRiverSegment(-57.8f, -7.8f, -54.7f, -2.4f, 0.42f, 0.76f, true),
+        ForestRiverSegment(-53.5f, -10.5f, -52.2f, -1.6f, 0.40f, 0.74f, true),
+        ForestRiverSegment(-68.8f, -7.8f, -61.5f, -3.8f, 0.38f, 0.70f, true),
+        // Congo River equatorial arc
+        ForestRiverSegment(25.2f, 0.5f, 18.2f, 1.8f, 0.52f, 0.84f, false),
+        ForestRiverSegment(18.2f, 1.8f, 15.3f, -4.3f, 0.52f, 0.86f, false)
     )
 
     // Compact, authentic Canadian glacier spots (Ellesmere, Devon, Baffin, Yukon Kluane/St. Elias)
@@ -451,6 +544,26 @@ object WorldTextureBaker {
             failAssetNamesForTest = failAssetNamesForTest,
             fallbacksOut = fallbacks
         )
+        val rainforest = decodeScaledWithFallback(
+            context = context,
+            resId = R.drawable.img_rainforest_canopy_hd_1796729229101,
+            assetName = "img_rainforest_canopy_hd",
+            targetSize = 512,
+            config = Bitmap.Config.RGB_565,
+            fallbackColor = Color.rgb(44, 82, 48),
+            failAssetNamesForTest = failAssetNamesForTest,
+            fallbacksOut = fallbacks
+        )
+        val boreal = decodeScaledWithFallback(
+            context = context,
+            resId = R.drawable.img_boreal_forest_hd_1796729228704,
+            assetName = "img_boreal_forest_hd",
+            targetSize = 512,
+            config = Bitmap.Config.RGB_565,
+            fallbackColor = Color.rgb(54, 78, 56),
+            failAssetNamesForTest = failAssetNamesForTest,
+            fallbacksOut = fallbacks
+        )
 
         val detW = detail.width
         val detH = detail.height
@@ -472,6 +585,16 @@ object WorldTextureBaker {
         val micPx = IntArray(micW * micH)
         micro.getPixels(micPx, 0, micW, 0, 0, micW, micH)
 
+        val rainW = rainforest.width
+        val rainH = rainforest.height
+        val rainPx = IntArray(rainW * rainH)
+        rainforest.getPixels(rainPx, 0, rainW, 0, 0, rainW, rainH)
+
+        val borW = boreal.width
+        val borH = boreal.height
+        val borPx = IntArray(borW * borH)
+        boreal.getPixels(borPx, 0, borW, 0, 0, borW, borH)
+
         BaseMapTextures(
             oceanSurface = ocean,
             terrainDetail = detail,
@@ -491,6 +614,14 @@ object WorldTextureBaker {
             terrainMicroPx = micPx,
             terrainMicroW = micW,
             terrainMicroH = micH,
+            rainforestCanopy = rainforest,
+            rainforestCanopyPx = rainPx,
+            rainforestCanopyW = rainW,
+            rainforestCanopyH = rainH,
+            borealForest = boreal,
+            borealForestPx = borPx,
+            borealForestW = borW,
+            borealForestH = borH,
             fallbackReasons = fallbacks
         )
     }
@@ -650,9 +781,10 @@ object WorldTextureBaker {
     suspend fun bakeGlobalTerrainLayers(
         doc: WorldMapDocument,
         base: BaseMapTextures,
-        qualityTier: Int
+        qualityTier: Int,
+        overrideDimensions: Pair<Int, Int>? = null
     ): TerrainBakeOutput = withContext(Dispatchers.Default) {
-        val (terrainW, terrainH) = resolveGlobalTerrainDimensions(qualityTier)
+        val (terrainW, terrainH) = overrideDimensions ?: resolveGlobalTerrainDimensions(qualityTier)
         val tier = qualityTier.coerceIn(TIER_LOW, TIER_ULTRA)
         bakeTerrainRegionInternal(
             doc = doc,
@@ -878,6 +1010,11 @@ object WorldTextureBaker {
             }
         }
 
+        // Fast inward distance-to-water chamfer (in 1/3-texel units, clamped to 45 = 15 texels)
+        // powers biome-aware sandy beaches, dune coasts, rocky cliffs, and polar ice edges.
+        val shoreDist = computeInwardShoreDistance(exactAlpha, w, h)
+        val texelWorldAvg = 0.5f * (region.width / w + region.height / h)
+
         // Spatial grid index for verified urban centers intersecting this region (O(1) per-pixel lookup)
         val urbanGridCols = 16
         val urbanGridRows = 8
@@ -921,6 +1058,12 @@ object WorldTextureBaker {
         val micPx = base.terrainMicroPx
         val micW = base.terrainMicroW
         val micH = base.terrainMicroH
+        val rainPx = base.rainforestCanopyPx
+        val rainW = base.rainforestCanopyW
+        val rainH = base.rainforestCanopyH
+        val borPx = base.borealForestPx
+        val borW = base.borealForestW
+        val borH = base.borealForestH
 
         val heightBuf = FloatArray(w * h)
         val baseRgb = IntArray(w * h)
@@ -968,6 +1111,41 @@ object WorldTextureBaker {
                     isGreenland -> computeGreenlandColor(lat, wx, wy, ix, iy, detVal, exactAlpha, x, y, w, h, icePx, iceW, iceH, highDetailPass)
                     isIceland -> computeIcelandColor(lon, lat, wx, wy, ix, iy, elev, detVal, icePx, iceW, iceH, highDetailPass)
                     else -> computeSatelliteBiomeColor(lon, lat, wx, wy, ix, iy, elev, detVal, icePx, iceW, iceH, highDetailPass)
+                }
+
+                // Unique HD forest canopy textures + natural canopy crown relief + Amazon/Congo river basins
+                if (!isAntarctica && !isGreenland && !isIceland && elev < 0.48f) {
+                    val fR = ((rgb shr 16) and 0xFF).toFloat()
+                    val fG = ((rgb shr 8) and 0xFF).toFloat()
+                    val isAridSoil = fR > fG + 14f && fR > 138f
+                    if (!isAridSoil) {
+                        val forestInfo = evaluateForestBiome(lon, lat, elev, ix, iy)
+                        val forestTotal = max(forestInfo.tropicalWeight, max(forestInfo.borealWeight, forestInfo.temperateWeight))
+                        if (forestTotal > 0.04f || forestInfo.riverFactor > 0.06f) {
+                            val isTropicalDom = forestInfo.tropicalWeight >= forestInfo.borealWeight &&
+                                forestInfo.tropicalWeight >= forestInfo.temperateWeight
+                            val canopyRgb = if (isTropicalDom) {
+                                sampleForestCanopySeamlessRgb(wx, wy, rainPx, rainW, rainH, highDetailPass, scale = 2.55f)
+                            } else {
+                                sampleForestCanopySeamlessRgb(wx, wy, borPx, borW, borH, highDetailPass, scale = 2.30f)
+                            }
+                            val crownCluster = vnoise(wx * 1.18f + 19.4f, wy * 1.18f - 11.2f)
+                            val modulated = applyForestCanopyVisuals(
+                                baseRgb = rgb,
+                                canopyTexRgb = canopyRgb,
+                                forestInfo = forestInfo,
+                                crownCluster = crownCluster
+                            )
+                            rgb = modulated
+                            elev = applyForestCanopyElevation(
+                                baseElev = elev,
+                                canopyTexRgb = canopyRgb,
+                                forestInfo = forestInfo,
+                                crownCluster = crownCluster,
+                                isRegionalClosePass = isRegionalClosePass
+                            )
+                        }
+                    }
                 }
 
                 // Biome-matched subtle urban fabric & whisper-light capital micro-relief (never a mountain!)
@@ -1058,6 +1236,31 @@ object WorldTextureBaker {
                     }
                 }
 
+                // Biome-aware sandy beaches, coastal dunes, cliffs, and polar ice-edge shelves
+                val shoreRaw = shoreDist[idx].toInt() and 0xFF
+                if (shoreRaw in 1..42) {
+                    val shoreWorld = (shoreRaw / 3.0f) * texelWorldAvg
+                    val beachNoise = vnoise(wx * 0.16f + 7.3f, wy * 0.16f - 4.1f)
+                    val maxBeachW = (8.5f + beachNoise * 5.2f) * if (abs(lat) < 32f) 1.15f else 0.92f
+                    if (shoreWorld < maxBeachW) {
+                        val beachResult = applyCoastalBeachColor(
+                            baseRgb = rgb,
+                            lat = lat,
+                            elev = elev,
+                            shoreWorld = shoreWorld,
+                            maxBeachW = maxBeachW,
+                            grain = detVal,
+                            isPolarCap = isAntarctica || isGreenland
+                        )
+                        rgb = beachResult
+                        // Soften relief gently right on flat sandy foreshore so beaches stay bright & sunlit
+                        if (!isAntarctica && !isGreenland && elev < 0.22f) {
+                            val flatT = (1f - shoreWorld / maxBeachW).coerceIn(0f, 1f)
+                            elev *= (1f - flatT * 0.55f)
+                        }
+                    }
+                }
+
                 heightBuf[idx] = elev
                 baseRgb[idx] = rgb
             }
@@ -1071,6 +1274,13 @@ object WorldTextureBaker {
 
         // Pass 2: Refined, low-profile NW -> SE hillshade calibrated by quality tier & LOD (in-place into baseRgb)
         val outPixels = baseRgb
+        if (shadeInShader) {
+            // CRITICAL: apply exact anti-aliased land alpha mask & clear dilated ocean halo pixels
+            for (i in outPixels.indices) {
+                val a = exactAlpha[i]
+                outPixels[i] = if (a == 0) 0 else (a shl 24) or (outPixels[i] and 0x00FFFFFF)
+            }
+        }
         val slopeScale = calib.slopeScale
         for (y in 0 until (if (shadeInShader) 0 else h)) {
             if ((y and 31) == 0) coroutineContext.ensureActive()
@@ -1933,5 +2143,415 @@ object WorldTextureBaker {
     private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
         val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Fast 2-pass 8-neighbor chamfer distance from water (exactAlpha < 128) inward into land,
+     * stored in 1/3-texel units (clamped to 45 = 15 texels) for O(N) coastal beach rendering.
+     */
+    private fun computeInwardShoreDistance(exactAlpha: IntArray, w: Int, h: Int): ByteArray {
+        val maxDist = 45
+        val d = ByteArray(w * h)
+        for (i in exactAlpha.indices) {
+            d[i] = if (exactAlpha[i] < 128) 0 else maxDist.toByte()
+        }
+
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val i = row + x
+                var best = d[i].toInt() and 0xFF
+                if (best == 0) continue
+                if (x > 0) {
+                    val v = (d[i - 1].toInt() and 0xFF) + 3
+                    if (v < best) best = v
+                }
+                if (y > 0) {
+                    val up = i - w
+                    val vUp = (d[up].toInt() and 0xFF) + 3
+                    if (vUp < best) best = vUp
+                    if (x > 0) {
+                        val vUl = (d[up - 1].toInt() and 0xFF) + 4
+                        if (vUl < best) best = vUl
+                    }
+                    if (x < w - 1) {
+                        val vUr = (d[up + 1].toInt() and 0xFF) + 4
+                        if (vUr < best) best = vUr
+                    }
+                }
+                d[i] = min(best, maxDist).toByte()
+            }
+        }
+
+        for (y in h - 1 downTo 0) {
+            val row = y * w
+            for (x in w - 1 downTo 0) {
+                val i = row + x
+                var best = d[i].toInt() and 0xFF
+                if (best == 0) continue
+                if (x < w - 1) {
+                    val v = (d[i + 1].toInt() and 0xFF) + 3
+                    if (v < best) best = v
+                }
+                if (y < h - 1) {
+                    val dn = i + w
+                    val vDn = (d[dn].toInt() and 0xFF) + 3
+                    if (vDn < best) best = vDn
+                    if (x < w - 1) {
+                        val vDr = (d[dn + 1].toInt() and 0xFF) + 4
+                        if (vDr < best) best = vDr
+                    }
+                    if (x > 0) {
+                        val vDl = (d[dn - 1].toInt() and 0xFF) + 4
+                        if (vDl < best) best = vDl
+                    }
+                }
+                d[i] = min(best, maxDist).toByte()
+            }
+        }
+        return d
+    }
+
+    /**
+     * Blends realistic biome-aware coastal shoreline coloration into land pixels near water:
+     * - Polar caps / high Arctic: frosty glacial ice edge (never tropical sand)
+     * - Steep coastal mountains: slate-granite rocky coastal cliffs
+     * - Arid / desert shores: luminous pale dune sand
+     * - Tropical / subtropical shores: warm sunlit golden-coral sand beaches
+     * - Temperate shores: natural light ochre/pebble shoreline
+     */
+    internal fun applyCoastalBeachColor(
+        baseRgb: Int,
+        lat: Float,
+        elev: Float,
+        shoreWorld: Float,
+        maxBeachW: Float,
+        grain: Float,
+        isPolarCap: Boolean
+    ): Int {
+        if (maxBeachW <= 0.01f || shoreWorld >= maxBeachW) return baseRgb
+        val rawT = (1f - shoreWorld / maxBeachW).coerceIn(0f, 1f)
+        val t = rawT * rawT * (3f - 2f * rawT)
+        if (t <= 0.01f) return baseRgb
+
+        val br = ((baseRgb shr 16) and 0xFF).toFloat()
+        val bg = ((baseRgb shr 8) and 0xFF).toFloat()
+        val bb = (baseRgb and 0xFF).toFloat()
+        val absLat = abs(lat)
+        val grainDelta = (grain - 0.5f) * 18f
+
+        val targetR: Float
+        val targetG: Float
+        val targetB: Float
+        val strength: Float
+
+        when {
+            isPolarCap || absLat > 64.5f -> {
+                // Polar ice shelf / frost edge (cool crisp ice-white, zero tropical sand)
+                targetR = 204f + grainDelta * 0.4f
+                targetG = 219f + grainDelta * 0.4f
+                targetB = 228f + grainDelta * 0.4f
+                strength = t * 0.42f
+            }
+            elev > 0.24f -> {
+                // Steep mountainous shoreline -> coastal cliff granite/slate rather than flat sand
+                targetR = 118f + grainDelta * 0.7f
+                targetG = 114f + grainDelta * 0.65f
+                targetB = 104f + grainDelta * 0.6f
+                strength = t * 0.48f
+            }
+            br > bg + 10f && br > 136f -> {
+                // Arid / desert coast -> sun-bleached pale dune sand
+                targetR = 234f + grainDelta * 0.65f
+                targetG = 218f + grainDelta * 0.60f
+                targetB = 182f + grainDelta * 0.55f
+                strength = t * 0.74f
+            }
+            absLat < 30f -> {
+                // Tropical / subtropical coast -> warm coral-golden sunlit beach
+                targetR = 229f + grainDelta * 0.75f
+                targetG = 210f + grainDelta * 0.70f
+                targetB = 164f + grainDelta * 0.60f
+                strength = t * 0.78f
+            }
+            else -> {
+                // Temperate coast -> refined warm ochre / pebble shore
+                targetR = 210f + grainDelta * 0.70f
+                targetG = 197f + grainDelta * 0.65f
+                targetB = 162f + grainDelta * 0.60f
+                strength = t * 0.64f
+            }
+        }
+
+        val outR = lerp(br, targetR, strength).toInt().coerceIn(0, 255)
+        val outG = lerp(bg, targetG, strength).toInt().coerceIn(0, 255)
+        val outB = lerp(bb, targetB, strength).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (outR shl 16) or (outG shl 8) or outB
+    }
+
+    /**
+     * Evaluates deterministic regional forest biome density (Amazon/tropical rainforest, boreal taiga,
+     * temperate woodland) and meandering Amazon/Congo forest river corridors at (lon, lat).
+     */
+    internal fun evaluateForestBiome(
+        lon: Float,
+        lat: Float,
+        elev: Float,
+        ix: Float,
+        iy: Float
+    ): ForestSampleInfo {
+        val altAtten = 1f - smoothstep(0.26f, 0.48f, elev)
+        if (altAtten <= 0.01f) {
+            return ForestSampleInfo(0f, 0f, 0f, 0f, false)
+        }
+
+        val edgeNoise = fbm(ix * 0.085f + 7.4f, iy * 0.085f - 3.9f, 2)
+        val warpLon = lon + (edgeNoise - 0.5f) * 2.6f
+        val warpLat = lat + (edgeNoise - 0.5f) * 1.9f
+
+        var tropical = 0f
+        var boreal = 0f
+        var temperate = 0f
+
+        for (i in FOREST_BIOME_ZONES.indices) {
+            val z = FOREST_BIOME_ZONES[i]
+            if (abs(warpLat - z.lat) > z.ry * 1.85f) continue
+            val dx = wrapDeltaLon(warpLon, z.lon) / z.rx
+            val dy = (warpLat - z.lat) / z.ry
+            val d2 = dx * dx + dy * dy
+            if (d2 < 3.1f) {
+                val w = (exp(-d2 * 1.28f) * z.strength * (0.82f + 0.34f * edgeNoise) * altAtten)
+                    .coerceIn(0f, 1f)
+                when (z.type) {
+                    FOREST_TYPE_TROPICAL -> if (w > tropical) tropical = w
+                    FOREST_TYPE_BOREAL -> if (w > boreal) boreal = w
+                    else -> if (w > temperate) temperate = w
+                }
+            }
+        }
+
+        // Meandering major tropical rainforest rivers (Amazon/Solimões, Negro, Madeira, Tapajós, Xingu, Congo)
+        var riverFactor = 0f
+        var isAmazonBasin = false
+        if (lat in -14f..5f && ((lon in -76f..-47f) || (lon in 13f..28f))) {
+            val meanderA = (vnoise(lon * 0.58f + 3.1f, lat * 0.58f - 4.7f) - 0.5f) * 0.82f
+            val meanderB = (vnoise(lon * 1.35f - 8.2f, lat * 1.35f + 2.4f) - 0.5f) * 0.34f
+            val rLon = lon + meanderA + meanderB
+            val rLat = lat - meanderA * 0.75f + meanderB * 0.85f
+
+            for (i in FOREST_RIVER_SEGMENTS.indices) {
+                val seg = FOREST_RIVER_SEGMENTS[i]
+                val pad = seg.widthDeg * 2.2f
+                if (rLat < min(seg.lat1, seg.lat2) - pad || rLat > max(seg.lat1, seg.lat2) + pad) continue
+                if (rLon < min(seg.lon1, seg.lon2) - pad || rLon > max(seg.lon1, seg.lon2) + pad) continue
+                val dist = pointToSegmentDistWrapped(rLon, rLat, seg.lon1, seg.lat1, seg.lon2, seg.lat2)
+                if (dist < pad) {
+                    val t = (1f - dist / (seg.widthDeg * 1.25f)).coerceIn(0f, 1f)
+                    val f = (t * t * (3f - 2f * t)) * seg.depth * altAtten
+                    if (f > riverFactor) {
+                        riverFactor = f
+                        isAmazonBasin = seg.isAmazonSystem
+                    }
+                }
+            }
+        }
+
+        return ForestSampleInfo(
+            tropicalWeight = tropical,
+            borealWeight = boreal,
+            temperateWeight = temperate,
+            riverFactor = riverFactor,
+            isAmazonBasin = isAmazonBasin
+        )
+    }
+
+    /**
+     * Blends unique HD forest canopy textures (lush Amazon/tropical crowns vs boreal conifer vs temperate)
+     * and deep meandering forest river corridors seamlessly into the terrain biome albedo.
+     */
+    internal fun applyForestCanopyVisuals(
+        baseRgb: Int,
+        canopyTexRgb: Int,
+        forestInfo: ForestSampleInfo,
+        crownCluster: Float
+    ): Int {
+        var r = ((baseRgb shr 16) and 0xFF).toFloat()
+        var g = ((baseRgb shr 8) and 0xFF).toFloat()
+        var b = (baseRgb and 0xFF).toFloat()
+
+        val tr = ((canopyTexRgb shr 16) and 0xFF).toFloat()
+        val tg = ((canopyTexRgb shr 8) and 0xFF).toFloat()
+        val tb = (canopyTexRgb and 0xFF).toFloat()
+        val texLuma = (tr * 0.28f + tg * 0.58f + tb * 0.14f) / 255f
+        val crownHighlight = (texLuma - 0.42f) * 34f + (crownCluster - 0.5f) * 14f
+
+        val trop = forestInfo.tropicalWeight
+        val bor = forestInfo.borealWeight
+        val temp = forestInfo.temperateWeight
+
+        when {
+            trop >= bor && trop >= temp && trop > 0.04f -> {
+                // Amazon / Congo / SE Asia dense emerald-jade canopy crowns
+                val targetR = lerp(34f, tr * 0.72f, 0.58f) + crownHighlight * 0.65f
+                val targetG = lerp(74f, tg * 0.84f, 0.64f) + crownHighlight * 0.95f
+                val targetB = lerp(42f, tb * 0.74f, 0.52f) + crownHighlight * 0.50f
+                val blend = (trop * 0.58f).coerceIn(0f, 0.64f)
+                r = lerp(r, targetR, blend)
+                g = lerp(g, targetG, blend)
+                b = lerp(b, targetB, blend)
+            }
+            bor >= temp && bor > 0.04f -> {
+                // Boreal Taiga deep spruce-pine & cool olive moss crowns
+                val targetR = lerp(48f, tr * 0.78f, 0.54f) + crownHighlight * 0.62f
+                val targetG = lerp(74f, tg * 0.84f, 0.58f) + crownHighlight * 0.78f
+                val targetB = lerp(56f, tb * 0.82f, 0.54f) + crownHighlight * 0.58f
+                val blend = (bor * 0.48f).coerceIn(0f, 0.52f)
+                r = lerp(r, targetR, blend)
+                g = lerp(g, targetG, blend)
+                b = lerp(b, targetB, blend)
+            }
+            temp > 0.04f -> {
+                // Temperate deciduous & mixed forest woodland
+                val targetR = lerp(56f, tr * 0.82f, 0.50f) + crownHighlight * 0.68f
+                val targetG = lerp(84f, tg * 0.88f, 0.56f) + crownHighlight * 0.85f
+                val targetB = lerp(52f, tb * 0.76f, 0.46f) + crownHighlight * 0.52f
+                val blend = (temp * 0.42f).coerceIn(0f, 0.46f)
+                r = lerp(r, targetR, blend)
+                g = lerp(g, targetG, blend)
+                b = lerp(b, targetB, blend)
+            }
+        }
+
+        // Winding Amazon & Congo forest river channels (subtle deep teal-alluvial ribbon cutting the canopy)
+        if (forestInfo.riverFactor > 0.06f) {
+            val rf = (forestInfo.riverFactor * 0.80f).coerceIn(0f, 0.84f)
+            val rivR = if (forestInfo.isAmazonBasin) 26f else 24f
+            val rivG = if (forestInfo.isAmazonBasin) 62f else 58f
+            val rivB = if (forestInfo.isAmazonBasin) 74f else 76f
+            r = lerp(r, rivR, rf)
+            g = lerp(g, rivG, rf)
+            b = lerp(b, rivB, rf)
+        }
+
+        return (0xFF shl 24) or
+            (r.toInt().coerceIn(0, 255) shl 16) or
+            (g.toInt().coerceIn(0, 255) shl 8) or
+            b.toInt().coerceIn(0, 255)
+    }
+
+    /**
+     * Adds natural, soft canopy crown elevation into the unified terrain heightfield (and carves gentle
+     * river channels along Amazon/Congo tributaries) so both CPU hillshade and Ultra 16-bit AGSL shaders
+     * cast crisp, subtle dappled sunlight across world forests without turning them into mountains.
+     */
+    internal fun applyForestCanopyElevation(
+        baseElev: Float,
+        canopyTexRgb: Int,
+        forestInfo: ForestSampleInfo,
+        crownCluster: Float,
+        isRegionalClosePass: Boolean
+    ): Float {
+        val tr = ((canopyTexRgb shr 16) and 0xFF) / 255f
+        val tg = ((canopyTexRgb shr 8) and 0xFF) / 255f
+        val tb = (canopyTexRgb and 0xFF) / 255f
+        val crownLuma = (tr * 0.25f + tg * 0.62f + tb * 0.13f).coerceIn(0f, 1f)
+        val crownSignal = (crownLuma * 0.68f + crownCluster * 0.32f).coerceIn(0f, 1f)
+
+        val closeBoost = if (isRegionalClosePass) 1.18f else 1.0f
+        val canopyLift = when {
+            forestInfo.tropicalWeight >= forestInfo.borealWeight && forestInfo.tropicalWeight >= forestInfo.temperateWeight ->
+                forestInfo.tropicalWeight * (0.016f + crownSignal * 0.052f) * closeBoost
+            forestInfo.borealWeight >= forestInfo.temperateWeight ->
+                forestInfo.borealWeight * (0.012f + crownSignal * 0.036f) * closeBoost
+            else ->
+                forestInfo.temperateWeight * (0.010f + crownSignal * 0.030f) * closeBoost
+        }
+
+        // Suppress canopy height along rivers and carve a gentle channel so sunlit treetop banks stand out
+        val riverSuppress = (1f - forestInfo.riverFactor * 0.92f).coerceIn(0f, 1f)
+        val riverCarve = forestInfo.riverFactor * 0.038f
+        return (baseElev + canopyLift * riverSuppress - riverCarve).coerceIn(0.005f, 1.0f)
+    }
+
+    private fun sampleForestCanopySeamlessRgb(
+        wx: Float,
+        wy: Float,
+        px: IntArray,
+        w: Int,
+        h: Int,
+        highDetailPass: Boolean,
+        scale: Float
+    ): Int {
+        val c1 = sampleMirrorBilinearRgb(px, w, h, wx * scale + 37f, wy * scale + 91f)
+        if (!highDetailPass) return c1
+        val c2 = sampleMirrorBilinearRgb(px, w, h, wx * (scale * 2.15f) - 113f, wy * (scale * 2.15f) + 67f)
+        val r = (((c1 shr 16) and 0xFF) * 60 + ((c2 shr 16) and 0xFF) * 40) / 100
+        val g = (((c1 shr 8) and 0xFF) * 60 + ((c2 shr 8) and 0xFF) * 40) / 100
+        val b = ((c1 and 0xFF) * 60 + (c2 and 0xFF) * 40) / 100
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    /**
+     * Read-only fast biome color estimator at any WGS84 (lon, lat) coordinate — used by
+     * [CapitalSatelliteRepository] to harmonize every world capital's real satellite texture
+     * seamlessly into the exact surrounding map terrain colors (zero cutout look).
+     */
+    fun sampleCapitalBiomeRgb(lon: Float, lat: Float): Int {
+        if (lat < -60.5f) return Color.rgb(212, 224, 232)
+        if (isGreenlandGeo(lon, lat)) return Color.rgb(206, 218, 226)
+        val absLat = abs(lat)
+        var r: Float
+        var g: Float
+        var b: Float
+        when {
+            absLat < 16f -> {
+                val t = absLat / 16f
+                r = lerp(46f, 68f, t)
+                g = lerp(80f, 94f, t)
+                b = lerp(52f, 58f, t)
+            }
+            absLat < 38f -> {
+                val t = (absLat - 16f) / 22f
+                r = lerp(68f, 84f, t)
+                g = lerp(94f, 102f, t)
+                b = lerp(58f, 66f, t)
+            }
+            absLat < 56f -> {
+                val t = (absLat - 38f) / 18f
+                r = lerp(84f, 62f, t)
+                g = lerp(102f, 86f, t)
+                b = lerp(66f, 66f, t)
+            }
+            absLat < 67f -> {
+                val t = (absLat - 56f) / 11f
+                r = lerp(62f, 94f, t)
+                g = lerp(86f, 96f, t)
+                b = lerp(66f, 74f, t)
+            }
+            else -> {
+                val t = ((absLat - 67f) / 14f).coerceIn(0f, 1f)
+                r = lerp(94f, 112f, t)
+                g = lerp(96f, 106f, t)
+                b = lerp(74f, 90f, t)
+            }
+        }
+        for (i in SURFACE_ZONES.indices) {
+            val z = SURFACE_ZONES[i]
+            val dx = wrapDeltaLon(lon, z.lon) / z.rx
+            val dy = (lat - z.lat) / z.ry
+            val d2 = dx * dx + dy * dy
+            if (d2 < 3.4f) {
+                val w = (exp(-d2 * 1.18f) * z.strength).coerceIn(0f, 0.96f)
+                if (w > 0.02f) {
+                    r = lerp(r, z.r, w)
+                    g = lerp(g, z.g, w)
+                    b = lerp(b, z.b, w)
+                }
+            }
+        }
+        return (0xFF shl 24) or
+            (r.toInt().coerceIn(0, 255) shl 16) or
+            (g.toInt().coerceIn(0, 255) shl 8) or
+            b.toInt().coerceIn(0, 255)
     }
 }

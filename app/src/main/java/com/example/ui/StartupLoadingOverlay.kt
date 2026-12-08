@@ -153,7 +153,13 @@ fun StartupLoadingOverlay(
                                 color = OrbeColors.TextPrimary
                             )
                             Text(
-                                text = stringResource(R.string.startup_subtitle),
+                                text = stringResource(
+                                    if (startupState.isUltraTransition) {
+                                        R.string.startup_subtitle_ultra
+                                    } else {
+                                        R.string.startup_subtitle
+                                    }
+                                ),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.sp,
                                     letterSpacing = 1.4.sp

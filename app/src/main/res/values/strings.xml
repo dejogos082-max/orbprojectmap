@@ -24,11 +24,15 @@
     <string name="quality_high">Alto</string>
     <string name="quality_ultra">Ultra</string>
     <string name="startup_subtitle">ATLAS MUNDIAL INTERATIVO</string>
+    <string name="startup_subtitle_ultra">CARREGANDO GRÁFICO ULTRA HD 4K</string>
+    <string name="startup_stage_purging">Eliminando gráfico anterior da memória…</string>
     <string name="startup_stage_memory">Validando cache e orçamento de memória…</string>
     <string name="startup_stage_geo">Preparando dados geográficos, fronteiras e capitais…</string>
     <string name="startup_stage_textures">Carregando texturas HD com mipmaps…</string>
     <string name="startup_stage_bathymetry">Construindo batimetria costeira…</string>
-    <string name="startup_stage_terrain">Gerando relevo leve, biomas e áreas urbanas…</string>
+    <string name="startup_stage_coast_sdf">Construindo praias, águas rasas e costa HD…</string>
+    <string name="startup_stage_terrain">Gerando relevo leve, biomas, praias e áreas urbanas…</string>
+    <string name="startup_stage_capitals_sat">Sincronizando satélite das capitais…</string>
     <string name="startup_stage_saving">Gravando cache persistente validado…</string>
     <string name="startup_stage_integrity">Validando integridade de todos os países…</string>
     <string name="startup_stage_ready">Finalizando camadas iniciais…</string>

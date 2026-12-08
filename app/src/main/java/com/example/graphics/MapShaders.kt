@@ -89,7 +89,7 @@ object MapShaders {
             float texelWorld = 0.5 * (world_size.x / sdf_size.x + world_size.y / sdf_size.y);
             float nearW = nearT * texelWorld;
 
-            // 2) Paleta de profundidade a partir da distância até a costa (equivalente ao bake anterior)
+            // 2) Paleta de profundidade + águas rasas turquesa e espuma costeira por bioma
             float poleLat = abs(normWorld.y - 0.5) * 2.0;
             float basin = basinFbm(normWorld * float2(5.5, 3.2) + float2(1.3, 2.7));
             float shelfClose = 1.0 - smoothstep(0.0, 45.0, farW);
@@ -108,13 +108,28 @@ object MapShaders {
             float outDist = clamp((outX + outY) * 0.0012, 0.0, 0.45);
             bathy *= (1.0 - outDist);
 
-            // Sombreamento de contato junto à costa, com largura fixa em pixels de tela (sempre nítido)
-            float rim = (1.0 - smoothstep(0.0, 2.2 * invZoom, nearW)) * step(0.0, nearW);
-            bathy *= (1.0 - 0.32 * rim);
-
             // Latitude compensation prevents horizontal wave stretching near Antarctica/Arctic
             float polarXScale = mix(1.0, 0.56, poleLat * poleLat);
             float2 compPos = float2(wpos.x * polarXScale, wpos.y);
+
+            // 2b) Águas rasas turquesa por bioma (intenso nos trópicos/subtrópicos, frio/glacial nos polos)
+            float isOcean = step(0.0, nearW);
+            float warmBiome = 1.0 - smoothstep(0.38, 0.78, poleLat);
+            float coastNoise = valueNoise(compPos * 0.055 + float2(3.7, 1.9));
+            float shallowWidth = mix(10.0, 24.0, warmBiome) * (0.72 + coastNoise * 0.52);
+            float shallowBand = (1.0 - smoothstep(0.0, shallowWidth, nearW)) * isOcean;
+            float reefBand = (1.0 - smoothstep(0.0, shallowWidth * 0.42, nearW)) * isOcean;
+
+            float3 tropicalLagoon = float3(0.11, 0.46, 0.54);
+            float3 coralSandbar = float3(0.20, 0.62, 0.64);
+            float3 polarShallow = float3(0.14, 0.28, 0.38);
+            float3 shallowTint = mix(polarShallow, tropicalLagoon, warmBiome);
+            bathy = mix(bathy, shallowTint, shallowBand * mix(0.34, 0.72, warmBiome));
+            bathy = mix(bathy, coralSandbar, reefBand * warmBiome * 0.52);
+
+            // Contato sutil na linha d'água (preserva nitidez sem escurecer a praia)
+            float rim = (1.0 - smoothstep(0.0, 1.8 * invZoom, nearW)) * isOcean;
+            bathy *= (1.0 - 0.14 * rim);
 
             // 3) Animação de água (inalterada): correntes amplas + ondulações
             float t = u_time;
@@ -155,6 +170,19 @@ object MapShaders {
             float sheenAmp = quality >= 3 ? 0.095 : (quality == 2 ? 0.076 : (quality == 1 ? 0.056 : 0.036));
             float crestSheen = smoothstep(0.035, 0.165, crestSignal) * sheenAmp;
             col += float3(0.19, 0.37, 0.54) * crestSheen;
+
+            // 4) Espuma costeira animada quebrando suavemente junto às praias (por bioma + zoom)
+            float surfReach = max(2.2, min(6.5, 5.2 * invZoom));
+            float surfZone = (1.0 - smoothstep(0.0, surfReach, nearW)) * isOcean;
+            if (surfZone > 0.005) {
+                float foamNoise = valueNoise(compPos * 0.22 + float2(t * 0.35, -t * 0.25));
+                float wavePulse = sin(nearW * (1.55 / max(0.65, surfReach * 0.35)) + t * 2.25 + foamNoise * 5.0);
+                float primaryFoam = (1.0 - smoothstep(0.0, surfReach * 0.32, nearW)) * (0.65 + 0.35 * foamNoise);
+                float breakerFoam = smoothstep(0.30, 0.92, wavePulse) * surfZone * (0.45 + 0.55 * zoomMix);
+                float foamStrength = (primaryFoam * 0.52 + breakerFoam * 0.38) * mix(0.28, 0.92, warmBiome);
+                float3 foamColor = mix(float3(0.76, 0.87, 0.93), float3(0.92, 0.96, 0.95), warmBiome);
+                col = mix(col, foamColor, clamp(foamStrength, 0.0, 0.78));
+            }
 
             return half4(half3(clamp(col, 0.0, 1.0)), 1.0);
         }
