@@ -75,6 +75,7 @@ import com.example.geo.CountryReliefProfile
 import com.example.geo.GeoMath
 import com.example.simulation.AutosaveBadgeState
 import com.example.simulation.GameState
+import com.example.simulation.DiplomacyActionRequest
 import com.example.simulation.PresidentialDecisionFeedback
 import com.example.simulation.PresidentialDecisionRequest
 import com.example.simulation.SaveRecoveryNotice
@@ -89,6 +90,7 @@ enum class CountryCardTab {
     GOVERNMENT,
     SOCIETY,
     TRADE,
+    DIPLOMACY,
     RELIEF
 }
 
@@ -125,6 +127,7 @@ fun MapHudOverlay(
     onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
     onDismissDecisionFeedback: () -> Unit,
     onSetPlayerTaxRate: (Double) -> Unit,
+    onDiplomacyAction: (DiplomacyActionRequest) -> Unit,
     onDismissSaveNotice: () -> Unit,
     onStartFreshPreservingCorruptSave: () -> Unit,
     modifier: Modifier = Modifier
@@ -830,6 +833,13 @@ private fun CountryInfoCard(
                         modifier = Modifier.widthIn(min = 74.dp)
                     )
                     CountryTabChip(
+                        label = "Diplomacia",
+                        selected = activeTab == CountryCardTab.DIPLOMACY,
+                        onClick = { activeTab = CountryCardTab.DIPLOMACY },
+                        testTag = "tab_country_diplomacy",
+                        modifier = Modifier.widthIn(min = 84.dp)
+                    )
+                    CountryTabChip(
                         label = stringResource(R.string.tab_country_relief),
                         selected = activeTab == CountryCardTab.RELIEF,
                         onClick = { activeTab = CountryCardTab.RELIEF },
@@ -969,6 +979,12 @@ private fun CountryInfoCard(
                             onExecuteDecision = onExecutePresidentialDecision
                         )
                     }
+                }
+                CountryCardTab.DIPLOMACY -> {
+                    CountryDiplomacyTab(
+                        gameState = gameState,
+                        onAction = onDiplomacyAction
+                    )
                 }
                 CountryCardTab.RELIEF -> {
                     CountryReliefTab(profile = reliefProfile)
