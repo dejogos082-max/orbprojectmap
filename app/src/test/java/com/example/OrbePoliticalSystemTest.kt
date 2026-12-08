@@ -63,7 +63,8 @@ class OrbePoliticalSystemTest {
                 SimSystemPhase.GOVERNMENT,
                 SimSystemPhase.POPULATION,
                 SimSystemPhase.POLITICS,
-                SimSystemPhase.TRADE
+                SimSystemPhase.TRADE,
+                SimSystemPhase.DIPLOMACY
             ),
             engine.registry.registeredPhases()
         )

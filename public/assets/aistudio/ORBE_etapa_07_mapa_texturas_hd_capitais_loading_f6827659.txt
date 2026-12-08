@@ -1,0 +1,99 @@
+ORBE — ETAPA 7
+APRIMORAMENTO HD DO MAPA, TEXTURAS, CAPITAIS E CARREGAMENTO
+
+INSTRUÇÕES PARA O GOOGLE AI STUDIO
+
+Implemente esta etapa diretamente no projeto ORBE existente. Antes de alterar qualquer arquivo, examine a arquitetura atual do mapa, o renderer, o sistema de países, a câmera/zoom, o carregamento de recursos, as configurações gráficas e a integração com a engine/GameState.
+
+OBJETIVO
+Refinar visualmente o mapa do ORBE e corrigir de forma robusta o carregamento de texturas HD. O relevo atual está exageradamente grande e deve ficar mais natural, baixo e discreto. O mapa deve ganhar definição, detalhes urbanos e capitais identificáveis, mantendo o estilo visual já aprovado.
+
+REGRAS OBRIGATÓRIAS
+- Não modificar nem substituir o workflow existente do GitHub Actions.
+- Não alterar funcionalidades de simulação, economia, governo, população, política, comércio ou diplomacia, exceto integrações estritamente necessárias ao mapa.
+- Não redesenhar o mapa do zero e não substituir o mapa interativo por imagem estática.
+- Preservar estilo, paleta, cores, contornos, animações de água e identidade visual já aprovados.
+- Não reintroduzir partículas/dots artificiais no oceano, manchas ciano fortes, bordas excessivamente grossas ou relevo uniforme.
+- Manter compatibilidade com as etapas anteriores e futuras: todas as etapas continuam integradas na mesma engine e no GameState existente. Não criar um sistema paralelo de mapa.
+- Evitar refatorações não relacionadas. Fazer mudanças focadas e seguras.
+- Não afirmar que compilou ou testou se não executou realmente as verificações.
+
+1. RELEVO MAIS LEVE E REALISTA
+- Reduzir significativamente a escala/altura visual do relevo que atualmente aparece grande demais.
+- Usar relevo de escala mais fina, transições suaves e variação regional natural.
+- Evitar montanhas enormes, picos exagerados, formas repetitivas e elevação aplicada uniformemente.
+- Ajustar intensidade, frequência, escala e amplitude conforme zoom e qualidade gráfica, sem mudanças bruscas.
+- Em zoom distante, simplificar o relevo; em zoom próximo, revelar detalhes menores e mais definidos.
+- Preservar a leitura dos países; o relevo não pode encobrir fronteiras, nomes ou elementos interativos.
+
+2. TEXTURAS DE CIDADE E CAPITAIS
+- Adicionar texturas/indicações visuais de áreas urbanas nas cidades importantes, com destaque especial para a capital de cada país.
+- Associar a capital à localização existente nos dados do mapa. Reutilizar dados reais do projeto; não inventar coordenadas.
+- Na capital, adicionar detalhes urbanos discretos: malha urbana sutil, pequenas áreas construídas, variação de superfície e relevo leve ao redor.
+- O relevo da capital deve ser baixo e delicado, nunca formar uma montanha grande ou distorcer a geografia.
+- A cidade deve combinar com a textura do terreno e com o bioma local; não usar o mesmo padrão genérico em todos os países.
+- Se não houver coordenada de capital para algum país, criar uma solução de dados explícita e verificável ou deixar o detalhe sem posicionamento até existir coordenada válida. Nunca posicionar cidade aleatoriamente.
+- Evitar excesso de luzes, pontos brilhantes ou símbolos que poluam o mapa em zoom distante.
+
+3. NOME FIXO DO PAÍS — HUD/SCREEN SPACE
+- O nome do país selecionado deve permanecer fixo na tela, sem aumentar/diminuir junto com o zoom da câmera.
+- Renderizar o nome em coordenadas de tela/HUD ou usar técnica equivalente no renderer, mantendo tamanho legível e constante em pixels/dp.
+- O nome deve acompanhar o país selecionado conforme a câmera se move, mas sua escala não deve ser afetada pelo zoom.
+- Posicionar o rótulo de forma estável e evitar tremulação, sobreposição com a interface, recorte nas bordas e saltos durante o zoom.
+- Manter a hierarquia visual atual e respeitar os nomes já usados no jogo.
+- Se houver nomes permanentes de países no mapa, garantir que não sejam escalados pela câmera; no mínimo, o nome do país selecionado deve permanecer fixo e legível.
+
+4. TEXTURAS HD / QUALIDADE 4K
+- Aprimorar a definição das texturas para qualidade equivalente a 4K quando o dispositivo e a configuração permitirem.
+- Não simplesmente ampliar imagens de baixa resolução: melhorar mapas de textura, detalhes de bioma, transições, costa, terreno e superfícies urbanas com fontes de maior qualidade ou assets apropriados.
+- Usar mipmaps, filtragem e níveis de detalhe adequados para reduzir serrilhado e shimmer.
+- Criar variantes/resoluções por nível gráfico quando necessário, com seleção coerente entre Low, Medium, High e Ultra.
+- Evitar carregar texturas 4K duplicadas ou manter cópias desnecessárias na memória.
+- Respeitar limites de GPU/RAM e evitar travamentos, OOM, stutter ou perda grave de desempenho.
+- Quando forem necessários assets de textura, ícones ou materiais novos, gerar os recursos usando a ferramenta de geração de imagens/“Banana” disponível no Google AI Studio, seguindo a direção artística existente. Integrar arquivos reais ao projeto e documentar seus caminhos; não deixar placeholders.
+
+5. CARREGAMENTO COORDENADO DAS TEXTURAS HD
+Corrigir o comportamento atual em que alguns países ficam invisíveis depois de abrir o jogo porque suas texturas ainda não terminaram de carregar.
+
+- Ao iniciar o jogo, durante a tela de loading, carregar e preparar todos os recursos essenciais do mapa antes de liberar a cena interativa.
+- Se o nível gráfico já estiver em Ultra, carregar o conjunto HD/Ultra completo durante o loading inicial.
+- Ao trocar a qualidade gráfica para Ultra ou outro nível, preparar/carregar o conjunto correspondente de forma coordenada.
+- Ao trocar de configuração gráfica, não deixar o mapa em estado parcial com países invisíveis, materiais nulos ou texturas faltando.
+- Usar preload/asset manager centralizado, com controle de dependências e estado de carregamento.
+- Quando recursos forem carregados em background, manter estado visual válido até todos os recursos essenciais estarem prontos; fazer a troca de recursos de forma atômica ou por etapas seguras.
+- Exibir progresso real de carregamento, baseado nos recursos efetivamente carregados, não em porcentagem artificial.
+- Não bloquear a thread principal com decodificação/upload pesado. Fazer leitura e preparação em background e uploads GPU na thread/contexto apropriado do renderer.
+- Garantir que o loading só termine quando todos os países, materiais, texturas essenciais, dados de fronteira e recursos obrigatórios estiverem prontos.
+- Se uma textura HD falhar, usar fallback válido de qualidade inferior e registrar o erro; o país nunca deve ficar invisível.
+- Ao alternar Low/Medium/High/Ultra, liberar recursos antigos somente quando não estiverem mais em uso, evitando referências inválidas.
+- Evitar carregar o mesmo arquivo várias vezes. Implementar cache compartilhado e controle de ciclo de vida, se necessário.
+- Se a qualidade mudar durante o carregamento, invalidar/cancelar a operação antiga com segurança e concluir apenas a configuração mais recente.
+- Evitar flash de textura, países piscando, material preto, shader não compilado ou mapa parcialmente vazio ao abrir a partida.
+
+6. DIAGNÓSTICO E ROBUSTEZ
+- Adicionar logs claros para falhas de leitura, decodificação, criação de textura, upload GPU, material ausente e fallback utilizado.
+- Identificar quais países/recursos não estão prontos antes de permitir que a tela de loading desapareça.
+- Criar validação de integridade que percorra todos os países carregáveis e confirme geometria/material/textura válida ou fallback.
+- Não ocultar erros silenciosamente.
+- Garantir que voltar ao menu, abrir outra partida, carregar save e trocar de país/câmera não cause vazamento de recursos ou perda de textura.
+
+7. TESTES E CRITÉRIOS DE ACEITAÇÃO
+Testar:
+- Inicialização com qualidade Low, Medium, High e Ultra.
+- Inicialização direta em Ultra, sem trocar a qualidade antes.
+- Trocar de Low para Ultra durante uma partida.
+- Trocar de Ultra para Low e depois voltar para Ultra.
+- Abrir uma partida após o loading e verificar todos os países, incluindo países distantes e pequenos.
+- Fazer zoom in/out e mover a câmera: relevo não pode crescer de forma exagerada; nome fixo do país não deve mudar de escala.
+- Confirmar que as capitais têm detalhes urbanos e relevo leve, sem artefatos.
+- Confirmar fallback quando um asset HD estiver ausente ou falhar.
+- Verificar consumo de memória e ausência de crash/ANR.
+- Executar build e testes existentes, corrigindo regressões introduzidas por esta etapa.
+
+ENTREGA
+- Implementar a etapa no código existente, não apenas escrever um plano.
+- Listar arquivos alterados e explicar brevemente a função de cada alteração.
+- Informar quais assets foram criados/gerados e seus caminhos.
+- Relatar testes realmente executados e seus resultados exatos.
+- Se algum teste não puder ser executado, declarar isso claramente.
+- Não avançar para a próxima etapa sem minha confirmação.

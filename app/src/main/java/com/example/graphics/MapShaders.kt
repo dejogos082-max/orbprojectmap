@@ -66,7 +66,8 @@ object MapShaders {
 
             // Convert sampled organic surface into continuous wave height modulation
             float surfLuma = dot(surf, float3(0.26, 0.48, 0.26));
-            float waveMod = (surfLuma - 0.17) * (quality >= 2 ? 1.55 : (quality == 1 ? 1.32 : 1.05));
+            float waveGain = quality >= 3 ? 1.55 : (quality == 2 ? 1.38 : (quality == 1 ? 1.22 : 1.02));
+            float waveMod = (surfLuma - 0.17) * waveGain;
 
             // 3) Smooth traveling marine swell & current undulation (zero dots, zero bright blobs)
             float phaseA = compPos.x * 0.0034 + compPos.y * 0.0018 + t * 0.85;
@@ -74,16 +75,18 @@ object MapShaders {
             float swellWave = sin(phaseA) * 0.042 + cos(phaseB) * 0.034;
 
             if (quality >= 2) {
-                // Ultra adds a gentle secondary ripple most noticeable when zoomed in
+                // High & Ultra add a gentle secondary ripple most noticeable when zoomed in
                 float ripplePhase = compPos.x * 0.0115 - compPos.y * 0.0085 + t * 1.45;
-                swellWave += sin(ripplePhase + surfLuma * 4.2) * (0.018 + 0.016 * zoomMix);
+                float rippleAmp = quality >= 3 ? (0.018 + 0.016 * zoomMix) : (0.012 + 0.012 * zoomMix);
+                swellWave += sin(ripplePhase + surfLuma * 4.2) * rippleAmp;
             }
 
             float3 col = bathy * (1.0 + waveMod + swellWave);
 
             // Soft, continuous slate-blue ocean specular crest sheen (never white dots or glitter)
             float crestSignal = waveMod * 0.65 + swellWave * 1.45;
-            float crestSheen = smoothstep(0.035, 0.165, crestSignal) * (quality >= 2 ? 0.095 : (quality == 1 ? 0.072 : 0.040));
+            float sheenAmp = quality >= 3 ? 0.095 : (quality == 2 ? 0.076 : (quality == 1 ? 0.056 : 0.036));
+            float crestSheen = smoothstep(0.035, 0.165, crestSignal) * sheenAmp;
             col += float3(0.19, 0.37, 0.54) * crestSheen;
 
             return half4(half3(clamp(col, 0.0, 1.0)), 1.0);

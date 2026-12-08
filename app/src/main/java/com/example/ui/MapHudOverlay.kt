@@ -89,6 +89,7 @@ enum class CountryCardTab {
     GOVERNMENT,
     SOCIETY,
     TRADE,
+    DIPLOMACY,
     RELIEF
 }
 
@@ -122,6 +123,7 @@ fun MapHudOverlay(
     onSetSpeed: (SimSpeed) -> Unit,
     onAssumeGovernment: (String) -> Unit,
     onOpenPlayerGovernment: () -> Unit,
+    onSelectCountry: (String) -> Unit,
     onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
     onDismissDecisionFeedback: () -> Unit,
     onSetPlayerTaxRate: (Double) -> Unit,
@@ -229,7 +231,7 @@ fun MapHudOverlay(
             }
 
             AnimatedVisibility(
-                visible = uiState.isBakingUltraMap,
+                visible = uiState.isSwitchingQuality,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
@@ -237,7 +239,7 @@ fun MapHudOverlay(
                     shape = RoundedCornerShape(18.dp),
                     color = OrbeColors.PanelSurfaceSubtle,
                     border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.55f)),
-                    modifier = Modifier.testTag("ultra_baking_chip")
+                    modifier = Modifier.testTag("quality_switch_chip")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -250,7 +252,7 @@ fun MapHudOverlay(
                             color = OrbeColors.AccentGold
                         )
                         Text(
-                            text = stringResource(R.string.status_baking_ultra_4k),
+                            text = uiState.qualitySwitchNote.ifEmpty { stringResource(R.string.status_baking_ultra_4k) },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = OrbeColors.TextPrimary
                         )
@@ -338,6 +340,7 @@ fun MapHudOverlay(
                     openGovernmentTabToken = uiState.openGovernmentTabToken,
                     getReliefProfile = getReliefProfile,
                     onAssumeGovernment = { onAssumeGovernment(country.id) },
+                    onSelectCountry = onSelectCountry,
                     onExecutePresidentialDecision = onExecutePresidentialDecision,
                     onSetPlayerTaxRate = onSetPlayerTaxRate,
                     onClose = onCloseCard
@@ -510,9 +513,10 @@ private fun ExpandedDiagnosticsCard(
         else -> Color(0xFFE57373)
     }
     val activeProfileTag = when (telemetry.activeQualityLevel) {
-        2 -> stringResource(R.string.quality_ultra)
-        1 -> stringResource(R.string.quality_high)
-        else -> stringResource(R.string.quality_performance)
+        3 -> stringResource(R.string.quality_ultra)
+        2 -> stringResource(R.string.quality_high)
+        1 -> stringResource(R.string.quality_medium)
+        else -> stringResource(R.string.quality_low)
     }
     val msText = String.format(Locale.US, "%.1f ms", telemetry.frameMs).replace(".", ",")
     val cacheMb = String.format(Locale.US, "%.1f MB", cacheDiagnostics.diskBytes / (1024f * 1024f)).replace(".", ",")
@@ -558,16 +562,16 @@ private fun ExpandedDiagnosticsCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 QualityChip(
-                    label = stringResource(R.string.quality_auto),
-                    selected = qualityMode == QualityMode.AUTO,
-                    onClick = { onQualityModeSelected(QualityMode.AUTO) },
-                    testTag = "quality_mode_auto"
+                    label = stringResource(R.string.quality_low),
+                    selected = qualityMode == QualityMode.LOW,
+                    onClick = { onQualityModeSelected(QualityMode.LOW) },
+                    testTag = "quality_mode_low"
                 )
                 QualityChip(
-                    label = stringResource(R.string.quality_ultra),
-                    selected = qualityMode == QualityMode.ULTRA,
-                    onClick = { onQualityModeSelected(QualityMode.ULTRA) },
-                    testTag = "quality_mode_ultra"
+                    label = stringResource(R.string.quality_medium),
+                    selected = qualityMode == QualityMode.MEDIUM,
+                    onClick = { onQualityModeSelected(QualityMode.MEDIUM) },
+                    testTag = "quality_mode_medium"
                 )
                 QualityChip(
                     label = stringResource(R.string.quality_high),
@@ -576,15 +580,30 @@ private fun ExpandedDiagnosticsCard(
                     testTag = "quality_mode_high"
                 )
                 QualityChip(
-                    label = stringResource(R.string.quality_performance),
-                    selected = qualityMode == QualityMode.PERFORMANCE,
-                    onClick = { onQualityModeSelected(QualityMode.PERFORMANCE) },
-                    testTag = "quality_mode_performance"
+                    label = stringResource(R.string.quality_ultra),
+                    selected = qualityMode == QualityMode.ULTRA,
+                    onClick = { onQualityModeSelected(QualityMode.ULTRA) },
+                    testTag = "quality_mode_ultra"
+                )
+            }
+
+            if (cacheDiagnostics.activeTextureResolution.isNotEmpty() || cacheDiagnostics.totalCountries > 0) {
+                val resPart = cacheDiagnostics.activeTextureResolution.ifEmpty { "—" }
+                val countriesPart = if (cacheDiagnostics.totalCountries > 0) {
+                    " · ${cacheDiagnostics.validatedCountries}/${cacheDiagnostics.totalCountries} países"
+                } else {
+                    ""
+                }
+                val fallbackPart = if (cacheDiagnostics.fallbackActive) " · fallback" else ""
+                Text(
+                    text = "Textura $resPart$countriesPart$fallbackPart",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = if (cacheDiagnostics.fallbackActive) OrbeColors.AccentGold else OrbeColors.TextSecondary
                 )
             }
 
             HorizontalDivider(
-                modifier = Modifier.width(236.dp),
+                modifier = Modifier.width(248.dp),
                 color = OrbeColors.PanelBorder.copy(alpha = 0.45f)
             )
 
@@ -697,6 +716,7 @@ private fun CountryInfoCard(
     openGovernmentTabToken: Long,
     getReliefProfile: (String) -> CountryReliefProfile?,
     onAssumeGovernment: () -> Unit,
+    onSelectCountry: (String) -> Unit,
     onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
     onSetPlayerTaxRate: (Double) -> Unit,
     onClose: () -> Unit
@@ -828,6 +848,13 @@ private fun CountryInfoCard(
                         onClick = { activeTab = CountryCardTab.TRADE },
                         testTag = "tab_country_trade",
                         modifier = Modifier.widthIn(min = 74.dp)
+                    )
+                    CountryTabChip(
+                        label = stringResource(R.string.tab_country_diplomacy),
+                        selected = activeTab == CountryCardTab.DIPLOMACY,
+                        onClick = { activeTab = CountryCardTab.DIPLOMACY },
+                        testTag = "tab_country_diplomacy",
+                        modifier = Modifier.widthIn(min = 82.dp)
                     )
                     CountryTabChip(
                         label = stringResource(R.string.tab_country_relief),
@@ -967,6 +994,19 @@ private fun CountryInfoCard(
                             worldMarket = gameState.worldMarket,
                             countriesById = gameState.countries,
                             onExecuteDecision = onExecutePresidentialDecision
+                        )
+                    }
+                }
+                CountryCardTab.DIPLOMACY -> {
+                    if (countrySim != null) {
+                        CountryDiplomacyTab(
+                            countrySim = countrySim,
+                            playerCountry = gameState.playerCountry,
+                            diplomacy = gameState.diplomacy,
+                            countriesById = gameState.countries,
+                            currentDate = gameState.calendar,
+                            onExecuteDecision = onExecutePresidentialDecision,
+                            onSelectCountryOnMap = onSelectCountry
                         )
                     }
                 }

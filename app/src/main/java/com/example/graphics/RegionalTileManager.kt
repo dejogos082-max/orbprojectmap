@@ -122,8 +122,17 @@ class RegionalTileManager(
         datasetFingerprint: String,
         onCacheMutated: (() -> Unit)? = null
     ) {
-        // High-res global terrain covers wide/medium zoom; never stream while camera is moving
-        if (cameraMoving || zoomRel < MIN_STREAM_ZOOM_REL) return
+        // High-res global terrain covers wide/medium zoom; never stream while camera is moving.
+        // Low tier avoids tile RAM overhead; Ultra already has full 4K global map so only streams on very deep zoom.
+        if (cameraMoving) return
+        if (qualityTier <= WorldTextureBaker.TIER_LOW) return
+        val requiredZoom = if (qualityTier >= WorldTextureBaker.TIER_ULTRA) {
+            if (memoryBudget.isLowRamDevice) return
+            3.35f
+        } else {
+            MIN_STREAM_ZOOM_REL
+        }
+        if (zoomRel < requiredZoom) return
 
         val cols = WorldTextureBaker.TILE_GRID_COLS
         val rows = WorldTextureBaker.TILE_GRID_ROWS

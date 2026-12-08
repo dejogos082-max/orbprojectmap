@@ -45,7 +45,12 @@ data class CacheDiagnostics(
     val ramTilesMax: Int = 12,
     val lastInitMs: Long = 0L,
     val recoveryCount: Int = 0,
-    val lastError: String? = null
+    val lastError: String? = null,
+    val activeTextureResolution: String = "",
+    val validatedCountries: Int = 0,
+    val totalCountries: Int = 0,
+    val fallbackActive: Boolean = false,
+    val fallbackReason: String? = null
 )
 
 /**
@@ -73,7 +78,7 @@ class OrbeCacheManager(
 
     companion object {
         private const val TAG = "OrbeCacheManager"
-        const val CURRENT_SCHEMA_VERSION = 7
+        const val CURRENT_SCHEMA_VERSION = 8
         private const val MAGIC = 0x4F524242 // "ORBB"
         private const val FORMAT_VERSION: Short = 1
         private const val CONFIG_RGB_565: Short = 0

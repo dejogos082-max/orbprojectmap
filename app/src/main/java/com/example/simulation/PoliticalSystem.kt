@@ -40,7 +40,7 @@ class PoliticalSystem : SimTickSystem {
                 continue
             }
             anyChanged = true
-            val nextPolitical = stepMonthlyCountryPolitics(country, currentYm)
+            val nextPolitical = stepMonthlyCountryPolitics(country, currentYm, state.diplomacy)
             val syncedGov = GovernmentSystem.syncMinistryBudgets(
                 country.government.copy(
                     approvalRating = nextPolitical.approvalRating,
@@ -226,7 +226,8 @@ class PoliticalSystem : SimTickSystem {
          */
         fun stepMonthlyCountryPolitics(
             country: CountrySimState,
-            yearMonth: Int
+            yearMonth: Int,
+            diplomacy: DiplomacyWorldState = DiplomacyWorldState()
         ): PoliticalState {
             val gov = country.government
             val econ = country.economy
@@ -346,13 +347,14 @@ class PoliticalSystem : SimTickSystem {
             val dampMiddle = (56.0 - cur.groupApprovals.middleClass) * 0.026
             val dampProd = (57.0 - cur.groupApprovals.productiveSector) * 0.026
 
+            val diploPol = DiplomacySystem.computePoliticalModifiers(diplomacy, country.countryId)
             val rawWorkersDelta = (
                 inflWorkers + empWorkers + growthWorkers + taxWorkers + servWorkers + livWorkers +
                     tradePol.supplySecurityDelta + policyWorkers + dampWorkers
                 ).coerceIn(-PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH, PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH)
             val rawMiddleDelta = (
                 inflMiddle + empMiddle + growthMiddle + taxMiddle + servMiddle + livMiddle +
-                    tradePol.supplySecurityDelta * 0.5 + policyMiddle + dampMiddle
+                    tradePol.supplySecurityDelta * 0.5 + diploPol.approvalDelta + policyMiddle + dampMiddle
                 ).coerceIn(-PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH, PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH)
             val rawProdDelta = (
                 inflProd + empProd + growthProd + taxProd + servProd + fiscalProd + policyProductive + dampProd
@@ -420,6 +422,7 @@ class PoliticalSystem : SimTickSystem {
                     stabApprovalFeedback +
                     stabMinistryImpact +
                     policyStability +
+                    diploPol.stabilityDelta +
                     stabDamp
                 ).coerceIn(-PoliticalConfig.MAX_STABILITY_DELTA_PER_MONTH, PoliticalConfig.MAX_STABILITY_DELTA_PER_MONTH)
             val nextStability = (cur.stability + rawStabilityDelta)
@@ -547,6 +550,17 @@ class PoliticalSystem : SimTickSystem {
                             labelPt = tradePol.factorLabelPt,
                             target = PoliticalMetricTarget.APPROVAL,
                             impact = tradePol.factorImpact,
+                            yearMonth = yearMonth
+                        )
+                    )
+                }
+                if (diploPol.factorLabelPt != null && abs(diploPol.factorImpact) >= PoliticalConfig.MIN_VISIBLE_FACTOR_ABS) {
+                    add(
+                        PoliticalFactorImpact(
+                            factorKey = "diplomacy_relations",
+                            labelPt = diploPol.factorLabelPt,
+                            target = PoliticalMetricTarget.APPROVAL,
+                            impact = diploPol.factorImpact,
                             yearMonth = yearMonth
                         )
                     )

@@ -169,6 +169,7 @@ private fun OrbeApp(
             onSetSpeed = viewModel::onSetSpeed,
             onAssumeGovernment = viewModel::onAssumeGovernment,
             onOpenPlayerGovernment = viewModel::onOpenPlayerGovernment,
+            onSelectCountry = viewModel::onSearchResultPicked,
             onExecutePresidentialDecision = viewModel::onExecutePresidentialDecision,
             onDismissDecisionFeedback = viewModel::onDismissDecisionFeedback,
             onSetPlayerTaxRate = viewModel::onSetPlayerTaxRate,

@@ -56,8 +56,8 @@ class OrbeGovernmentAndPoliciesTest {
     fun `government initializes cleanly for all countries with 9 stable ministries, 8 policies, and zero expense duplication`() {
         val engine = SimulationEngine()
         assertEquals(
-            "Registry must run ECONOMY, GOVERNMENT, POPULATION, POLITICS, then TRADE deterministically",
-            listOf(SimSystemPhase.ECONOMY, SimSystemPhase.GOVERNMENT, SimSystemPhase.POPULATION, SimSystemPhase.POLITICS, SimSystemPhase.TRADE),
+            "Registry must run ECONOMY, GOVERNMENT, POPULATION, POLITICS, TRADE, then DIPLOMACY deterministically",
+            listOf(SimSystemPhase.ECONOMY, SimSystemPhase.GOVERNMENT, SimSystemPhase.POPULATION, SimSystemPhase.POLITICS, SimSystemPhase.TRADE, SimSystemPhase.DIPLOMACY),
             engine.registry.registeredPhases()
         )
         engine.initializeNewMatch(doc)

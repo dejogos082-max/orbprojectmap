@@ -8,8 +8,10 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.util.Log
 import com.example.R
 import com.example.geo.GeoMath
+import com.example.geo.ProjectedUrbanCenter
 import com.example.geo.WorldMapDocument
 import com.example.geo.WorldRect
 import kotlinx.coroutines.Dispatchers
@@ -38,27 +40,64 @@ data class BaseMapTextures(
     val terrainDetailH: Int,
     val polarIcePx: IntArray,
     val polarIceW: Int,
-    val polarIceH: Int
+    val polarIceH: Int,
+    val urbanFabric: Bitmap,
+    val urbanFabricPx: IntArray,
+    val urbanFabricW: Int,
+    val urbanFabricH: Int,
+    val terrainMicro: Bitmap,
+    val terrainMicroPx: IntArray,
+    val terrainMicroW: Int,
+    val terrainMicroH: Int,
+    val fallbackReasons: List<String> = emptyList()
+)
+
+/**
+ * Per-tier & LOD relief shading calibration keeping mountains finely detailed, natural,
+ * low-profile, and non-intrusive across Low, Medium, High, and Ultra tiers.
+ */
+data class ReliefCalibration(
+    val qualityTier: Int,
+    val isRegionalClosePass: Boolean,
+    val visualHeightScale: Float,
+    val slopeScale: Float,
+    val shadeGain: Float,
+    val creviceGain: Float,
+    val detailWeight: Float,
+    val microWeight: Float,
+    val minShade: Float,
+    val maxShade: Float,
+    val urbanBlendStrength: Float,
+    val capitalReliefCap: Float
 )
 
 /**
  * Geographically exact world-space core textures baked from Natural Earth polygons:
  * - bathymetry: preserved deep navy ocean & smooth coastal shelves (untouched!)
  * - terrainRelief: ARGB_8888 alpha-masked coastlines + Google Earth-grade satellite biomes
- *   + sculpted 3D ridged hillshade across all continents (including full Russian relief) + polar relief
+ *   + refined low-profile hillshade + biome-matched urban fabric at verified capitals/cities
  */
 data class BakedWorldTextures(
     val bathymetry: Bitmap,
     val terrainRelief: Bitmap,
     val qualityTier: Int,
     val isFullDataset: Boolean,
-    val datasetFingerprint: String
+    val datasetFingerprint: String,
+    val requestedQualityTier: Int = qualityTier,
+    val isFallback: Boolean = false,
+    val fallbackReason: String? = null
 )
 
 object WorldTextureBaker {
 
+    private const val TAG = "WorldTextureBaker"
     const val TILE_GRID_COLS = 8
     const val TILE_GRID_ROWS = 4
+
+    const val TIER_LOW = 0
+    const val TIER_MEDIUM = 1
+    const val TIER_HIGH = 2
+    const val TIER_ULTRA = 3
 
     private const val DEG_TO_RAD = (PI / 180.0).toFloat()
     // Isotropic scale mapping projected world pixels (9600x5000) to ~equatorial degrees (1:1 X/Y everywhere!)
@@ -335,13 +374,75 @@ object WorldTextureBaker {
         return false
     }
 
-    suspend fun loadBaseTextures(context: Context): BaseMapTextures = withContext(Dispatchers.IO) {
-        val ocean = decodeScaled(context, R.drawable.img_ocean_surface_1796646053853, 512, Bitmap.Config.RGB_565)
-        val detail = decodeScaled(context, R.drawable.img_terrain_detail_1796646055209, 512, Bitmap.Config.ARGB_8888)
-        val ice = decodeScaled(context, R.drawable.img_polar_ice_1796646056650, 512, Bitmap.Config.RGB_565)
-        val cloudsRaw = decodeScaled(context, R.drawable.img_cloud_wisps_1796646057320, 512, Bitmap.Config.ARGB_8888)
+    suspend fun loadBaseTextures(
+        context: Context,
+        failAssetNamesForTest: Set<String> = emptySet()
+    ): BaseMapTextures = withContext(Dispatchers.IO) {
+        val fallbacks = ArrayList<String>(4)
+
+        val ocean = decodeScaledWithFallback(
+            context = context,
+            resId = R.drawable.img_ocean_surface_1796646053853,
+            assetName = "img_ocean_surface",
+            targetSize = 512,
+            config = Bitmap.Config.RGB_565,
+            fallbackColor = Color.rgb(20, 48, 72),
+            failAssetNamesForTest = failAssetNamesForTest,
+            fallbacksOut = fallbacks
+        )
+        val detail = decodeScaledWithFallback(
+            context = context,
+            resId = R.drawable.img_terrain_detail_1796646055209,
+            assetName = "img_terrain_detail",
+            targetSize = 512,
+            config = Bitmap.Config.ARGB_8888,
+            fallbackColor = Color.rgb(128, 128, 128),
+            failAssetNamesForTest = failAssetNamesForTest,
+            fallbacksOut = fallbacks
+        )
+        val ice = decodeScaledWithFallback(
+            context = context,
+            resId = R.drawable.img_polar_ice_1796646056650,
+            assetName = "img_polar_ice",
+            targetSize = 512,
+            config = Bitmap.Config.RGB_565,
+            fallbackColor = Color.rgb(220, 228, 234),
+            failAssetNamesForTest = failAssetNamesForTest,
+            fallbacksOut = fallbacks
+        )
+        val cloudsRaw = decodeScaledWithFallback(
+            context = context,
+            resId = R.drawable.img_cloud_wisps_1796646057320,
+            assetName = "img_cloud_wisps",
+            targetSize = 512,
+            config = Bitmap.Config.ARGB_8888,
+            fallbackColor = Color.rgb(36, 36, 36),
+            failAssetNamesForTest = failAssetNamesForTest,
+            fallbacksOut = fallbacks
+        )
         val cloudsAlpha = extractCloudAlpha(cloudsRaw)
         if (cloudsAlpha !== cloudsRaw) cloudsRaw.recycle()
+
+        val urban = decodeScaledWithFallback(
+            context = context,
+            resId = R.drawable.img_urban_fabric_hd_1796719064605,
+            assetName = "img_urban_fabric_hd",
+            targetSize = 512,
+            config = Bitmap.Config.RGB_565,
+            fallbackColor = Color.rgb(138, 134, 126),
+            failAssetNamesForTest = failAssetNamesForTest,
+            fallbacksOut = fallbacks
+        )
+        val micro = decodeScaledWithFallback(
+            context = context,
+            resId = R.drawable.img_terrain_micro_hd_1796719065757,
+            assetName = "img_terrain_micro_hd",
+            targetSize = 512,
+            config = Bitmap.Config.RGB_565,
+            fallbackColor = Color.rgb(128, 128, 128),
+            failAssetNamesForTest = failAssetNamesForTest,
+            fallbacksOut = fallbacks
+        )
 
         val detW = detail.width
         val detH = detail.height
@@ -353,6 +454,16 @@ object WorldTextureBaker {
         val icePx = IntArray(iceW * iceH)
         ice.getPixels(icePx, 0, iceW, 0, 0, iceW, iceH)
 
+        val urbW = urban.width
+        val urbH = urban.height
+        val urbPx = IntArray(urbW * urbH)
+        urban.getPixels(urbPx, 0, urbW, 0, 0, urbW, urbH)
+
+        val micW = micro.width
+        val micH = micro.height
+        val micPx = IntArray(micW * micH)
+        micro.getPixels(micPx, 0, micW, 0, 0, micW, micH)
+
         BaseMapTextures(
             oceanSurface = ocean,
             terrainDetail = detail,
@@ -363,7 +474,16 @@ object WorldTextureBaker {
             terrainDetailH = detH,
             polarIcePx = icePx,
             polarIceW = iceW,
-            polarIceH = iceH
+            polarIceH = iceH,
+            urbanFabric = urban,
+            urbanFabricPx = urbPx,
+            urbanFabricW = urbW,
+            urbanFabricH = urbH,
+            terrainMicro = micro,
+            terrainMicroPx = micPx,
+            terrainMicroW = micW,
+            terrainMicroH = micH,
+            fallbackReasons = fallbacks
         )
     }
 
@@ -371,13 +491,101 @@ object WorldTextureBaker {
         bakeBathymetryInternal(doc, 768, 400)
     }
 
+    /**
+     * Explicit 4-tier global terrain dimensions:
+     * - Tier 0 (Low):    1280 x 667  (lightweight & fast)
+     * - Tier 1 (Medium): 1920 x 1000 (balanced HD)
+     * - Tier 2 (High):   2560 x 1333 (or 2048 x 1067 on <256MB heap)
+     * - Tier 3 (Ultra):  4096 x 2133 (or 3840 x 2000 on <384MB heap — true 4K-class)
+     */
     fun resolveGlobalTerrainDimensions(
         qualityTier: Int,
         maxHeapMb: Long = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
-    ): Pair<Int, Int> = when (qualityTier) {
-        2 -> if (maxHeapMb >= 384L) 4096 to 2133 else 3840 to 2000
-        1 -> 2048 to 1067
-        else -> 1440 to 750
+    ): Pair<Int, Int> = when (qualityTier.coerceIn(TIER_LOW, TIER_ULTRA)) {
+        TIER_ULTRA -> if (maxHeapMb >= 384L) 4096 to 2133 else 3840 to 2000
+        TIER_HIGH -> if (maxHeapMb >= 256L) 2560 to 1333 else 2048 to 1067
+        TIER_MEDIUM -> 1920 to 1000
+        else -> 1280 to 667
+    }
+
+    /**
+     * Returns calibrated, low-profile relief parameters per quality tier and LOD pass.
+     * Dramatically lighter and finer than pre-Stage-7 hillshade so mountains read naturally
+     * without towering dark walls or obscuring borders and country labels.
+     */
+    fun reliefCalibrationForTier(
+        qualityTier: Int,
+        isRegionalClosePass: Boolean = false
+    ): ReliefCalibration {
+        val tier = qualityTier.coerceIn(TIER_LOW, TIER_ULTRA)
+        val base = when (tier) {
+            TIER_ULTRA -> ReliefCalibration(
+                qualityTier = tier,
+                isRegionalClosePass = isRegionalClosePass,
+                visualHeightScale = 0.56f,
+                slopeScale = 2.75f,
+                shadeGain = 0.66f,
+                creviceGain = 0.68f,
+                detailWeight = 0.085f,
+                microWeight = 0.075f,
+                minShade = 0.76f,
+                maxShade = 1.20f,
+                urbanBlendStrength = 0.54f,
+                capitalReliefCap = 0.016f
+            )
+            TIER_HIGH -> ReliefCalibration(
+                qualityTier = tier,
+                isRegionalClosePass = isRegionalClosePass,
+                visualHeightScale = 0.54f,
+                slopeScale = 2.40f,
+                shadeGain = 0.60f,
+                creviceGain = 0.60f,
+                detailWeight = 0.075f,
+                microWeight = 0.055f,
+                minShade = 0.78f,
+                maxShade = 1.18f,
+                urbanBlendStrength = 0.48f,
+                capitalReliefCap = 0.014f
+            )
+            TIER_MEDIUM -> ReliefCalibration(
+                qualityTier = tier,
+                isRegionalClosePass = isRegionalClosePass,
+                visualHeightScale = 0.50f,
+                slopeScale = 2.00f,
+                shadeGain = 0.52f,
+                creviceGain = 0.50f,
+                detailWeight = 0.060f,
+                microWeight = 0.030f,
+                minShade = 0.81f,
+                maxShade = 1.16f,
+                urbanBlendStrength = 0.40f,
+                capitalReliefCap = 0.012f
+            )
+            else -> ReliefCalibration(
+                qualityTier = tier,
+                isRegionalClosePass = isRegionalClosePass,
+                visualHeightScale = 0.46f,
+                slopeScale = 1.60f,
+                shadeGain = 0.42f,
+                creviceGain = 0.40f,
+                detailWeight = 0.045f,
+                microWeight = 0.0f,
+                minShade = 0.85f,
+                maxShade = 1.13f,
+                urbanBlendStrength = 0.30f,
+                capitalReliefCap = 0.008f
+            )
+        }
+        if (!isRegionalClosePass) return base
+        // Close regional pass reveals finer micro-contours smoothly without growing exaggerated
+        return base.copy(
+            slopeScale = (base.slopeScale * 1.10f).coerceAtMost(3.05f),
+            shadeGain = (base.shadeGain * 1.06f).coerceAtMost(0.70f),
+            microWeight = (base.microWeight + 0.025f).coerceAtMost(0.095f),
+            minShade = max(0.74f, base.minShade - 0.02f),
+            maxShade = min(1.22f, base.maxShade + 0.02f),
+            urbanBlendStrength = (base.urbanBlendStrength + 0.08f).coerceAtMost(0.60f)
+        )
     }
 
     suspend fun bakeGlobalTerrain(
@@ -392,7 +600,8 @@ object WorldTextureBaker {
             region = WorldRect(0f, 0f, doc.width, doc.height),
             w = terrainW,
             h = terrainH,
-            highDetailPass = qualityTier >= 2
+            qualityTier = qualityTier.coerceIn(TIER_LOW, TIER_ULTRA),
+            isRegionalClosePass = false
         )
     }
 
@@ -403,7 +612,13 @@ object WorldTextureBaker {
         col: Int,
         qualityTier: Int
     ): Bitmap = withContext(Dispatchers.Default) {
-        val tileSize = if (qualityTier >= 1) 512 else 384
+        val tier = qualityTier.coerceIn(TIER_LOW, TIER_ULTRA)
+        val tileSize = when (tier) {
+            TIER_ULTRA -> 640
+            TIER_HIGH -> 512
+            TIER_MEDIUM -> 384
+            else -> 256
+        }
         val rect = tileWorldRect(doc, row, col)
         bakeTerrainRegionInternal(
             doc = doc,
@@ -411,25 +626,57 @@ object WorldTextureBaker {
             region = rect,
             w = tileSize,
             h = tileSize,
-            highDetailPass = true
+            qualityTier = tier,
+            isRegionalClosePass = true
         )
     }
 
-    private fun decodeScaled(context: Context, resId: Int, targetSize: Int, config: Bitmap.Config): Bitmap {
-        val opts = BitmapFactory.Options().apply {
-            inPreferredConfig = config
-            inScaled = false
+    private fun decodeScaledWithFallback(
+        context: Context,
+        resId: Int,
+        assetName: String,
+        targetSize: Int,
+        config: Bitmap.Config,
+        fallbackColor: Int,
+        failAssetNamesForTest: Set<String>,
+        fallbacksOut: MutableList<String>
+    ): Bitmap {
+        if (assetName in failAssetNamesForTest) {
+            val msg = "Asset HD '$assetName' indisponível (fallback sintético ativado)"
+            Log.e(TAG, msg)
+            fallbacksOut.add(msg)
+            return createNeutralFallbackBitmap(targetSize.coerceAtMost(256), config, fallbackColor)
         }
-        val raw = BitmapFactory.decodeResource(context.resources, resId, opts)
-        val scaled = if (raw.width != targetSize || raw.height != targetSize) {
-            Bitmap.createScaledBitmap(raw, targetSize, targetSize, true).also {
-                if (it !== raw) raw.recycle()
+        return runCatching {
+            val opts = BitmapFactory.Options().apply {
+                inPreferredConfig = config
+                inScaled = false
             }
-        } else {
-            raw
+            val raw = BitmapFactory.decodeResource(context.resources, resId, opts)
+                ?: throw IllegalStateException("BitmapFactory returned null for $assetName (resId=$resId)")
+            val scaled = if (raw.width != targetSize || raw.height != targetSize) {
+                Bitmap.createScaledBitmap(raw, targetSize, targetSize, true).also {
+                    if (it !== raw) raw.recycle()
+                }
+            } else {
+                raw
+            }
+            scaled.setHasMipMap(true)
+            scaled
+        }.getOrElse { err ->
+            val msg = "Falha ao decodificar asset '$assetName': ${err.message ?: err.javaClass.simpleName} (fallback sintético ativado)"
+            Log.e(TAG, msg, err)
+            fallbacksOut.add(msg)
+            createNeutralFallbackBitmap(targetSize.coerceAtMost(256), config, fallbackColor)
         }
-        scaled.setHasMipMap(true)
-        return scaled
+    }
+
+    private fun createNeutralFallbackBitmap(size: Int, config: Bitmap.Config, baseColor: Int): Bitmap {
+        val safeSize = size.coerceIn(64, 256)
+        val bmp = Bitmap.createBitmap(safeSize, safeSize, config)
+        bmp.eraseColor(baseColor)
+        bmp.setHasMipMap(true)
+        return bmp
     }
 
     private fun extractCloudAlpha(src: Bitmap): Bitmap {
@@ -530,11 +777,12 @@ object WorldTextureBaker {
     }
 
     /**
-     * Bakes Google Earth-inspired satellite terrain relief with:
+     * Bakes refined satellite terrain relief with:
      * 1. Crisp anti-aliased alpha coastlines
-     * 2. Multi-scale eroded mountain ridges + continental plateaus (including full Russian relief)
+     * 2. Finer, lower-profile eroded ridges + smooth regional variation (never exaggerated walls)
      * 3. Natural satellite pigments matched to real continental imagery
-     * 4. Strong 3D directional NW -> SE hillshade + valley crevice occlusion + warm/cool lighting
+     * 4. Biome-matched subtle urban fabric & delicate micro-relief at verified capitals/cities
+     * 5. Gentle NW -> SE topographic hillshade calibrated per quality tier and LOD
      */
     private suspend fun bakeTerrainRegionInternal(
         doc: WorldMapDocument,
@@ -542,8 +790,11 @@ object WorldTextureBaker {
         region: WorldRect,
         w: Int,
         h: Int,
-        highDetailPass: Boolean
+        qualityTier: Int,
+        isRegionalClosePass: Boolean
     ): Bitmap {
+        val calib = reliefCalibrationForTier(qualityTier, isRegionalClosePass)
+        val highDetailPass = qualityTier >= TIER_HIGH || isRegionalClosePass
         val sx = w / region.width
         val sy = h / region.height
 
@@ -579,24 +830,62 @@ object WorldTextureBaker {
             }
         }
 
+        // Spatial grid index for verified urban centers intersecting this region (O(1) per-pixel lookup)
+        val urbanGridCols = 16
+        val urbanGridRows = 8
+        val urbanBuckets = Array<MutableList<ProjectedUrbanCenter>?>(urbanGridCols * urbanGridRows) { null }
+        var hasRegionUrban = false
+        val regionUrbanPad = 28f
+        val allUrban = doc.urbanCenters
+        for (i in allUrban.indices) {
+            val uc = allUrban[i]
+            val reach = uc.radiusWorld * 1.55f
+            if (uc.worldX + reach < region.left - regionUrbanPad ||
+                uc.worldX - reach > region.right + regionUrbanPad ||
+                uc.worldY + reach < region.top - regionUrbanPad ||
+                uc.worldY - reach > region.bottom + regionUrbanPad
+            ) {
+                continue
+            }
+            val cMin = (((uc.worldX - reach - region.left) / region.width) * urbanGridCols).toInt().coerceIn(0, urbanGridCols - 1)
+            val cMax = (((uc.worldX + reach - region.left) / region.width) * urbanGridCols).toInt().coerceIn(0, urbanGridCols - 1)
+            val rMin = (((uc.worldY - reach - region.top) / region.height) * urbanGridRows).toInt().coerceIn(0, urbanGridRows - 1)
+            val rMax = (((uc.worldY + reach - region.top) / region.height) * urbanGridRows).toInt().coerceIn(0, urbanGridRows - 1)
+            for (gr in rMin..rMax) {
+                for (gc in cMin..cMax) {
+                    val bIdx = gr * urbanGridCols + gc
+                    val list = urbanBuckets[bIdx] ?: ArrayList<ProjectedUrbanCenter>(4).also { urbanBuckets[bIdx] = it }
+                    list.add(uc)
+                    hasRegionUrban = true
+                }
+            }
+        }
+
         val detPx = base.terrainDetailPx
         val detW = base.terrainDetailW
         val detH = base.terrainDetailH
         val icePx = base.polarIcePx
         val iceW = base.polarIceW
         val iceH = base.polarIceH
+        val urbPx = base.urbanFabricPx
+        val urbW = base.urbanFabricW
+        val urbH = base.urbanFabricH
+        val micPx = base.terrainMicroPx
+        val micW = base.terrainMicroW
+        val micH = base.terrainMicroH
 
         val heightBuf = FloatArray(w * h)
         val baseRgb = IntArray(w * h)
         val invSx = region.width / w
         val invSy = region.height / h
 
-        // Pass 1: Unified isotropic elevation + Google Earth satellite biome color + selective snow
+        // Pass 1: Unified isotropic low-profile elevation + satellite biome color + biome-matched urban fabric
         for (y in 0 until h) {
             if ((y and 31) == 0) coroutineContext.ensureActive()
             val wy = region.top + (y + 0.5f) * invSy
             val iy = (doc.dy - wy) * INV_WORLD_DEG
             val rowOff = y * w
+            val gRow = ((y * urbanGridRows) / h).coerceIn(0, urbanGridRows - 1)
             for (x in 0 until w) {
                 val idx = rowOff + x
                 if (!activeMask[idx]) continue
@@ -606,24 +895,129 @@ object WorldTextureBaker {
                 val (lon, lat) = GeoMath.invert(doc.k, doc.dx, doc.dy, wx, wy)
 
                 val detVal = sampleDetailSeamless(wx, wy, detPx, detW, detH, highDetailPass)
-                val elev = computeElevation(lon, lat, ix, iy, detVal, highDetailPass)
-                heightBuf[idx] = elev
+                val microVal = if (calib.microWeight > 0f) {
+                    sampleMicroSeamless(wx, wy, micPx, micW, micH, isRegionalClosePass)
+                } else {
+                    0.5f
+                }
+
+                var elev = computeVisualElevation(
+                    lon = lon,
+                    lat = lat,
+                    ix = ix,
+                    iy = iy,
+                    detVal = detVal,
+                    microVal = microVal,
+                    calib = calib,
+                    highDetailPass = highDetailPass
+                )
 
                 val isAntarctica = lat < -60.5f
                 val isGreenland = isGreenlandGeo(lon, lat)
                 val isIceland = lon in -25.0f..-13.0f && lat in 63.0f..66.8f
-                baseRgb[idx] = when {
+                var rgb = when {
                     isAntarctica -> computeAntarcticaColor(lon, lat, wx, wy, ix, iy, elev, detVal, icePx, iceW, iceH, highDetailPass)
                     isGreenland -> computeGreenlandColor(lat, wx, wy, ix, iy, detVal, exactAlpha, x, y, w, h, icePx, iceW, iceH, highDetailPass)
                     isIceland -> computeIcelandColor(lon, lat, wx, wy, ix, iy, elev, detVal, icePx, iceW, iceH, highDetailPass)
                     else -> computeSatelliteBiomeColor(lon, lat, wx, wy, ix, iy, elev, detVal, icePx, iceW, iceH, highDetailPass)
                 }
+
+                // Biome-matched subtle urban fabric & whisper-light capital micro-relief (never a mountain!)
+                if (hasRegionUrban && !isAntarctica) {
+                    val gCol = ((x * urbanGridCols) / w).coerceIn(0, urbanGridCols - 1)
+                    val bucket = urbanBuckets[gRow * urbanGridCols + gCol]
+                    if (bucket != null) {
+                        var bestMask = 0f
+                        var isCap = false
+                        for (bi in bucket.indices) {
+                            val uc = bucket[bi]
+                            val dxU = wx - uc.worldX
+                            val dyU = wy - uc.worldY
+                            val maxR = uc.radiusWorld * 1.48f
+                            val d2 = dxU * dxU + dyU * dyU
+                            if (d2 < maxR * maxR) {
+                                val dist = sqrt(d2)
+                                // Organic silhouette modulation so urban patches follow natural sprawl instead of circles
+                                val sprawlNoise = vnoise(wx * 0.24f + uc.worldX * 0.03f, wy * 0.24f - uc.worldY * 0.03f)
+                                val effRadius = uc.radiusWorld * (0.76f + sprawlNoise * 0.44f)
+                                val radial = (1f - dist / effRadius).coerceIn(0f, 1f)
+                                val mask = radial * radial * (3f - 2f * radial)
+                                val weighted = if (uc.isCapital) mask else mask * 0.78f
+                                if (weighted > bestMask) {
+                                    bestMask = weighted
+                                    isCap = uc.isCapital
+                                }
+                            }
+                        }
+                        if (bestMask > 0.02f) {
+                            val urbSample = sampleUrbanFabricSeamless(wx, wy, urbPx, urbW, urbH, highDetailPass)
+                            val ur = ((urbSample shr 16) and 0xFF).toFloat()
+                            val ug = ((urbSample shr 8) and 0xFF).toFloat()
+                            val ub = (urbSample and 0xFF).toFloat()
+                            val urbLuma = (ur * 0.30f + ug * 0.59f + ub * 0.11f) / 255f
+
+                            val br = ((rgb shr 16) and 0xFF).toFloat()
+                            val bg = ((rgb shr 8) and 0xFF).toFloat()
+                            val bb = (rgb and 0xFF).toFloat()
+
+                            // Harmonize urban fabric color with local terrain biome (never identical gray stamps)
+                            val isAridBiome = br > bg + 12f && br > 142f
+                            val isColdBiome = abs(lat) > 56f || (br > 175f && bg > 180f && bb > 185f)
+                            val isLushBiome = bg > br + 10f && bg > 72f
+
+                            val targetR: Float
+                            val targetG: Float
+                            val targetB: Float
+                            when {
+                                isAridBiome -> {
+                                    // Warm sandstone / sunlit adobe urban grid matching desert palette
+                                    targetR = lerp(br * 0.88f, 186f, 0.38f) + (urbLuma - 0.5f) * 34f
+                                    targetG = lerp(bg * 0.86f, 162f, 0.38f) + (urbLuma - 0.5f) * 30f
+                                    targetB = lerp(bb * 0.84f, 138f, 0.36f) + (urbLuma - 0.5f) * 26f
+                                }
+                                isColdBiome -> {
+                                    // Crisp muted slate-stone Nordic/Arctic urban fabric
+                                    targetR = lerp(br * 0.74f, 126f, 0.45f) + (urbLuma - 0.5f) * 28f
+                                    targetG = lerp(bg * 0.76f, 130f, 0.45f) + (urbLuma - 0.5f) * 28f
+                                    targetB = lerp(bb * 0.80f, 134f, 0.45f) + (urbLuma - 0.5f) * 28f
+                                }
+                                isLushBiome -> {
+                                    // Warm terracotta-stone metropolitan fabric nestled in dense green
+                                    targetR = lerp(br * 1.18f, 146f, 0.52f) + (urbLuma - 0.5f) * 34f
+                                    targetG = lerp(bg * 1.04f, 136f, 0.50f) + (urbLuma - 0.5f) * 30f
+                                    targetB = lerp(bb * 1.06f, 122f, 0.48f) + (urbLuma - 0.5f) * 26f
+                                }
+                                else -> {
+                                    // Temperate warm-limestone & slate metropolitan fabric
+                                    targetR = lerp(br * 1.04f, 144f, 0.48f) + (urbLuma - 0.5f) * 32f
+                                    targetG = lerp(bg * 1.02f, 138f, 0.48f) + (urbLuma - 0.5f) * 30f
+                                    targetB = lerp(bb * 1.00f, 128f, 0.46f) + (urbLuma - 0.5f) * 28f
+                                }
+                            }
+
+                            val blendAlpha = (bestMask * calib.urbanBlendStrength * (if (isCap) 1.0f else 0.80f))
+                                .coerceIn(0f, 0.62f)
+                            val outR = lerp(br, targetR, blendAlpha).toInt().coerceIn(0, 255)
+                            val outG = lerp(bg, targetG, blendAlpha).toInt().coerceIn(0, 255)
+                            val outB = lerp(bb, targetB, blendAlpha).toInt().coerceIn(0, 255)
+                            rgb = (0xFF shl 24) or (outR shl 16) or (outG shl 8) or outB
+
+                            // Delicate, strictly low-profile urban relief around capitals (never a mountain!)
+                            val urbanMicroRelief = (bestMask * (0.35f + urbLuma * 0.65f) * calib.capitalReliefCap)
+                                .coerceIn(0f, calib.capitalReliefCap)
+                            elev = (elev + urbanMicroRelief).coerceIn(0f, 0.92f)
+                        }
+                    }
+                }
+
+                heightBuf[idx] = elev
+                baseRgb[idx] = rgb
             }
         }
 
-        // Pass 2: Pronounced 3D Google Earth NW -> SE topographic hillshade + valley occlusion (in-place into baseRgb to keep 4K peak RAM low)
+        // Pass 2: Refined, low-profile NW -> SE hillshade calibrated by quality tier & LOD (in-place into baseRgb)
         val outPixels = baseRgb
-        val slopeScale = if (highDetailPass) 7.4f else 6.4f
+        val slopeScale = calib.slopeScale
         for (y in 0 until h) {
             if ((y and 31) == 0) coroutineContext.ensureActive()
             val rowOff = y * w
@@ -655,31 +1049,38 @@ object WorldTextureBaker {
                 val ny = -dzdy
                 val nz = 1.0f
                 val invLen = 1f / sqrt(nx * nx + ny * ny + nz * nz)
-                // Primary sun from NW (azimuth ~315 deg, altitude ~34 deg) for dramatic 3D ridge definition
-                val ndl = ((nx * -0.64f + ny * -0.64f + nz * 0.42f) * invLen).coerceIn(0f, 1f)
+                // Higher, gentler sun altitude (~50 deg NW) produces natural, soft cartographic relief
+                val ndl = ((nx * -0.52f + ny * -0.52f + nz * 0.68f) * invLen).coerceIn(0f, 1f)
 
-                // Local Laplacian curvature -> subtle ambient darkening in canyons/valleys, crispness on crests
-                val laplacian = (hC - (hL + hR + hU + hD) * 0.25f).coerceIn(-0.08f, 0.08f)
-                val crevice = (laplacian * 2.4f).coerceIn(-0.14f, 0.14f)
+                // Soft valley definition without harsh black canyons
+                val laplacian = (hC - (hL + hR + hU + hD) * 0.25f).coerceIn(-0.045f, 0.045f)
+                val crevice = (laplacian * calib.creviceGain).coerceIn(-0.055f, 0.055f)
 
                 val wx = region.left + (x + 0.5f) * invSx
                 val detLuma = sampleDetailSeamless(wx, wy, detPx, detW, detH, highDetailPass) - 0.5f
-                val detailWeight = if (highDetailPass) 0.26f else 0.19f
+                val microLuma = if (calib.microWeight > 0f) {
+                    sampleMicroSeamless(wx, wy, micPx, micW, micH, isRegionalClosePass) - 0.5f
+                } else {
+                    0f
+                }
 
-                val shadeDelta = (ndl - 0.43f) * 1.42f + crevice + detLuma * detailWeight
-                val shadeMul = (1.0f + shadeDelta).coerceIn(0.54f, 1.38f)
+                val shadeDelta = (ndl - 0.68f) * calib.shadeGain +
+                    crevice +
+                    detLuma * calib.detailWeight +
+                    microLuma * calib.microWeight
+                val shadeMul = (1.0f + shadeDelta).coerceIn(calib.minShade, calib.maxShade)
 
                 var r = ((c shr 16) and 0xFF) * shadeMul
                 var g = ((c shr 8) and 0xFF) * shadeMul
                 var b = (c and 0xFF) * shadeMul
 
-                // Subtle cool sky scatter in deep mountain shadows & warm sun bounce on sunlit slopes
-                if (shadeDelta < -0.05f) {
-                    val cool = (-shadeDelta * 18f).coerceAtMost(16f)
+                // Whisper-subtle atmospheric sky tint on shaded slopes & warm daylight on sunlit slopes
+                if (shadeDelta < -0.04f) {
+                    val cool = (-shadeDelta * 10f).coerceAtMost(7f)
                     b += cool
-                    g += cool * 0.42f
-                } else if (shadeDelta > 0.09f) {
-                    val warm = (shadeDelta * 14f).coerceAtMost(13f)
+                    g += cool * 0.40f
+                } else if (shadeDelta > 0.06f) {
+                    val warm = (shadeDelta * 8f).coerceAtMost(6f)
                     r += warm
                     g += warm * 0.70f
                 }
@@ -694,7 +1095,7 @@ object WorldTextureBaker {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(outPixels, 0, w, 0, 0, w, h)
 
-        // Pass 3: Whisper-subtle per-country political tint + pre-baked borders & coastline (ZERO per-frame vector stroking!)
+        // Pass 3: Whisper-subtle per-country political tint + crisp pre-baked borders & coastline
         val outCanvas = Canvas(out)
         outCanvas.scale(sx, sy)
         outCanvas.translate(-region.left, -region.top)
@@ -725,7 +1126,7 @@ object WorldTextureBaker {
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
             strokeWidth = (0.95f / sx).coerceIn(1.2f, 6.0f)
-            color = 0x5215262A
+            color = 0x5615262A
             xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
         }
         val borderTiles = doc.borderTiles
@@ -741,20 +1142,20 @@ object WorldTextureBaker {
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
             strokeWidth = (1.05f / sx).coerceIn(1.2f, 6.2f)
-            color = 0x62091E2A
+            color = 0x64091E2A
             xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
         }
         outCanvas.drawPath(doc.allLandPath, coastEdgePaint)
 
         // Grounded coastal contact shadow drawn strictly BEHIND land alpha (blends over animated ocean)
         outCanvas.save()
-        outCanvas.translate(1.15f / sx, 1.35f / sy)
+        outCanvas.translate(1.05f / sx, 1.20f / sy)
         val coastShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
-            strokeWidth = (1.95f / sx).coerceIn(2.0f, 10.0f)
-            color = 0x4204101B
+            strokeWidth = (1.85f / sx).coerceIn(1.9f, 9.5f)
+            color = 0x3E04101B
             xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER)
         }
         outCanvas.drawPath(doc.allLandPath, coastShadowPaint)
@@ -772,15 +1173,46 @@ object WorldTextureBaker {
         detH: Int,
         highDetailPass: Boolean
     ): Float {
-        val u1 = wx * 0.52f
-        val v1 = wy * 0.52f
+        val u1 = wx * 0.72f
+        val v1 = wy * 0.72f
         val s1 = sampleMirrorBilinearGreen(detPx, detW, detH, u1, v1)
         if (!highDetailPass) return s1
 
-        val u2 = wx * 1.60f + 137f
-        val v2 = wy * 1.60f + 71f
+        val u2 = wx * 2.15f + 137f
+        val v2 = wy * 2.15f + 71f
         val s2 = sampleMirrorBilinearGreen(detPx, detW, detH, u2, v2)
-        return s1 * 0.60f + s2 * 0.40f
+        return s1 * 0.56f + s2 * 0.44f
+    }
+
+    private fun sampleMicroSeamless(
+        wx: Float,
+        wy: Float,
+        micPx: IntArray,
+        micW: Int,
+        micH: Int,
+        isRegionalClosePass: Boolean
+    ): Float {
+        val s1 = sampleMirrorBilinearGreen(micPx, micW, micH, wx * 1.45f + 43f, wy * 1.45f + 89f)
+        if (!isRegionalClosePass) return s1
+        val s2 = sampleMirrorBilinearGreen(micPx, micW, micH, wx * 3.60f + 193f, wy * 3.60f - 61f)
+        return s1 * 0.55f + s2 * 0.45f
+    }
+
+    private fun sampleUrbanFabricSeamless(
+        wx: Float,
+        wy: Float,
+        urbPx: IntArray,
+        urbW: Int,
+        urbH: Int,
+        highDetailPass: Boolean
+    ): Int {
+        val c1 = sampleMirrorBilinearRgb(urbPx, urbW, urbH, wx * 3.10f + 51f, wy * 3.10f + 117f)
+        if (!highDetailPass) return c1
+        val c2 = sampleMirrorBilinearRgb(urbPx, urbW, urbH, wx * 6.20f - 83f, wy * 6.20f + 29f)
+        val r = (((c1 shr 16) and 0xFF) * 62 + ((c2 shr 16) and 0xFF) * 38) / 100
+        val g = (((c1 shr 8) and 0xFF) * 62 + ((c2 shr 8) and 0xFF) * 38) / 100
+        val b = ((c1 and 0xFF) * 62 + (c2 and 0xFF) * 38) / 100
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     private fun sampleMirrorBilinearGreen(px: IntArray, w: Int, h: Int, u: Float, v: Float): Float {
@@ -1039,8 +1471,91 @@ object WorldTextureBaker {
     }
 
     /**
-     * Multi-scale continental elevation combining sharp eroded mountain ridges (isotropic ridged multifractal),
-     * broad continental plateaus (Tibet, Central Siberia, Iran, Brazil, Rockies), and lowland plains.
+     * Finer, lower-profile visual elevation field for map rendering (Stage 7):
+     * keeps mountain ranges geographically faithful while significantly reducing visual height,
+     * tightening ridge frequency, and smoothing transitions into calm regional plains.
+     */
+    private fun computeVisualElevation(
+        lon: Float,
+        lat: Float,
+        ix: Float,
+        iy: Float,
+        detVal: Float,
+        microVal: Float,
+        calib: ReliefCalibration,
+        highDetailPass: Boolean
+    ): Float {
+        var mountain = 0f
+        for (i in MOUNTAIN_RANGES.indices) {
+            val seg = MOUNTAIN_RANGES[i]
+            val narrowWidth = seg.widthDeg * 0.84f
+            val pad = narrowWidth * 2.15f
+            if (lat < min(seg.lat1, seg.lat2) - pad || lat > max(seg.lat1, seg.lat2) + pad) continue
+            val segHalfLon = abs(wrapDeltaLon(seg.lon2, seg.lon1)) * 0.5f
+            val midLon = seg.lon1 + wrapDeltaLon(seg.lon2, seg.lon1) * 0.5f
+            if (abs(wrapDeltaLon(lon, midLon)) > segHalfLon + pad * 1.40f) continue
+
+            val dist = pointToSegmentDistWrapped(lon, lat, seg.lon1, seg.lat1, seg.lon2, seg.lat2)
+            if (dist < pad) {
+                val falloff = exp(-(dist * dist) / (narrowWidth * narrowWidth))
+                val h = falloff * seg.peakHeight
+                if (h > mountain) mountain = h
+            }
+        }
+
+        var plateau = 0f
+        for (i in PLATEAU_REGIONS.indices) {
+            val p = PLATEAU_REGIONS[i]
+            val dx = wrapDeltaLon(lon, p.lon) / p.rx
+            val dy = (lat - p.lat) / p.ry
+            val d2 = dx * dx + dy * dy
+            if (d2 < 2.5f) {
+                val w = exp(-(d2 * d2) * 0.90f) * p.lift * 0.72f
+                if (w > plateau) plateau = w
+            }
+        }
+
+        // Keep lowlands genuinely calm with organic regional variation (no uniform bumps)
+        var lowlandSuppress = 1f
+        val wspDx = wrapDeltaLon(lon, 74f) / 12.5f
+        val wspDy = (lat - 61.5f) / 6.5f
+        val wspD2 = wspDx * wspDx + wspDy * wspDy
+        if (wspD2 < 1.8f) {
+            lowlandSuppress = 1f - 0.62f * exp(-wspD2 * 1.4f)
+        }
+
+        // Finer-scale isotropic ridged multifractal so ridges look crisp & delicate instead of giant blobs
+        val r1 = 1f - abs(fbm(ix * 0.30f + 5.2f, iy * 0.30f + 1.9f, 3) * 2f - 1f)
+        val r2 = 1f - abs(fbm(ix * 0.72f - 2.1f, iy * 0.72f + 7.4f, if (highDetailPass) 3 else 2) * 2f - 1f)
+        val r3 = if (highDetailPass) {
+            1f - abs(vnoise(ix * 1.65f + 13.7f, iy * 1.65f - 5.3f) * 2f - 1f)
+        } else {
+            r2
+        }
+        val ridge = r1 * 0.48f + r2 * 0.34f + r3 * 0.18f
+        val fineRidge = ridge * ridge
+
+        val regionalVar = 0.65f + 0.50f * fbm(ix * 0.055f - 3.7f, iy * 0.055f + 6.1f, 2)
+        val gentleHills = fbm(ix * 0.14f + 11f, iy * 0.14f - 4f, 3) * 0.072f * lowlandSuppress * regionalVar
+        val plateauCarve = plateau * (0.70f + 0.24f * r1)
+        val sculptedMountain = mountain * (0.34f + 0.58f * fineRidge) * calib.visualHeightScale
+        val microBlend = (microVal - 0.5f) * (if (highDetailPass) 0.045f else 0.020f)
+        val detailAmp = if (highDetailPass) {
+            0.045f + (mountain + plateau * 0.5f) * 0.085f
+        } else {
+            0.032f + (mountain + plateau * 0.4f) * 0.065f
+        }
+
+        return (gentleHills +
+            max(plateauCarve, sculptedMountain) +
+            min(plateauCarve, sculptedMountain) * 0.22f +
+            (detVal - 0.5f) * detailAmp +
+            microBlend)
+            .coerceIn(0f, 0.88f)
+    }
+
+    /**
+     * Multi-scale physical elevation field preserved for Stage 2.5 Relief Atlas altitude estimates.
      */
     private fun computeElevation(
         lon: Float,

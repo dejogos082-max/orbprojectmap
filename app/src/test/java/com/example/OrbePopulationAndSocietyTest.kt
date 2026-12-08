@@ -58,8 +58,8 @@ class OrbePopulationAndSocietyTest {
     fun `population initializes validly for all countries reusing Natural Earth POP_EST and scenario fallback when missing`() {
         val engine = SimulationEngine()
         assertEquals(
-            "Explicit deterministic tick order must be ECONOMY -> GOVERNMENT -> POPULATION -> POLITICS -> TRADE",
-            listOf(SimSystemPhase.ECONOMY, SimSystemPhase.GOVERNMENT, SimSystemPhase.POPULATION, SimSystemPhase.POLITICS, SimSystemPhase.TRADE),
+            "Explicit deterministic tick order must be ECONOMY -> GOVERNMENT -> POPULATION -> POLITICS -> TRADE -> DIPLOMACY",
+            listOf(SimSystemPhase.ECONOMY, SimSystemPhase.GOVERNMENT, SimSystemPhase.POPULATION, SimSystemPhase.POLITICS, SimSystemPhase.TRADE, SimSystemPhase.DIPLOMACY),
             engine.registry.registeredPhases()
         )
         engine.initializeNewMatch(doc)
@@ -463,18 +463,35 @@ class OrbePopulationAndSocietyTest {
 
     @Test
     fun `ultra quality tier resolves full-world Ultra HD 4K global map dimensions cleanly`() {
-        val (uW4k, uH4k) = WorldTextureBaker.resolveGlobalTerrainDimensions(qualityTier = 2, maxHeapMb = 512L)
-        val (uWStd, uHStd) = WorldTextureBaker.resolveGlobalTerrainDimensions(qualityTier = 2, maxHeapMb = 256L)
-        val (highW, _) = WorldTextureBaker.resolveGlobalTerrainDimensions(qualityTier = 1, maxHeapMb = 512L)
-        val (perfW, _) = WorldTextureBaker.resolveGlobalTerrainDimensions(qualityTier = 0, maxHeapMb = 512L)
+        val (uW4k, uH4k) = WorldTextureBaker.resolveGlobalTerrainDimensions(
+            qualityTier = WorldTextureBaker.TIER_ULTRA,
+            maxHeapMb = 512L
+        )
+        val (uWStd, uHStd) = WorldTextureBaker.resolveGlobalTerrainDimensions(
+            qualityTier = WorldTextureBaker.TIER_ULTRA,
+            maxHeapMb = 256L
+        )
+        val (highW, _) = WorldTextureBaker.resolveGlobalTerrainDimensions(
+            qualityTier = WorldTextureBaker.TIER_HIGH,
+            maxHeapMb = 512L
+        )
+        val (medW, _) = WorldTextureBaker.resolveGlobalTerrainDimensions(
+            qualityTier = WorldTextureBaker.TIER_MEDIUM,
+            maxHeapMb = 512L
+        )
+        val (lowW, _) = WorldTextureBaker.resolveGlobalTerrainDimensions(
+            qualityTier = WorldTextureBaker.TIER_LOW,
+            maxHeapMb = 512L
+        )
 
         assertEquals(4096, uW4k)
         assertEquals(2133, uH4k)
         assertEquals(3840, uWStd)
         assertEquals(2000, uHStd)
-        assertTrue("High tier stays faster than 4K Ultra", highW <= 2048)
-        assertTrue("Performance tier stays lightweight", perfW <= 1440)
-        assertTrue("Cache schema bumped for 4K Ultra artifacts", OrbeCacheManager.CURRENT_SCHEMA_VERSION >= 7)
+        assertTrue("High tier stays faster than 4K Ultra", highW in 2048..2560)
+        assertTrue("Medium tier sits cleanly between Low and High", medW in 1600..2048)
+        assertTrue("Low tier stays lightweight", lowW <= 1440)
+        assertTrue("Cache schema bumped for Stage 7 HD & relief artifacts", OrbeCacheManager.CURRENT_SCHEMA_VERSION >= 8)
     }
 
     private fun assertPopulationInvariants(pop: PopulationState, id: String) {

@@ -74,184 +74,14 @@ private enum class GesturePhase {
     PINCH_LOCKED
 }
 
-private class PlacedLabel(
-    var text: String = "",
-    var sx: Float = 0f,
-    var baselineY: Float = 0f,
-    var textSize: Float = 12f,
-    var isChosen: Boolean = false
-)
-
-/**
- * Reusable zero-allocation cache for dynamic label placement.
- * During active panning at constant zoom, shifts existing labels by simple screen-delta
- * translation in O(N) with zero collision recalculations; performs full placement when zoom
- * changes, drift exceeds threshold, or the camera settles.
- */
-private class LabelLayoutCache {
-    val placed = ArrayList<PlacedLabel>(144)
-    var count: Int = 0
-    private val boxes = ArrayList<RectF>(144)
-
-    var lastCamX = Float.NaN
-    var lastCamY = Float.NaN
-    var layoutCamX = Float.NaN
-    var layoutCamY = Float.NaN
-    var lastCamZoom = Float.NaN
-    var lastW = 0f
-    var lastH = 0f
-    var lastSelectedId: String? = null
-    var lastDoc: WorldMapDocument? = null
-
-    fun ensureUpToDate(
-        doc: WorldMapDocument,
-        camX: Float,
-        camY: Float,
-        camZoom: Float,
-        w: Float,
-        h: Float,
-        density: Float,
-        selectedCountryId: String?,
-        visibleWorld: WorldRect,
-        isCameraMoving: Boolean
-    ) {
-        val sameContext = lastDoc === doc &&
-            lastSelectedId == selectedCountryId &&
-            lastW == w &&
-            lastH == h &&
-            abs(lastCamZoom - camZoom) < 0.0001f
-
-        if (sameContext) {
-            if (abs(lastCamX - camX) < 0.15f && abs(lastCamY - camY) < 0.15f) {
-                // If stationary after a fast-pan shift, refresh once so newly entered labels appear
-                val settledDriftPx = hypot((camX - layoutCamX) * camZoom, (camY - layoutCamY) * camZoom)
-                if (isCameraMoving || settledDriftPx < 24f * density) {
-                    return
-                }
-            } else {
-                val driftPx = hypot((camX - layoutCamX) * camZoom, (camY - layoutCamY) * camZoom)
-                val maxFastPanDrift = if (isCameraMoving) 160f * density else 24f * density
-                if (driftPx < maxFastPanDrift) {
-                    val shiftX = (lastCamX - camX) * camZoom
-                    val shiftY = (lastCamY - camY) * camZoom
-                    for (i in 0 until count) {
-                        val slot = placed[i]
-                        slot.sx += shiftX
-                        slot.baselineY += shiftY
-                    }
-                    lastCamX = camX
-                    lastCamY = camY
-                    return
-                }
-            }
-        }
-
-        lastDoc = doc
-        lastSelectedId = selectedCountryId
-        lastW = w
-        lastH = h
-        lastCamX = camX
-        lastCamY = camY
-        layoutCamX = camX
-        layoutCamY = camY
-        lastCamZoom = camZoom
-
-        count = 0
-        var boxCount = 0
-
-        val maxPx = 14.2f * density
-        val minPx = 8.8f * density
-        val chosenMinPx = 12.5f * density
-        val fillFactor = 0.78f
-        val halfW = w * 0.5f
-        val halfH = h * 0.5f
-
-        fun tryPlace(country: Country, chosen: Boolean): Boolean {
-            if (!visibleWorld.contains(country.labelX, country.labelY) &&
-                !country.bbox.intersects(visibleWorld)
-            ) return false
-
-            val sx = (country.labelX - camX) * camZoom + halfW
-            val sy = (country.labelY - camY) * camZoom + halfH
-            if (sx < -100f || sx > w + 100f || sy < -36f || sy > h + 36f) return false
-
-            val unitW = country.labelUnitWidth
-            var px = maxPx
-            if (country.fitw > 0f) {
-                val worldFit = country.fitw * fillFactor / unitW
-                px = min(maxPx, worldFit * camZoom)
-            }
-            if (px < minPx && !chosen) return false
-            px = max(px, minPx)
-            if (chosen) px = max(px, chosenMinPx)
-
-            val textW = unitW * px
-            val left = sx - textW * 0.60f
-            val top = sy - px * 0.78f
-            val right = sx + textW * 0.60f
-            val bottom = sy + px * 0.78f
-
-            if (!chosen) {
-                for (i in 0 until boxCount) {
-                    val other = boxes[i]
-                    if (other.left < right && other.right > left && other.top < bottom && other.bottom > top) {
-                        return false
-                    }
-                }
-            }
-
-            if (boxCount < boxes.size) {
-                boxes[boxCount].set(left, top, right, bottom)
-            } else {
-                boxes.add(RectF(left, top, right, bottom))
-            }
-            boxCount++
-
-            val slot = if (count < placed.size) {
-                placed[count]
-            } else {
-                PlacedLabel().also { placed.add(it) }
-            }
-            slot.text = country.name
-            slot.sx = sx
-            slot.baselineY = sy + px * 0.34f
-            slot.textSize = px
-            slot.isChosen = chosen
-            count++
-            return true
-        }
-
-        var selectedPlacedId: String? = null
-        if (selectedCountryId != null) {
-            val list = doc.labelsByArea
-            for (i in list.indices) {
-                val c = list[i]
-                if (c.id == selectedCountryId) {
-                    if (tryPlace(c, chosen = true)) {
-                        selectedPlacedId = c.id
-                    }
-                    break
-                }
-            }
-        }
-
-        val list = doc.labelsByArea
-        for (i in list.indices) {
-            val c = list[i]
-            if (c.id == selectedPlacedId) continue
-            tryPlace(c, chosen = false)
-            if (count >= 120) break
-        }
-    }
-}
-
 /**
  * High-performance ORBE strategy-map world surface (60-120 FPS zero-stutter pan):
- * 1. Animated deep-navy ocean with real bathymetry & fluid currents/swells (untouched)
- * 2. High-resolution pre-baked ARGB_8888 continents with baked coastline shadow, shoreline & borders
- * 3. Settled-camera 8x4 Regional HD Tiles (paused during pan/pinch/fling; stream only after stop)
+ * 1. Animated deep-navy ocean with real bathymetry & fluid currents/swells (preserved)
+ * 2. High-resolution pre-baked ARGB_8888 continents with refined low-profile relief, biome-matched
+ *    urban fabric at verified capitals/cities, and crisp pre-baked borders
+ * 3. Settled-camera 8x4 Regional HD Tiles for Medium/High (and deep-zoom Ultra when budget permits)
  * 4. Crisp luminous gold vector highlight strictly on the single selected country
- * 5. Fast-pan label translation + 12 Hz throttled geo readout + lifecycle-aware VSync loop
+ * 5. Strictly fixed screen-space country labels (never zoom-scaled) + discrete capital markers on zoom
  */
 @Composable
 fun WorldMapCanvas(
@@ -330,15 +160,9 @@ fun WorldMapCanvas(
     }
 
     var shaderTime by remember { mutableFloatStateOf(0f) }
-    var autoQualityLevel by remember { mutableIntStateOf(1) }
-    var ultraShaderAdaptiveLevel by remember { mutableIntStateOf(2) }
 
-    val effectiveQualityLevel = qualityMode.fixedLevel ?: autoQualityLevel
-    val oceanShaderQuality = if (qualityMode == QualityMode.ULTRA) {
-        ultraShaderAdaptiveLevel
-    } else {
-        effectiveQualityLevel
-    }
+    val effectiveQualityLevel = qualityMode.tier
+    val oceanShaderQuality = bakedTextures?.qualityTier ?: effectiveQualityLevel
 
     // AGSL animated texture-sampled ocean shader (API 33+)
     val oceanShader = remember {
@@ -354,17 +178,17 @@ fun WorldMapCanvas(
 
     // Bind BitmapShaders once when textures load/update (zero per-frame allocation)
     val oceanSurfaceShader = remember(baseTextures?.oceanSurface) {
-        baseTextures?.oceanSurface?.let {
+        baseTextures?.oceanSurface?.takeIf { !it.isRecycled }?.let {
             BitmapShader(it, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR)
         }
     }
     val bathymetryShader = remember(bakedTextures?.bathymetry) {
-        bakedTextures?.bathymetry?.let {
+        bakedTextures?.bathymetry?.takeIf { !it.isRecycled }?.let {
             BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         }
     }
     val cloudWispsShader = remember(baseTextures?.cloudWisps) {
-        baseTextures?.cloudWisps?.let {
+        baseTextures?.cloudWisps?.takeIf { !it.isRecycled }?.let {
             BitmapShader(it, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
         }
     }
@@ -380,7 +204,7 @@ fun WorldMapCanvas(
         }
     }
 
-    val labelCache = remember { LabelLayoutCache() }
+    val labelEngine = remember { ScreenSpaceLabelEngine() }
 
     val normalTypeface = remember { Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL) }
     val boldTypeface = remember { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
@@ -398,6 +222,7 @@ fun WorldMapCanvas(
     val shaderMatrix = remember { Matrix() }
     val worldDestRect = remember { RectF(0f, 0f, GeoMath.WORLD_W, GeoMath.WORLD_H) }
     val tileDestRect = remember { RectF() }
+    val selectedPillRect = remember { RectF() }
 
     val fillPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -405,10 +230,10 @@ fun WorldMapCanvas(
     val selectedWashPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color(0x4EE0B15A).toArgb()
+            color = Color(0x4AE0B15A).toArgb()
         }
     }
-    // Fallback border stroke used ONLY briefly before pre-baked global terrain bitmap finishes loading
+    // Fallback border stroke used ONLY briefly if baked bitmap is unavailable
     val fallbackBorderPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -437,14 +262,37 @@ fun WorldMapCanvas(
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeJoin = Paint.Join.ROUND
-            color = Color(0xC8071620).toArgb()
+            color = Color(0xCC071620).toArgb()
             textAlign = Paint.Align.CENTER
             typeface = normalTypeface
         }
     }
+    val selectedPillFillPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color(0xCE081B2C).toArgb()
+        }
+    }
+    val selectedPillBorderPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color(0xB8E0B15A).toArgb()
+        }
+    }
+    val capitalOuterPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    }
+    val capitalRingPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    }
+    val capitalCorePaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    }
 
-    val normalLabelColor = remember { Color(0xF4EEF4EF).toArgb() }
+    val normalLabelColor = remember { Color(0xF2EDF4EE).toArgb() }
     val selectedLabelColor = remember { Color(0xFFFFE7A8).toArgb() }
+    val capitalLabelColor = remember { Color(0xE8D8E3DC).toArgb() }
+    val selectedCapitalLabelColor = remember { Color(0xF5F2D289).toArgb() }
 
     val fallbackSeaBrush = remember {
         Brush.verticalGradient(
@@ -460,13 +308,8 @@ fun WorldMapCanvas(
     LaunchedEffect(isAppResumed) {
         if (!isAppResumed) return@LaunchedEffect
         var prevNanos = 0L
-        var slowAccum = 0f
-        var fastAccum = 0f
-        var ultraSlowAccum = 0f
-        var ultraFastAccum = 0f
         var sampleAccumSec = 0f
         var sampleFrames = 0
-        var smoothFps = latestRefreshHz.coerceAtLeast(60f)
 
         while (isAppResumed) {
             withFrameNanos { now ->
@@ -482,55 +325,10 @@ fun WorldMapCanvas(
                 sampleFrames++
 
                 val displayHz = latestRefreshHz.coerceAtLeast(60f)
-                // Unlocked unlimited FPS measurement (no 60 FPS or artificial ceiling cap)
-                val instantFps = (1f / rawDt).coerceAtLeast(1f)
-                smoothFps = smoothFps * 0.92f + instantFps * 0.08f
-
-                when (latestQualityMode) {
-                    QualityMode.AUTO -> {
-                        // Stable hysteresis avoids rapid preset oscillation
-                        if (smoothFps < displayHz * 0.64f) {
-                            fastAccum = 0f
-                            slowAccum += rawDt
-                            if (slowAccum >= 2.5f && autoQualityLevel > 0) {
-                                slowAccum = 0f
-                                autoQualityLevel -= 1
-                            }
-                        } else if (smoothFps >= displayHz * 0.92f) {
-                            slowAccum = 0f
-                            fastAccum += rawDt
-                            if (fastAccum >= 6.0f && autoQualityLevel < 2) {
-                                fastAccum = 0f
-                                autoQualityLevel += 1
-                            }
-                        } else {
-                            slowAccum = 0f
-                            fastAccum = 0f
-                        }
-                        ultraShaderAdaptiveLevel = 2
-                    }
-                    QualityMode.ULTRA -> {
-                        // Ultra locks full-world Ultra HD 4K terrain & full water shader without downgrading
-                        ultraShaderAdaptiveLevel = 2
-                        slowAccum = 0f
-                        fastAccum = 0f
-                        ultraSlowAccum = 0f
-                        ultraFastAccum = 0f
-                    }
-                    else -> {
-                        slowAccum = 0f
-                        fastAccum = 0f
-                        ultraSlowAccum = 0f
-                        ultraFastAccum = 0f
-                        ultraShaderAdaptiveLevel = 2
-                    }
-                }
-
                 if (sampleAccumSec >= 0.25f) {
-                    // Report uncapped measured FPS (unlimited above 60 FPS)
                     val avgFps = (sampleFrames / sampleAccumSec).coerceAtLeast(1f)
                     val avgMs = (sampleAccumSec / sampleFrames) * 1000f
-                    val activeQ = latestQualityMode.fixedLevel ?: autoQualityLevel
+                    val activeQ = latestQualityMode.tier
                     latestOnTelemetry(avgFps.roundToInt(), avgMs, displayHz.roundToInt(), activeQ)
                     sampleAccumSec = 0f
                     sampleFrames = 0
@@ -731,15 +529,15 @@ fun WorldMapCanvas(
         target.scale(camZoom, camZoom)
         target.translate(-camX, -camY)
 
-        // 1) High-res pre-baked ARGB_8888 continents (already includes coastline shadow, shoreline & borders!)
+        // 1) High-res pre-baked ARGB_8888 continents (already includes coastline shadow, shoreline, urban fabric & borders)
         val baked = bakedTextures
         val terrainBmp = baked?.terrainRelief
         if (terrainBmp != null && !terrainBmp.isRecycled) {
             target.drawBitmap(terrainBmp, null, worldDestRect, bitmapDrawPaint)
 
-            // When Ultra HD 4K global map is active, the entire world is already Ultra HD at once (no tile popping!)
-            val isFullUltra4kActive = baked.qualityTier >= 2 && terrainBmp.width >= 3840
-            if (!isFullUltra4kActive && zoomRel >= 2.20f && regionalTileManager != null) {
+            // Regional HD close-zoom tiles for Medium/High (and ultra-close zoom on Ultra)
+            val tileMinZoom = if (baked.qualityTier >= WorldTextureBaker.TIER_ULTRA) 3.20f else 2.20f
+            if (baked.qualityTier >= WorldTextureBaker.TIER_MEDIUM && zoomRel >= tileMinZoom && regionalTileManager != null) {
                 val cols = WorldTextureBaker.TILE_GRID_COLS
                 val rows = WorldTextureBaker.TILE_GRID_ROWS
                 val tileW = doc.width / cols
@@ -1153,9 +951,13 @@ fun WorldMapCanvas(
         }
 
         // 3) Drastically reduced atmospheric veil ONLY at wide global zoom (keeps ocean crystal clean)
-        if (cloudWispsShader != null && effectiveQualityLevel >= 1 && zoomRel < 1.38f) {
+        if (cloudWispsShader != null && oceanShaderQuality >= WorldTextureBaker.TIER_MEDIUM && zoomRel < 1.38f) {
             val fade = (1f - ((zoomRel - 0.96f) / 0.42f).coerceIn(0f, 1f))
-            val maxAlpha = if (effectiveQualityLevel >= 2) 11 else 8
+            val maxAlpha = when {
+                oceanShaderQuality >= WorldTextureBaker.TIER_ULTRA -> 10
+                oceanShaderQuality >= WorldTextureBaker.TIER_HIGH -> 8
+                else -> 6
+            }
             val cloudAlpha = (fade * maxAlpha).toInt()
             if (cloudAlpha > 1) {
                 drawIntoCanvas { canvas ->
@@ -1174,12 +976,13 @@ fun WorldMapCanvas(
             }
         }
 
-        // 4) Zero-allocation cached country labels (fast delta-translated during pan!)
-        labelCache.ensureUpToDate(
+        // 4) Fixed screen-space country labels (NEVER scaled with zoom) + discrete zoom-revealed capitals
+        labelEngine.ensureUpToDate(
             doc = doc,
             camX = camX,
             camY = camY,
             camZoom = camZoom,
+            zoomRel = zoomRel,
             w = w,
             h = h,
             density = density,
@@ -1189,21 +992,88 @@ fun WorldMapCanvas(
         )
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
-            val total = labelCache.count
-            val items = labelCache.placed
+
+            // 4a) Discrete verified capital markers (hidden at global zoom; smooth fade-in on close zoom)
+            val capTotal = labelEngine.capitalCount
+            val caps = labelEngine.placedCapitals
+            val capTextSize = ScreenSpaceLabelEngine.fixedCapitalLabelPx(density)
+            for (i in 0 until capTotal) {
+                val cap = caps[i]
+                val a255 = (cap.alpha * 255f).roundToInt().coerceIn(0, 255)
+                if (a255 <= 4) continue
+
+                val outerR = (if (cap.isSelectedCountry) 4.2f else 3.0f) * density
+                val coreR = (if (cap.isSelectedCountry) 1.8f else 1.3f) * density
+
+                capitalOuterPaint.color = ((a255 * 190 / 255) shl 24) or 0x00071722
+                native.drawCircle(cap.sx, cap.sy, outerR + 0.8f * density, capitalOuterPaint)
+
+                capitalRingPaint.strokeWidth = (if (cap.isSelectedCountry) 1.25f else 0.95f) * density
+                capitalRingPaint.color = (a255 shl 24) or (if (cap.isSelectedCountry) 0x00F0C56E else 0x00DCE6DF)
+                native.drawCircle(cap.sx, cap.sy, outerR, capitalRingPaint)
+
+                capitalCorePaint.color = (a255 shl 24) or (if (cap.isSelectedCountry) 0x00FFE8AA else 0x00F5F8F4)
+                native.drawCircle(cap.sx, cap.sy, coreR, capitalCorePaint)
+
+                if (cap.showName) {
+                    labelHaloPaint.textSize = capTextSize
+                    labelHaloPaint.typeface = normalTypeface
+                    labelHaloPaint.strokeWidth = max(1.8f, capTextSize * 0.16f)
+                    labelHaloPaint.alpha = (a255 * 205) / 255
+
+                    labelFillPaint.textSize = capTextSize
+                    labelFillPaint.typeface = normalTypeface
+                    labelFillPaint.color = if (cap.isSelectedCountry) selectedCapitalLabelColor else capitalLabelColor
+                    labelFillPaint.alpha = a255
+
+                    native.drawText(cap.capitalName, cap.sx, cap.nameBaselineY, labelHaloPaint)
+                    native.drawText(cap.capitalName, cap.sx, cap.nameBaselineY, labelFillPaint)
+                }
+            }
+
+            // Reset alpha after capital markers
+            labelHaloPaint.alpha = 204
+            labelFillPaint.alpha = 255
+
+            // 4b) Non-selected country labels first (fixed constant screen-space dp)
+            val total = labelEngine.labelCount
+            val items = labelEngine.placedLabels
+            var selectedSlot: PlacedCountryLabel? = null
             for (i in 0 until total) {
                 val item = items[i]
-                val tf = if (item.isChosen) boldTypeface else normalTypeface
-                labelHaloPaint.textSize = item.textSize
-                labelHaloPaint.typeface = tf
-                labelHaloPaint.strokeWidth = max(2.0f, item.textSize * 0.15f)
+                if (item.isSelected) {
+                    selectedSlot = item
+                    continue
+                }
+                labelHaloPaint.textSize = item.textSizePx
+                labelHaloPaint.typeface = normalTypeface
+                labelHaloPaint.strokeWidth = max(2.0f, item.textSizePx * 0.16f)
 
-                labelFillPaint.textSize = item.textSize
-                labelFillPaint.typeface = tf
-                labelFillPaint.color = if (item.isChosen) selectedLabelColor else normalLabelColor
+                labelFillPaint.textSize = item.textSizePx
+                labelFillPaint.typeface = normalTypeface
+                labelFillPaint.color = normalLabelColor
 
                 native.drawText(item.text, item.sx, item.baselineY, labelHaloPaint)
                 native.drawText(item.text, item.sx, item.baselineY, labelFillPaint)
+            }
+
+            // 4c) Selected country fixed screen-space HUD-safe badge on top (never clipped or zoom-scaled)
+            if (selectedSlot != null) {
+                val pillRadius = 8f * density
+                selectedPillRect.set(
+                    selectedSlot.sx - selectedSlot.boxHalfW,
+                    selectedSlot.sy - selectedSlot.boxHalfH,
+                    selectedSlot.sx + selectedSlot.boxHalfW,
+                    selectedSlot.sy + selectedSlot.boxHalfH
+                )
+                native.drawRoundRect(selectedPillRect, pillRadius, pillRadius, selectedPillFillPaint)
+                selectedPillBorderPaint.strokeWidth = 1.05f * density
+                native.drawRoundRect(selectedPillRect, pillRadius, pillRadius, selectedPillBorderPaint)
+
+                labelFillPaint.textSize = selectedSlot.textSizePx
+                labelFillPaint.typeface = boldTypeface
+                labelFillPaint.color = selectedLabelColor
+                native.drawText(selectedSlot.text, selectedSlot.sx, selectedSlot.baselineY, labelFillPaint)
             }
         }
     }

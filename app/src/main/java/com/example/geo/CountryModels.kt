@@ -51,7 +51,8 @@ data class Country(
     val selectedColor: Color,
     val hoverColor: Color,
     val fillPath: Path,
-    val strokePath: Path
+    val strokePath: Path,
+    val capitalCoord: ProjectedUrbanCenter? = null
 )
 
 /**
@@ -83,5 +84,6 @@ data class WorldMapDocument(
     val borderTiles: List<BorderTile>,
     val allLandPath: Path,
     val catalog: List<CatalogRow>,
-    val isFullNaturalEarth: Boolean
+    val isFullNaturalEarth: Boolean,
+    val urbanCenters: List<ProjectedUrbanCenter> = emptyList()
 )

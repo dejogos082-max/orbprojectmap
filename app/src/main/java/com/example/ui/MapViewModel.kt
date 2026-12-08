@@ -1,7 +1,9 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,6 +21,8 @@ import com.example.geo.WorldMapRepository
 import com.example.geo.WorldRect
 import com.example.graphics.BakedWorldTextures
 import com.example.graphics.BaseMapTextures
+import com.example.graphics.CountryIntegrityReport
+import com.example.graphics.MapAssetCoordinator
 import com.example.graphics.RegionalTileManager
 import com.example.graphics.WorldTextureBaker
 import com.example.simulation.AutosaveBadgeState
@@ -30,9 +34,9 @@ import com.example.simulation.SaveLoadResult
 import com.example.simulation.SaveRecoveryNotice
 import com.example.simulation.SimSpeed
 import com.example.simulation.SimulationEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,13 +44,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
-enum class QualityMode(val fixedLevel: Int?) {
-    AUTO(null),
-    ULTRA(2),
-    HIGH(1),
-    PERFORMANCE(0)
+enum class QualityMode(val tier: Int) {
+    LOW(WorldTextureBaker.TIER_LOW),
+    MEDIUM(WorldTextureBaker.TIER_MEDIUM),
+    HIGH(WorldTextureBaker.TIER_HIGH),
+    ULTRA(WorldTextureBaker.TIER_ULTRA);
+
+    companion object {
+        fun fromTier(tier: Int): QualityMode = entries.firstOrNull { it.tier == tier } ?: HIGH
+    }
 }
 
 data class FlyToRequest(
@@ -69,17 +78,18 @@ data class PerformanceTelemetry(
     val fps: Int = 60,
     val frameMs: Float = 16.6f,
     val refreshHz: Int = 60,
-    val activeQualityLevel: Int = 1
+    val activeQualityLevel: Int = WorldTextureBaker.TIER_HIGH
 )
 
 /**
  * Honest task-driven startup state.
- * - On valid warm cache: showLoadingOverlay stays false for near-instant map entry.
- * - On cold first launch or cache rebuild: displays exact progress per real completed stage.
+ * Remains visible until ALL essential map resources (geometry, verified capitals, HD base
+ * textures, bathymetry, global terrain for the active quality tier, and country integrity
+ * validation) are ready, preventing any country from rendering invisible on launch.
  */
 data class StartupState(
     val isReady: Boolean = false,
-    val showLoadingOverlay: Boolean = false,
+    val showLoadingOverlay: Boolean = true,
     val progress: Float = 0f,
     @StringRes val stageResId: Int = R.string.startup_stage_memory,
     val detailNote: String = "",
@@ -99,8 +109,9 @@ data class MapUiState(
     val searchQuery: String = "",
     val searchResults: List<CatalogRow> = emptyList(),
     val isLoadingFullMap: Boolean = false,
-    val isBakingUltraMap: Boolean = false,
-    val qualityMode: QualityMode = QualityMode.AUTO,
+    val isSwitchingQuality: Boolean = false,
+    val qualitySwitchNote: String = "",
+    val qualityMode: QualityMode = QualityMode.HIGH,
     val flyToRequest: FlyToRequest? = null,
     val resetViewToken: Long = 0L,
     val zoomStepRequest: ZoomStepRequest? = null,
@@ -111,13 +122,21 @@ data class MapUiState(
 
 class MapViewModel(application: Application) : AndroidViewModel(application) {
 
+    companion object {
+        private const val TAG = "MapViewModel"
+        private const val GRAPHICS_PREFS = "orbe_graphics_prefs"
+        private const val KEY_QUALITY_TIER = "quality_tier_v7"
+    }
+
     private val appContext = application.applicationContext
+    private val graphicsPrefs = appContext.getSharedPreferences(GRAPHICS_PREFS, Context.MODE_PRIVATE)
     private val repository = WorldMapRepository(appContext)
     val cacheManager = OrbeCacheManager(appContext)
+    val assetCoordinator = MapAssetCoordinator(appContext, cacheManager)
     private var memoryBudget = cacheManager.estimateMemoryBudget()
     val regionalTileManager = RegionalTileManager(cacheManager, viewModelScope, memoryBudget)
 
-    // Stage 1, 2 & 2.5 core subsystems (decoupled from graphic texture cache)
+    // Stage 1..6 + Diplomacy core subsystems (preserved untouched)
     val saveGameRepository = SaveGameRepository(appContext)
     val reliefAtlasRepository = ReliefAtlasRepository()
     val simulationEngine = SimulationEngine(
@@ -138,13 +157,17 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val _decisionFeedback = MutableStateFlow<PresidentialDecisionFeedback?>(null)
     val decisionFeedback: StateFlow<PresidentialDecisionFeedback?> = _decisionFeedback.asStateFlow()
 
-    private val _uiState = MutableStateFlow(MapUiState())
+    private val initialSavedQuality = loadSavedQualityMode()
+
+    private val _uiState = MutableStateFlow(MapUiState(qualityMode = initialSavedQuality))
     val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
 
     private val _geoFlow = MutableStateFlow(GeoReadout())
     val geoFlow: StateFlow<GeoReadout> = _geoFlow.asStateFlow()
 
-    private val _telemetryFlow = MutableStateFlow(PerformanceTelemetry())
+    private val _telemetryFlow = MutableStateFlow(
+        PerformanceTelemetry(activeQualityLevel = initialSavedQuality.tier)
+    )
     val telemetryFlow: StateFlow<PerformanceTelemetry> = _telemetryFlow.asStateFlow()
 
     private var requestCounter = 0L
@@ -163,8 +186,23 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        initJob?.cancel()
+        bakeJob?.cancel()
+        autosaveJob?.cancel()
+        feedbackClearJob?.cancel()
         simulationEngine.stopClock()
+        regionalTileManager.clearRamCache()
+        assetCoordinator.releaseAll()
         super.onCleared()
+    }
+
+    private fun loadSavedQualityMode(): QualityMode {
+        val savedTier = graphicsPrefs.getInt(KEY_QUALITY_TIER, QualityMode.HIGH.tier)
+        return QualityMode.fromTier(savedTier)
+    }
+
+    private fun persistQualityMode(mode: QualityMode) {
+        graphicsPrefs.edit().putInt(KEY_QUALITY_TIER, mode.tier).apply()
     }
 
     fun initializeOrbe(forceRebuild: Boolean = false) {
@@ -173,117 +211,116 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
         initJob = viewModelScope.launch {
             val startMs = SystemClock.elapsedRealtime()
+            val generation = assetCoordinator.nextGeneration()
             try {
                 memoryBudget = cacheManager.estimateMemoryBudget()
-                val initialTier = _uiState.value.qualityMode.fixedLevel ?: 1
+                val targetQuality = _uiState.value.qualityMode
+                val targetTier = targetQuality.tier
 
-                // Load initial geo document (cached Natural Earth or built-in offline base)
-                val baseTexturesDeferred = async {
-                    _uiState.value.baseTextures ?: WorldTextureBaker.loadBaseTextures(appContext)
-                }
-                val initialDoc = repository.loadInitialDocument()
-                val fingerprint = WorldTextureBaker.computeDatasetFingerprint(initialDoc)
-
-                // Warm-cache fast path: skip full loading overlay if valid cache exists
-                val warmAvailable = !forceRebuild && cacheManager.hasValidWarmCache(fingerprint, initialTier)
-                lastWarmHit = warmAvailable
-
-                if (!warmAvailable) {
-                    updateStartup(
-                        showOverlay = true,
-                        progress = 0.14f,
-                        stageResId = R.string.startup_stage_memory,
-                        detailNote = "RAM ${memoryBudget.totalRamMb} MB · LRU ${memoryBudget.maxRegionalTilesInRam} tiles HD"
-                    )
-                }
+                // Always keep loading overlay visible until ALL countries + HD textures are verified ready
+                updateStartup(
+                    showOverlay = true,
+                    progress = 0.06f,
+                    stageResId = R.string.startup_stage_memory,
+                    detailNote = "RAM ${memoryBudget.totalRamMb} MB · Nível ${assetCoordinator.tierLabel(targetTier)}"
+                )
 
                 if (forceRebuild) {
                     regionalTileManager.clearRamCache()
-                    cacheManager.clearAllDerivedCache(fingerprint)
-                } else {
-                    cacheManager.prepareAndValidate(fingerprint)
                 }
 
-                val initialIndex = CountryIndex(initialDoc.countries)
-                if (!warmAvailable) {
-                    updateStartup(
-                        showOverlay = true,
-                        progress = 0.34f,
-                        stageResId = R.string.startup_stage_geo,
-                        detailNote = "${initialDoc.countries.size} territórios validados"
-                    )
+                // Step 1: Load geographic dataset (prefer complete Natural Earth before revealing scene)
+                updateStartup(
+                    showOverlay = true,
+                    progress = 0.14f,
+                    stageResId = R.string.startup_stage_geo,
+                    detailNote = "Carregando fronteiras e catálogo de capitais…"
+                )
+                var activeDoc = repository.loadInitialDocument()
+                if (!activeDoc.isFullNaturalEarth) {
+                    val fetchedFull = withTimeoutOrNull(6_500L) {
+                        repository.fetchFullNaturalEarthIfNeeded()
+                    }
+                    if (fetchedFull != null) {
+                        activeDoc = fetchedFull
+                    }
                 }
+                val activeIndex = CountryIndex(activeDoc.countries)
+                val fingerprint = WorldTextureBaker.computeDatasetFingerprint(activeDoc)
 
-                val baseTextures = baseTexturesDeferred.await()
-                if (!warmAvailable) {
-                    updateStartup(
-                        showOverlay = true,
-                        progress = 0.50f,
-                        stageResId = R.string.startup_stage_textures,
-                        detailNote = "Texturas mipmapped e shaders prontos"
-                    )
-                }
-
-                // Publish geo + base textures immediately
-                _uiState.update { state ->
-                    state.copy(
-                        document = initialDoc,
-                        index = initialIndex,
-                        baseTextures = baseTextures,
-                        isLoadingFullMap = !initialDoc.isFullNaturalEarth,
-                        searchResults = filterCatalog(initialDoc.catalog, state.searchQuery)
-                    )
-                }
-
-                // Bootstrap Stage 1+2 simulation + autosave restoration & Stage 2.5 relief atlas
-                bootstrapSimulationAndAtlas(initialDoc)
-
-                // Load cached bathymetry & global relief OR bake + save atomically
-                val baked = loadOrBakeGlobalTextures(
-                    doc = initialDoc,
-                    base = baseTextures,
-                    qualityTier = initialTier,
-                    fingerprint = fingerprint,
-                    reportStartupProgress = !warmAvailable
+                // Step 2: Coordinated HD asset & texture preload (Low / Medium / High / Ultra) + integrity check
+                val prepared = assetCoordinator.prepareMapBundle(
+                    doc = activeDoc,
+                    requestedQualityTier = targetTier,
+                    memoryBudget = memoryBudget,
+                    forceRebuild = forceRebuild,
+                    generation = generation,
+                    onProgress = { progress ->
+                        // Map real coordinator units (1..6) smoothly onto 0.22 .. 0.96 of startup progress
+                        val mapped = 0.22f + progress.fraction * 0.74f
+                        updateStartup(
+                            showOverlay = true,
+                            progress = mapped.coerceIn(0.22f, 0.96f),
+                            stageResId = progress.stage.stageResId,
+                            detailNote = progress.detailNote
+                        )
+                    }
                 )
 
-                regionalTileManager.updateContext(fingerprint, initialTier, memoryBudget)
+                // Step 3: Bootstrap simulation + autosave restoration & relief atlas
+                bootstrapSimulationAndAtlas(activeDoc)
+
+                regionalTileManager.updateContext(fingerprint, prepared.bakedTextures.qualityTier, memoryBudget)
+                lastWarmHit = prepared.isWarmHit
                 lastInitDurationMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
 
-                if (!warmAvailable) {
-                    updateStartup(
-                        showOverlay = true,
-                        progress = 1.0f,
-                        stageResId = R.string.startup_stage_ready,
-                        detailNote = "Pronto em ${lastInitDurationMs} ms"
-                    )
-                }
+                val diag = buildDiagnostics(prepared.integrityReport)
 
-                val diag = cacheManager.collectDiagnostics(
-                    isWarmHit = lastWarmHit,
-                    ramTilesLoaded = regionalTileManager.loadedTileCount,
-                    ramTilesMax = regionalTileManager.maxTilesInRam,
-                    lastInitMs = lastInitDurationMs
-                )
+                // Atomic release: publish complete geo + textures + diagnostics and dismiss loading overlay
                 _uiState.update { state ->
+                    val restoredSelection = state.selectedCountry?.let { prev ->
+                        activeIndex.byId(prev.id).takeIf { it >= 0 }?.let { activeDoc.countries[it] }
+                    }
                     state.copy(
-                        bakedTextures = baked,
+                        document = activeDoc,
+                        index = activeIndex,
+                        baseTextures = prepared.baseTextures,
+                        bakedTextures = prepared.bakedTextures,
+                        selectedCountry = restoredSelection,
+                        isLoadingFullMap = !activeDoc.isFullNaturalEarth,
+                        isSwitchingQuality = false,
+                        qualitySwitchNote = "",
+                        searchResults = filterCatalog(activeDoc.catalog, state.searchQuery),
                         startupState = StartupState(
                             isReady = true,
                             showLoadingOverlay = false,
                             progress = 1f,
-                            stageResId = R.string.startup_stage_ready
+                            stageResId = R.string.startup_stage_ready,
+                            detailNote = "${prepared.integrityReport.validCountries}/${prepared.integrityReport.totalCountries} países prontos"
                         ),
                         cacheDiagnostics = diag
                     )
                 }
 
-                // Background Natural Earth 1:110m upgrade if currently on offline base dataset
-                if (!initialDoc.isFullNaturalEarth) {
+                // If offline during initial 6.5s window, retry background Natural Earth upgrade safely & atomically
+                if (!activeDoc.isFullNaturalEarth) {
                     val fullDoc = repository.fetchFullNaturalEarthIfNeeded()
                     if (fullDoc != null) {
+                        val upgradeGen = assetCoordinator.nextGeneration()
+                        val fullTier = _uiState.value.qualityMode.tier
+                        val upgraded = assetCoordinator.prepareMapBundle(
+                            doc = fullDoc,
+                            requestedQualityTier = fullTier,
+                            memoryBudget = memoryBudget,
+                            forceRebuild = false,
+                            generation = upgradeGen
+                        )
                         val fullIndex = CountryIndex(fullDoc.countries)
                         val fullFp = WorldTextureBaker.computeDatasetFingerprint(fullDoc)
+                        regionalTileManager.updateContext(fullFp, upgraded.bakedTextures.qualityTier, memoryBudget)
+                        simulationEngine.syncCountriesWithDocument(fullDoc)
+                        rebuildReliefAtlasAsync(fullDoc)
+                        val upgradedDiag = buildDiagnostics(upgraded.integrityReport)
                         _uiState.update { state ->
                             val restoredSelection = state.selectedCountry?.let { prev ->
                                 fullIndex.byId(prev.id).takeIf { it >= 0 }?.let { fullDoc.countries[it] }
@@ -291,23 +328,21 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                             state.copy(
                                 document = fullDoc,
                                 index = fullIndex,
+                                baseTextures = upgraded.baseTextures,
+                                bakedTextures = upgraded.bakedTextures,
                                 selectedCountry = restoredSelection,
                                 isLoadingFullMap = false,
-                                searchResults = filterCatalog(fullDoc.catalog, state.searchQuery)
+                                searchResults = filterCatalog(fullDoc.catalog, state.searchQuery),
+                                cacheDiagnostics = upgradedDiag
                             )
                         }
-                        simulationEngine.syncCountriesWithDocument(fullDoc)
-                        rebuildReliefAtlasAsync(fullDoc)
-                        cacheManager.prepareAndValidate(fullFp)
-                        val targetTier = _uiState.value.qualityMode.fixedLevel
-                            ?: _telemetryFlow.value.activeQualityLevel
-                        scheduleTextureBake(fullDoc, baseTextures, targetTier)
                     } else {
                         _uiState.update { it.copy(isLoadingFullMap = false) }
                     }
                 }
             } catch (err: Throwable) {
-                if (err is kotlinx.coroutines.CancellationException) throw err
+                if (err is CancellationException) throw err
+                Log.e(TAG, "Map initialization failed", err)
                 _uiState.update { state ->
                     state.copy(
                         startupState = state.startupState.copy(
@@ -320,125 +355,108 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun loadOrBakeGlobalTextures(
+    /**
+     * Coordinated atomic quality-tier switch:
+     * Keeps the previous valid map rendering while preparing the target tier off the main thread,
+     * cancels superseded requests safely on rapid switching, validates country integrity, and swaps
+     * atomically only when ready.
+     */
+    private fun scheduleCoordinatedQualitySwitch(
         doc: WorldMapDocument,
-        base: BaseMapTextures,
-        qualityTier: Int,
-        fingerprint: String,
-        reportStartupProgress: Boolean
-    ): BakedWorldTextures {
-        val bathyKey = cacheManager.bathymetryKey()
-        val terrainKey = cacheManager.globalTerrainKey(qualityTier)
-
-        if (reportStartupProgress) {
-            updateStartup(
-                showOverlay = true,
-                progress = 0.62f,
-                stageResId = R.string.startup_stage_bathymetry,
-                detailNote = "Calculando plataformas costeiras reais"
-            )
-        }
-        var bathy = cacheManager.loadBitmap(bathyKey)
-        val bathyWasBaked = (bathy == null)
-        if (bathy == null) {
-            bathy = WorldTextureBaker.bakeGlobalBathymetry(doc)
-        }
-
-        if (reportStartupProgress) {
-            updateStartup(
-                showOverlay = true,
-                progress = 0.78f,
-                stageResId = R.string.startup_stage_terrain,
-                detailNote = "Relevo topográfico, biomas e Antártida"
-            )
-        }
-        var terrain = cacheManager.loadBitmap(terrainKey)
-        val terrainWasBaked = (terrain == null)
-        if (terrain == null) {
-            terrain = WorldTextureBaker.bakeGlobalTerrain(doc, base, qualityTier)
-        }
-
-        if (bathyWasBaked || terrainWasBaked) {
-            lastWarmHit = false
-            if (reportStartupProgress) {
-                updateStartup(
-                    showOverlay = true,
-                    progress = 0.92f,
-                    stageResId = R.string.startup_stage_saving,
-                    detailNote = "Escrita atômica e validação CRC32"
-                )
-            }
-            if (bathyWasBaked) {
-                cacheManager.saveBitmapAtomic(bathyKey, bathy, fingerprint)
-            }
-            if (terrainWasBaked) {
-                cacheManager.saveBitmapAtomic(terrainKey, terrain, fingerprint)
-            }
-        }
-
-        return BakedWorldTextures(
-            bathymetry = bathy,
-            terrainRelief = terrain,
-            qualityTier = qualityTier,
-            isFullDataset = doc.isFullNaturalEarth,
-            datasetFingerprint = fingerprint
-        )
-    }
-
-    private fun scheduleTextureBake(
-        doc: WorldMapDocument,
-        base: BaseMapTextures,
-        qualityTier: Int
+        targetMode: QualityMode
     ) {
+        val targetTier = targetMode.tier
         val fingerprint = WorldTextureBaker.computeDatasetFingerprint(doc)
         val current = _uiState.value.bakedTextures
         if (current != null &&
-            current.qualityTier == qualityTier &&
-            current.datasetFingerprint == fingerprint
+            current.qualityTier == targetTier &&
+            current.requestedQualityTier == targetTier &&
+            current.datasetFingerprint == fingerprint &&
+            !current.terrainRelief.isRecycled
         ) {
+            _uiState.update { it.copy(isSwitchingQuality = false, qualitySwitchNote = "") }
             return
         }
+
         bakeJob?.cancel()
-        val isUltraTarget = qualityTier >= 2
-        if (isUltraTarget) {
-            _uiState.update { it.copy(isBakingUltraMap = true) }
+        val generation = assetCoordinator.nextGeneration()
+        val label = assetCoordinator.tierLabel(targetTier)
+        _uiState.update {
+            it.copy(
+                isSwitchingQuality = true,
+                qualitySwitchNote = "Preparando $label…"
+            )
         }
+
         bakeJob = viewModelScope.launch {
             try {
-                val baked = loadOrBakeGlobalTextures(
+                val prepared = assetCoordinator.prepareMapBundle(
                     doc = doc,
-                    base = base,
-                    qualityTier = qualityTier,
-                    fingerprint = fingerprint,
-                    reportStartupProgress = false
+                    requestedQualityTier = targetTier,
+                    memoryBudget = memoryBudget,
+                    forceRebuild = false,
+                    generation = generation,
+                    onProgress = { progress ->
+                        if (assetCoordinator.currentGeneration() == generation) {
+                            val pct = (progress.fraction * 100f).toInt().coerceIn(0, 100)
+                            _uiState.update { state ->
+                                state.copy(
+                                    isSwitchingQuality = true,
+                                    qualitySwitchNote = "Preparando $label · $pct%"
+                                )
+                            }
+                        }
+                    }
                 )
-                if (isUltraTarget) {
-                    // Full-world Ultra HD 4K replaces regional tiles cleanly and frees tile RAM
-                    regionalTileManager.clearRamCache()
-                }
-                regionalTileManager.updateContext(fingerprint, qualityTier, memoryBudget)
-                val diag = cacheManager.collectDiagnostics(
-                    isWarmHit = lastWarmHit,
-                    ramTilesLoaded = regionalTileManager.loadedTileCount,
-                    ramTilesMax = regionalTileManager.maxTilesInRam,
-                    lastInitMs = lastInitDurationMs
-                )
+
+                // Only commit if this generation is still the latest requested switch
+                if (assetCoordinator.currentGeneration() != generation) return@launch
+
+                regionalTileManager.updateContext(fingerprint, prepared.bakedTextures.qualityTier, memoryBudget)
+                val diag = buildDiagnostics(prepared.integrityReport)
                 _uiState.update { state ->
-                    if (state.document === doc) {
+                    if (state.document === doc && assetCoordinator.currentGeneration() == generation) {
                         state.copy(
-                            bakedTextures = baked,
+                            baseTextures = prepared.baseTextures,
+                            bakedTextures = prepared.bakedTextures,
                             cacheDiagnostics = diag,
-                            isBakingUltraMap = false
+                            isSwitchingQuality = false,
+                            qualitySwitchNote = ""
                         )
                     } else {
-                        state.copy(isBakingUltraMap = false)
+                        state
                     }
                 }
-            } catch (err: Throwable) {
-                _uiState.update { it.copy(isBakingUltraMap = false) }
+            } catch (err: CancellationException) {
                 throw err
+            } catch (err: Throwable) {
+                Log.e(TAG, "Coordinated quality switch to $label failed; preserving active textures", err)
+                if (assetCoordinator.currentGeneration() == generation) {
+                    _uiState.update { it.copy(isSwitchingQuality = false, qualitySwitchNote = "") }
+                }
             }
         }
+    }
+
+    private fun buildDiagnostics(report: CountryIntegrityReport?): CacheDiagnostics {
+        val base = cacheManager.collectDiagnostics(
+            isWarmHit = lastWarmHit,
+            ramTilesLoaded = regionalTileManager.loadedTileCount,
+            ramTilesMax = regionalTileManager.maxTilesInRam,
+            lastInitMs = lastInitDurationMs
+        )
+        if (report == null) return base
+        return base.copy(
+            activeTextureResolution = if (report.textureWidth > 0 && report.textureHeight > 0) {
+                "${report.textureWidth}×${report.textureHeight}"
+            } else {
+                ""
+            },
+            validatedCountries = report.validCountries,
+            totalCountries = report.totalCountries,
+            fallbackActive = report.fallbackUsed,
+            fallbackReason = report.fallbackReasons.firstOrNull()
+        )
     }
 
     private fun updateStartup(
@@ -473,10 +491,6 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val doc = state.document ?: return
         val base = state.baseTextures ?: return
         val baked = state.bakedTextures ?: return
-        // In Ultra mode with full-world 4K texture ready, the entire planet is already Ultra HD at once
-        if (baked.qualityTier >= 2 && baked.terrainRelief.width >= 3840) {
-            return
-        }
         regionalTileManager.requestViewportTiles(
             visibleWorld = visibleWorld,
             zoomRel = zoomRel,
@@ -502,30 +516,23 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshDiagnosticsAsync() {
         viewModelScope.launch {
             val diag = withContext(Dispatchers.IO) {
-                cacheManager.collectDiagnostics(
-                    isWarmHit = lastWarmHit,
-                    ramTilesLoaded = regionalTileManager.loadedTileCount,
-                    ramTilesMax = regionalTileManager.maxTilesInRam,
-                    lastInitMs = lastInitDurationMs
-                )
+                buildDiagnostics(assetCoordinator.currentIntegrityReport())
             }
             _uiState.update { it.copy(cacheDiagnostics = diag) }
         }
     }
 
     fun onQualityModeSelected(mode: QualityMode) {
+        persistQualityMode(mode)
         _uiState.update { it.copy(qualityMode = mode) }
-        val state = _uiState.value
-        val doc = state.document ?: return
-        val base = state.baseTextures ?: return
-        val desiredTier = mode.fixedLevel ?: _telemetryFlow.value.activeQualityLevel
-        scheduleTextureBake(doc, base, desiredTier)
+        _telemetryFlow.update { it.copy(activeQualityLevel = mode.tier) }
+        val doc = _uiState.value.document ?: return
+        scheduleCoordinatedQualitySwitch(doc, mode)
     }
 
     fun onTelemetryUpdated(fps: Int, frameMs: Float, refreshHz: Int, activeQualityLevel: Int) {
         val current = _telemetryFlow.value
-        val qualityChanged = current.activeQualityLevel != activeQualityLevel
-        if (!qualityChanged &&
+        if (current.activeQualityLevel == activeQualityLevel &&
             current.fps == fps &&
             current.refreshHz == refreshHz &&
             abs(current.frameMs - frameMs) < 0.1f
@@ -538,14 +545,6 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             refreshHz = refreshHz,
             activeQualityLevel = activeQualityLevel
         )
-        if (qualityChanged && _uiState.value.qualityMode == QualityMode.AUTO) {
-            val state = _uiState.value
-            val doc = state.document
-            val base = state.baseTextures
-            if (doc != null && base != null) {
-                scheduleTextureBake(doc, base, activeQualityLevel)
-            }
-        }
     }
 
     fun onSearchQueryChanged(query: String) {

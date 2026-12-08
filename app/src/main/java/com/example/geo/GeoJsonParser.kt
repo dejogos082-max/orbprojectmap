@@ -140,6 +140,18 @@ object GeoJsonParser {
             val fitw = if (chord > 4f) chord else focusBbox.width * 0.72f
             val unitWidth = (measurePaint.measureText(namePt) / 100f).coerceAtLeast(0.1f)
 
+            val verifiedCapital = CapitalCoordinatesCatalog.lookupCapital(id, capital)?.let { entry ->
+                CapitalCoordinatesCatalog.projectAndValidate(
+                    entry = entry,
+                    countryRings = rings,
+                    countryParts = parts,
+                    countryBbox = fullBbox,
+                    k = k,
+                    dx = dx,
+                    dy = dy
+                )
+            }
+
             countries.add(
                 Country(
                     id = id,
@@ -165,9 +177,27 @@ object GeoJsonParser {
                     selectedColor = GeoMath.landColor(id, lat, hot = false, selected = true),
                     hoverColor = GeoMath.landColor(id, lat, hot = true, selected = false),
                     fillPath = fillPath,
-                    strokePath = strokePath
+                    strokePath = strokePath,
+                    capitalCoord = verifiedCapital
                 )
             )
+        }
+
+        val urbanCenters = ArrayList<ProjectedUrbanCenter>(countries.size + 32)
+        for (c in countries) {
+            c.capitalCoord?.let { urbanCenters.add(it) }
+            val secondary = CapitalCoordinatesCatalog.lookupSecondaryMetros(c.id)
+            for (metro in secondary) {
+                CapitalCoordinatesCatalog.projectAndValidate(
+                    entry = metro,
+                    countryRings = c.rings,
+                    countryParts = c.parts,
+                    countryBbox = c.bbox,
+                    k = k,
+                    dx = dx,
+                    dy = dy
+                )?.let { urbanCenters.add(it) }
+            }
         }
 
         val labelsByArea = countries.sortedByDescending { it.area }
@@ -200,7 +230,8 @@ object GeoJsonParser {
             borderTiles = borderTiles,
             allLandPath = allLandPath,
             catalog = catalog,
-            isFullNaturalEarth = isFullDataset
+            isFullNaturalEarth = isFullDataset,
+            urbanCenters = urbanCenters
         )
     }
 
