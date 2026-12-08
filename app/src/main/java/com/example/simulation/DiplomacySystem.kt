@@ -193,9 +193,9 @@ class DiplomacySystem : SimTickSystem {
         private fun processMonth(state: GameState, raw: DiplomacyState, yearMonth: Int): DiplomacyState {
             val relations = LinkedHashMap(raw.relations)
             state.countries.values.forEach { country ->
-                country.trade.topPartners.forEach { partner ->
-                    if (partner.partnerId !in state.countries || partner.partnerId == country.countryId) return@forEach
-                    if (partner.totalVolume <= 0.0) return@forEach
+                country.trade.topPartners.forEach partnerLoop@ { partner ->
+                    if (partner.partnerId !in state.countries || partner.partnerId == country.countryId) return@partnerLoop
+                    if (partner.totalVolume <= 0.0) return@partnerLoop
                     val relation = relationFor(raw.copy(relations = relations), country.countryId, partner.partnerId)
                     val updated = relation.copy(
                         relationScore = safeIndex(relation.relationScore + 0.15, relation.relationScore),
