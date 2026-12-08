@@ -264,6 +264,7 @@ class MapAssetCoordinator(
         val fallbackReasons = ArrayList<String>(base.fallbackReasons)
         var resolvedTier = targetTier
         var terrain: Bitmap? = null
+        var heightMap: Bitmap? = null
         var terrainWasBaked = false
         var terrainFallbackUsed = false
 
@@ -275,16 +276,20 @@ class MapAssetCoordinator(
                 if (attemptTier in simulateTerrainFailureForTiers) {
                     throw OutOfMemoryError("Simulated HD allocation failure at tier $attemptTier")
                 }
-                val fromDisk = if (!forceRebuild) cacheManager.loadBitmap(tierKey) else null
+                // Fase 3A: o terreno com relevo no shader não é reaproveitado do cache (precisa do mapa de altura)
+                val shaderRelief = WorldTextureBaker.shaderReliefEnabled(attemptTier)
+                val fromDisk = if (!forceRebuild && !shaderRelief) cacheManager.loadBitmap(tierKey) else null
                 if (fromDisk != null && !fromDisk.isRecycled && fromDisk.width > 0 && fromDisk.height > 0) {
                     terrain = fromDisk
                     resolvedTier = attemptTier
                 } else {
-                    val bakedBmp = WorldTextureBaker.bakeGlobalTerrain(doc, base, attemptTier)
+                    val layers = WorldTextureBaker.bakeGlobalTerrainLayers(doc, base, attemptTier)
+                    val bakedBmp = layers.color
                     if (bakedBmp.isRecycled || bakedBmp.width <= 0 || bakedBmp.height <= 0) {
                         throw IllegalStateException("Baked terrain bitmap invalid for tier $attemptTier")
                     }
                     terrain = bakedBmp
+                    heightMap = layers.height
                     terrainWasBaked = true
                     resolvedTier = attemptTier
                 }
@@ -337,7 +342,8 @@ class MapAssetCoordinator(
             if (bathyWasBaked) {
                 cacheManager.saveBitmapAtomic(bathyKey, bathy, fingerprint)
             }
-            if (terrainWasBaked) {
+            // Terreno 3A (com heightMap) não é gravado no cache: a cor está sem sombra e não é reutilizável sozinha
+            if (terrainWasBaked && heightMap == null) {
                 cacheManager.saveBitmapAtomic(cacheManager.globalTerrainKey(resolvedTier), finalTerrain, fingerprint)
             }
         } else {
@@ -359,7 +365,8 @@ class MapAssetCoordinator(
             datasetFingerprint = fingerprint,
             requestedQualityTier = targetTier,
             isFallback = terrainFallbackUsed || base.fallbackReasons.isNotEmpty(),
-            fallbackReason = fallbackReasons.firstOrNull()
+            fallbackReason = fallbackReasons.firstOrNull(),
+            heightMap = heightMap
         )
 
         // Unit 6: Country integrity validation before releasing loading screen / atomic commit
