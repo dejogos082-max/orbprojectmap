@@ -164,11 +164,15 @@ object MapShaders {
     private const val TERRAIN_RELIEF_AGSL = """
         uniform shader color_tex;
         uniform shader height_tex;
+        uniform shader detail_tex;
+        uniform shader micro_tex;
         uniform float2 cam_pos;
         uniform float cam_zoom;
         uniform float2 view_size;
         uniform float2 world_size;
         uniform float2 tex_size;
+        uniform float2 det_size;
+        uniform float2 mic_size;
         uniform float shade_gain;
         uniform float slope_scale;
         uniform float crevice_gain;
@@ -177,38 +181,48 @@ object MapShaders {
         uniform float min_shade;
         uniform float max_shade;
 
-        float hash21(float2 p) {
-            return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
-        }
-
-        float valueNoise(float2 p) {
-            float2 i = floor(p);
-            float2 f = fract(p);
-            float2 u = f * f * (3.0 - 2.0 * f);
-            float a = hash21(i);
-            float b = hash21(i + float2(1.0, 0.0));
-            float c = hash21(i + float2(0.0, 1.0));
-            float d = hash21(i + float2(1.0, 1.0));
-            return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-        }
-
-        float fbm2(float2 p) {
-            float v = 0.0;
-            float a = 0.5;
-            for (int k = 0; k < 2; k++) {
-                v += a * valueNoise(p);
-                p = p * 2.03 + float2(1.7, 9.2);
-                a *= 0.5;
-            }
-            return v / 0.75;
-        }
-
         // Altura codificada em 16 bits (R,G); ver WorldTextureBaker.encodeHeight16
         float decodeHeight(float4 c) {
             return (c.r * 65280.0 + c.g * 255.0) / 65535.0;
         }
 
-        // Bilinear manual de altura: 4 amostras nos centros dos texels, depois interpolação
+        // Espelhamento igual ao sampleMirrorBilinear do bake (textura tileável sem emendas)
+        float mirrorIdx(float i, float size) {
+            float period = size * 2.0;
+            float m = mod(mod(i, period) + period, period);
+            return m < size ? m : period - 1.0 - m;
+        }
+
+        // Bilinear manual sobre o canal verde da textura de detalhe, com espelhamento
+        float detailGreen(float2 uv) {
+            float2 b = floor(uv);
+            float2 f = uv - b;
+            float x0 = mirrorIdx(b.x, det_size.x);
+            float x1 = mirrorIdx(b.x + 1.0, det_size.x);
+            float y0 = mirrorIdx(b.y, det_size.y);
+            float y1 = mirrorIdx(b.y + 1.0, det_size.y);
+            float g00 = detail_tex.eval(float2(x0, y0) + 0.5).g;
+            float g10 = detail_tex.eval(float2(x1, y0) + 0.5).g;
+            float g01 = detail_tex.eval(float2(x0, y1) + 0.5).g;
+            float g11 = detail_tex.eval(float2(x1, y1) + 0.5).g;
+            return mix(mix(g00, g10, f.x), mix(g01, g11, f.x), f.y);
+        }
+
+        float microGreen(float2 uv) {
+            float2 b = floor(uv);
+            float2 f = uv - b;
+            float x0 = mirrorIdx(b.x, mic_size.x);
+            float x1 = mirrorIdx(b.x + 1.0, mic_size.x);
+            float y0 = mirrorIdx(b.y, mic_size.y);
+            float y1 = mirrorIdx(b.y + 1.0, mic_size.y);
+            float g00 = micro_tex.eval(float2(x0, y0) + 0.5).g;
+            float g10 = micro_tex.eval(float2(x1, y0) + 0.5).g;
+            float g01 = micro_tex.eval(float2(x0, y1) + 0.5).g;
+            float g11 = micro_tex.eval(float2(x1, y1) + 0.5).g;
+            return mix(mix(g00, g10, f.x), mix(g01, g11, f.x), f.y);
+        }
+
+        // Bilinear manual de altura: 4 amostras nos centros dos texels
         float heightAt(float2 texel) {
             float2 lo = float2(0.5);
             float2 hi = tex_size - 0.5;
@@ -263,14 +277,14 @@ object MapShaders {
             float laplacian = clamp(hC - (hL + hR + hU + hD) * 0.25, -0.045, 0.045);
             float crevice = clamp(laplacian * crevice_gain, -0.055, 0.055);
 
-            // Detalhe procedural no lugar das texturas de detalhe do bake, atenuado com o zoom para não cintilar
-            float detailFade = smoothstep(0.3, 1.2, cam_zoom);
-            float microFade = smoothstep(1.5, 3.0, cam_zoom);
-            float detail = (fbm2(wpos * 0.9) - 0.5) * detailFade;
-            float micro = (fbm2(wpos * 3.1 + float2(19.0, 7.0)) - 0.5) * microFade;
+            // Detalhe e micro-relevo com as mesmas texturas e fórmulas do bake (Ultra, passagem global)
+            float s1 = detailGreen(float2(wpos.x * 0.72, wpos.y * 0.72));
+            float s2 = detailGreen(float2(wpos.x * 2.15 + 137.0, wpos.y * 2.15 + 71.0));
+            float detVal = s1 * 0.56 + s2 * 0.44;
+            float micro = microGreen(float2(wpos.x * 1.45 + 43.0, wpos.y * 1.45 + 89.0));
 
             float shadeDelta = (ndl - 0.68) * shade_gain + crevice
-                + detail * detail_weight + micro * micro_weight;
+                + (detVal - 0.5) * detail_weight + (micro - 0.5) * micro_weight;
             float shadeMul = clamp(1.0 + shadeDelta, min_shade, max_shade);
 
             float a = col.a;

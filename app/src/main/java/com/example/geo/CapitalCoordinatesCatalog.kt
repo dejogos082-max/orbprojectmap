@@ -321,7 +321,12 @@ object CapitalCoordinatesCatalog {
         if (!valid) return null
 
         // Convert geographic urban radius in degrees to world pixels (compact & subtle)
-        val radiusWorld = (entry.radiusDeg * 24f).coerceIn(5.5f, 16.5f)
+        // Capitais: mancha urbana maior e visível em zoom médio; metrópoles secundárias um pouco menores
+        val radiusWorld = if (entry.isCapital) {
+            (entry.radiusDeg * 40f).coerceIn(18f, 34f)
+        } else {
+            (entry.radiusDeg * 24f).coerceIn(9f, 20f)
+        }
         return ProjectedUrbanCenter(
             countryId = entry.countryId,
             namePt = entry.namePt,

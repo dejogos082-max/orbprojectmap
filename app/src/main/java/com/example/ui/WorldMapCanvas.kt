@@ -227,13 +227,18 @@ fun WorldMapCanvas(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MapShaders.createReliefShader() else null
     }
     val reliefPaint = remember { Paint() }
-    LaunchedEffect(reliefShader, bakedTextures) {
+    LaunchedEffect(reliefShader, bakedTextures, baseTextures) {
         val rs = reliefShader ?: return@LaunchedEffect
         val bt = bakedTextures ?: return@LaunchedEffect
+        val bs = baseTextures ?: return@LaunchedEffect
         val color = bt.terrainRelief.takeIf { !it.isRecycled } ?: return@LaunchedEffect
         val height = bt.heightMap?.takeIf { !it.isRecycled } ?: return@LaunchedEffect
+        val detail = bs.terrainDetail.takeIf { !it.isRecycled } ?: return@LaunchedEffect
+        val micro = bs.terrainMicro.takeIf { !it.isRecycled } ?: return@LaunchedEffect
         rs.setInputShader("color_tex", BitmapShader(color, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
         rs.setInputShader("height_tex", BitmapShader(height, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+        rs.setInputShader("detail_tex", BitmapShader(detail, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+        rs.setInputShader("micro_tex", BitmapShader(micro, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
     }
 
     val labelEngine = remember { ScreenSpaceLabelEngine() }
@@ -558,6 +563,11 @@ fun WorldMapCanvas(
         val rs = reliefShader ?: return
         val terrain = bakedTextures?.terrainRelief ?: return
         val calib = WorldTextureBaker.reliefCalibrationForTier(WorldTextureBaker.TIER_ULTRA, false)
+        val bs = baseTextures ?: return
+        val detailTex = bs.terrainDetail
+        val microTex = bs.terrainMicro
+        rs.setFloatUniform("det_size", detailTex.width.toFloat(), detailTex.height.toFloat())
+        rs.setFloatUniform("mic_size", microTex.width.toFloat(), microTex.height.toFloat())
         rs.setFloatUniform("cam_pos", camX, camY)
         rs.setFloatUniform("cam_zoom", camZoom)
         rs.setFloatUniform("view_size", w, h)
