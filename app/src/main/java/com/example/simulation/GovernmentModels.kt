@@ -257,6 +257,12 @@ data class GovernmentState(
     val approvalRating: Double = 58.0,
     /** Institutional stability index strictly bounded within [0.0, 100.0]. */
     val stability: Double = 64.0,
+    /** Stage 5 unified political state (single source of truth synced with approvalRating & stability). */
+    val political: PoliticalState = PoliticalState(
+        countryId = countryId,
+        approvalRating = approvalRating,
+        stability = stability
+    ),
     /** Cooldown remaining months keyed by stable policyId. */
     val policyCooldowns: Map<String, Int> = emptyMap(),
     val flags: Set<String> = emptySet(),

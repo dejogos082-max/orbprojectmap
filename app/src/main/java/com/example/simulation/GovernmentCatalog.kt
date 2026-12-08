@@ -199,13 +199,24 @@ object GovernmentCatalog {
 
     /**
      * Computes transparent, GDP-scaled upfront and monthly recurring costs in millions of OB$.
+     * When [political] is provided, applies Stage 5's bounded governance friction/bonus multiplier
+     * ([0.92x..1.25x], 1.00x in the neutral [48..72] governance band) to upfront implementation cost.
      */
-    fun quoteCosts(policy: PublicPolicyDefinition, economy: EconomyState): PolicyCostQuote {
+    fun quoteCosts(
+        policy: PublicPolicyDefinition,
+        economy: EconomyState,
+        political: PoliticalState? = null
+    ): PolicyCostQuote {
         val monthlyGdp = max(economy.gdp, EconomyConfig.MIN_GDP_MILLIONS) / 12.0
+        val upfrontMult = if (political != null) {
+            PoliticalSystem.computeGovernanceModifiers(political).policyUpfrontCostMultiplier
+        } else {
+            1.0
+        }
         val upfront = if (policy.upfrontCostGdpMonthShare <= 0.0) {
             0.0
         } else {
-            max(policy.upfrontCostFloorMillions, monthlyGdp * policy.upfrontCostGdpMonthShare)
+            max(policy.upfrontCostFloorMillions, monthlyGdp * policy.upfrontCostGdpMonthShare) * upfrontMult
         }
         val recurring = if (policy.recurringCostGdpMonthShare <= 0.0) {
             0.0
@@ -228,7 +239,7 @@ object GovernmentCatalog {
     ): PolicyValidationResult {
         val gov = country.government
         val econ = country.economy
-        val quote = quoteCosts(policy, econ)
+        val quote = quoteCosts(policy, econ, gov.political)
         val reasons = ArrayList<String>(4)
 
         if (!country.isPlayerCountry) {

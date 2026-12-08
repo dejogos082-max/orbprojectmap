@@ -371,16 +371,21 @@ object WorldTextureBaker {
         bakeBathymetryInternal(doc, 768, 400)
     }
 
+    fun resolveGlobalTerrainDimensions(
+        qualityTier: Int,
+        maxHeapMb: Long = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
+    ): Pair<Int, Int> = when (qualityTier) {
+        2 -> if (maxHeapMb >= 384L) 4096 to 2133 else 3840 to 2000
+        1 -> 2048 to 1067
+        else -> 1440 to 750
+    }
+
     suspend fun bakeGlobalTerrain(
         doc: WorldMapDocument,
         base: BaseMapTextures,
         qualityTier: Int
     ): Bitmap = withContext(Dispatchers.Default) {
-        val (terrainW, terrainH) = when (qualityTier) {
-            2 -> 2400 to 1250
-            1 -> 2048 to 1067
-            else -> 1440 to 750
-        }
+        val (terrainW, terrainH) = resolveGlobalTerrainDimensions(qualityTier)
         bakeTerrainRegionInternal(
             doc = doc,
             base = base,
@@ -616,8 +621,8 @@ object WorldTextureBaker {
             }
         }
 
-        // Pass 2: Pronounced 3D Google Earth NW -> SE topographic hillshade + valley occlusion
-        val outPixels = IntArray(w * h)
+        // Pass 2: Pronounced 3D Google Earth NW -> SE topographic hillshade + valley occlusion (in-place into baseRgb to keep 4K peak RAM low)
+        val outPixels = baseRgb
         val slopeScale = if (highDetailPass) 7.4f else 6.4f
         for (y in 0 until h) {
             if ((y and 31) == 0) coroutineContext.ensureActive()
@@ -634,7 +639,7 @@ object WorldTextureBaker {
                     continue
                 }
 
-                val c = baseRgb[idx]
+                val c = outPixels[idx]
                 val xL = max(0, x - 1)
                 val xR = min(w - 1, x + 1)
                 val hC = heightBuf[idx]

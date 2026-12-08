@@ -235,6 +235,51 @@ class SaveGameRepository(private val context: Context) {
         put("flags", JSONArray(c.flags.toList()))
         put("economy", serializeEconomy(c.economy))
         put("government", serializeGovernment(c.government))
+        put("population_state", serializePopulation(c.populationState))
+    }
+
+    private fun serializePopulation(p: PopulationState): JSONObject = JSONObject().apply {
+        put("ver", p.populationVersion)
+        put("source", p.dataSource)
+        put("fallback", p.isScenarioFallbackPopulation)
+        put("total", p.totalPopulation)
+        put("growth", p.populationGrowthRate)
+        put("births", p.birthsPerPeriod)
+        put("deaths", p.deathsPerPeriod)
+        put("age_0_14", p.ageGroups.age0to14)
+        put("age_15_64", p.ageGroups.age15to64)
+        put("age_65_plus", p.ageGroups.age65Plus)
+        put("part", p.laborParticipationRate)
+        put("labor", p.laborForce)
+        put("emp", p.employedPopulation)
+        put("unemp", p.unemployedPopulation)
+        put("health", p.healthIndex)
+        put("edu", p.educationIndex)
+        put("living", p.livingStandardIndex)
+        put("poverty", p.povertyRate)
+        put("mig_en", p.migrationEnabled)
+        put("mig_bal", p.migrationBalance)
+        put("last_pop_ym", p.lastPopulationProcessedYearMonth)
+
+        val histArr = JSONArray()
+        val tail = if (p.history.size > PopulationConfig.MAX_HISTORY_MONTHS) {
+            p.history.takeLast(PopulationConfig.MAX_HISTORY_MONTHS)
+        } else {
+            p.history
+        }
+        for (h in tail) {
+            histArr.put(JSONObject().apply {
+                put("ym", h.yearMonth)
+                put("tot", h.totalPopulation)
+                put("b", h.births)
+                put("d", h.deaths)
+                put("m", h.migrationBalance)
+                put("u", h.unemploymentRate)
+                put("liv", h.livingStandardIndex)
+                put("pov", h.povertyRate)
+            })
+        }
+        put("history", histArr)
     }
 
     private fun serializeGovernment(g: GovernmentState): JSONObject = JSONObject().apply {
@@ -277,6 +322,58 @@ class SaveGameRepository(private val context: Context) {
             cdObj.put(pid, months)
         }
         put("cooldowns", cdObj)
+        put("political", serializePolitical(g.political))
+    }
+
+    private fun serializePolitical(p: PoliticalState): JSONObject = JSONObject().apply {
+        put("ver", p.politicalVersion)
+        put("origin", p.dataOrigin)
+        put("app", p.approvalRating)
+        put("stab", p.stability)
+        put("trust", p.governmentTrust)
+        put("legit", p.institutionalLegitimacy)
+        put("last_pol_ym", p.lastPoliticalProcessedYearMonth)
+        put("groups", JSONObject().apply {
+            put("w", p.groupApprovals.workers)
+            put("m", p.groupApprovals.middleClass)
+            put("p", p.groupApprovals.productiveSector)
+        })
+        put("trends", JSONObject().apply {
+            put("app", p.trends.approvalDelta)
+            put("stab", p.trends.stabilityDelta)
+            put("tr", p.trends.trustDelta)
+            put("leg", p.trends.legitimacyDelta)
+            put("w", p.trends.workersDelta)
+            put("m", p.trends.middleClassDelta)
+            put("p", p.trends.productiveSectorDelta)
+        })
+        val facArr = JSONArray()
+        for (f in p.recentFactors.take(PoliticalConfig.MAX_RECENT_FACTORS)) {
+            facArr.put(JSONObject().apply {
+                put("k", f.factorKey)
+                put("lbl", f.labelPt)
+                put("tgt", f.target.name)
+                put("imp", f.impact)
+                put("ym", f.yearMonth)
+            })
+        }
+        put("factors", facArr)
+
+        val histArr = JSONArray()
+        for (h in p.history.takeLast(PoliticalConfig.MAX_HISTORY_MONTHS)) {
+            histArr.put(JSONObject().apply {
+                put("ym", h.yearMonth)
+                put("app", h.approval)
+                put("stab", h.stability)
+                put("tr", h.trust)
+                put("leg", h.legitimacy)
+                put("ad", h.approvalDelta)
+                put("sd", h.stabilityDelta)
+                put("cause", h.primaryCausePt)
+                put("cimp", h.primaryCauseImpact)
+            })
+        }
+        put("history", histArr)
     }
 
     private fun serializeEconomy(e: EconomyState): JSONObject = JSONObject().apply {
@@ -392,29 +489,57 @@ class SaveGameRepository(private val context: Context) {
                 createMinimalFallbackEconomy(id, calendar.yearMonthKey)
             }
 
-            // Stage 1/2 -> Stage 3 migration: hydrate GovernmentState cleanly if absent or sanitize v3+
+            // Stage 1/2/3 -> Stage 4 migration: hydrate PopulationState first so Stage 5 political migration has full social data
+            val popObj = if (saveVersion >= 4) obj.optJSONObject("population_state") else null
+            val populationState = if (popObj != null) {
+                deserializePopulation(
+                    countryId = id,
+                    obj = popObj,
+                    fallbackTotal = pop ?: geoCountry?.pop?.takeIf { it > 0L } ?: 250_000L,
+                    fallbackLastYm = lastProcessedYm
+                )
+            } else if (geoCountry != null) {
+                PopulationSystem.createInitialPopulation(
+                    country = geoCountry,
+                    economy = economy,
+                    initialYearMonth = lastProcessedYm
+                )
+            } else {
+                PopulationSystem.createFallbackPopulation(
+                    countryId = id,
+                    existingPopulation = pop,
+                    economy = economy,
+                    initialYearMonth = lastProcessedYm
+                )
+            }
+
+            // Stage 1/2 -> Stage 3 & Stage 5 migration: hydrate GovernmentState + PoliticalState cleanly
             val govObj = if (saveVersion >= 3) obj.optJSONObject("government") else null
             val government = if (govObj != null) {
                 deserializeGovernment(
                     countryId = id,
                     obj = govObj,
                     economy = economy,
+                    population = populationState,
                     isPlayer = isPlayer,
-                    fallbackLastYm = lastProcessedYm
+                    fallbackLastYm = lastProcessedYm,
+                    saveVersion = saveVersion
                 )
             } else if (geoCountry != null) {
                 GovernmentSystem.createInitialGovernment(
                     country = geoCountry,
                     economy = economy,
                     isPlayer = isPlayer,
-                    initialYearMonth = lastProcessedYm
+                    initialYearMonth = lastProcessedYm,
+                    population = populationState
                 )
             } else {
                 GovernmentSystem.createFallbackGovernment(
                     countryId = id,
                     economy = economy,
                     isPlayer = isPlayer,
-                    initialYearMonth = lastProcessedYm
+                    initialYearMonth = lastProcessedYm,
+                    population = populationState
                 )
             }
 
@@ -422,11 +547,12 @@ class SaveGameRepository(private val context: Context) {
                 countryId = id,
                 displayName = name,
                 isPlayerCountry = isPlayer,
-                population = pop,
+                population = populationState.totalPopulation,
                 initialDataVersion = cDataVer,
                 flags = flags,
                 economy = economy,
-                government = government
+                government = government,
+                populationState = populationState
             )
         }
 
@@ -545,8 +671,10 @@ class SaveGameRepository(private val context: Context) {
         countryId: String,
         obj: JSONObject,
         economy: EconomyState,
+        population: PopulationState,
         isPlayer: Boolean,
-        fallbackLastYm: Int
+        fallbackLastYm: Int,
+        saveVersion: Int
     ): GovernmentState {
         val govType = GovernmentType.fromNameOrDefault(obj.optString("type", ""))
         val leaderTitle = obj.optString("leader_title", govType.defaultLeaderTitlePt)
@@ -617,6 +745,27 @@ class SaveGameRepository(private val context: Context) {
             }
         }
 
+        val polObj = if (saveVersion >= 5) obj.optJSONObject("political") else null
+        val political = if (polObj != null) {
+            deserializePolitical(
+                countryId = countryId,
+                obj = polObj,
+                fallbackApproval = approval,
+                fallbackStability = stability,
+                fallbackLastYm = maxOf(lastGovYm, fallbackLastYm)
+            )
+        } else {
+            // Automatic migration from v3/v4 -> v5: preserve saved approval & stability faithfully
+            PoliticalSystem.createInitialPoliticalState(
+                countryId = countryId,
+                baseApproval = approval,
+                baseStability = stability,
+                economy = economy,
+                population = population,
+                initialYearMonth = maxOf(lastGovYm, fallbackLastYm)
+            )
+        }
+
         val raw = GovernmentState(
             countryId = countryId,
             governmentType = govType,
@@ -625,8 +774,9 @@ class SaveGameRepository(private val context: Context) {
             isSimplifiedScenario = !isPlayer,
             ministries = ministries,
             activePolicies = activePolicies,
-            approvalRating = approval,
-            stability = stability,
+            approvalRating = political.approvalRating,
+            stability = political.stability,
+            political = political,
             policyCooldowns = cooldowns,
             flags = flags,
             lastGovernmentProcessedYearMonth = lastGovYm,
@@ -634,6 +784,186 @@ class SaveGameRepository(private val context: Context) {
             dataOrigin = obj.optString("origin", GovernmentConfig.DATA_ORIGIN)
         )
         return GovernmentSystem.sanitizeGovernment(raw, economy, isPlayer)
+    }
+
+    private fun deserializePolitical(
+        countryId: String,
+        obj: JSONObject,
+        fallbackApproval: Double,
+        fallbackStability: Double,
+        fallbackLastYm: Int
+    ): PoliticalState {
+        val app = finiteOr(obj.optDouble("app", fallbackApproval), fallbackApproval)
+            .coerceIn(PoliticalConfig.INDEX_MIN, PoliticalConfig.INDEX_MAX)
+        val stab = finiteOr(obj.optDouble("stab", fallbackStability), fallbackStability)
+            .coerceIn(PoliticalConfig.INDEX_MIN, PoliticalConfig.INDEX_MAX)
+        val trustDefault = (app * 0.55 + stab * 0.45).coerceIn(0.0, 100.0)
+        val trust = finiteOr(obj.optDouble("trust", trustDefault), trustDefault)
+            .coerceIn(PoliticalConfig.INDEX_MIN, PoliticalConfig.INDEX_MAX)
+        val legitDefault = (stab * 0.72 + trust * 0.28).coerceIn(0.0, 100.0)
+        val legit = finiteOr(obj.optDouble("legit", legitDefault), legitDefault)
+            .coerceIn(PoliticalConfig.INDEX_MIN, PoliticalConfig.INDEX_MAX)
+        val lastPolYm = obj.optInt("last_pol_ym", fallbackLastYm)
+
+        val grpObj = obj.optJSONObject("groups")
+        val groups = if (grpObj != null) {
+            SocialGroupApprovals(
+                workers = finiteOr(grpObj.optDouble("w", app), app),
+                middleClass = finiteOr(grpObj.optDouble("m", app), app),
+                productiveSector = finiteOr(grpObj.optDouble("p", app), app)
+            ).sanitized()
+        } else {
+            SocialGroupApprovals(app, app, app)
+        }
+
+        val trObj = obj.optJSONObject("trends")
+        val trends = if (trObj != null) {
+            PoliticalTrends(
+                approvalDelta = finiteOr(trObj.optDouble("app", 0.0), 0.0),
+                stabilityDelta = finiteOr(trObj.optDouble("stab", 0.0), 0.0),
+                trustDelta = finiteOr(trObj.optDouble("tr", 0.0), 0.0),
+                legitimacyDelta = finiteOr(trObj.optDouble("leg", 0.0), 0.0),
+                workersDelta = finiteOr(trObj.optDouble("w", 0.0), 0.0),
+                middleClassDelta = finiteOr(trObj.optDouble("m", 0.0), 0.0),
+                productiveSectorDelta = finiteOr(trObj.optDouble("p", 0.0), 0.0)
+            ).sanitized()
+        } else {
+            PoliticalTrends()
+        }
+
+        val factors = ArrayList<PoliticalFactorImpact>()
+        val facArr = obj.optJSONArray("factors")
+        if (facArr != null) {
+            for (i in 0 until facArr.length()) {
+                val f = facArr.optJSONObject(i) ?: continue
+                val lbl = f.optString("lbl", "").ifBlank { continue }
+                val imp = finiteOr(f.optDouble("imp", 0.0), 0.0)
+                factors.add(
+                    PoliticalFactorImpact(
+                        factorKey = f.optString("k", "factor_$i"),
+                        labelPt = lbl,
+                        target = PoliticalMetricTarget.fromNameOrDefault(f.optString("tgt", "")),
+                        impact = imp,
+                        yearMonth = f.optInt("ym", lastPolYm)
+                    )
+                )
+            }
+        }
+
+        val history = ArrayList<PoliticalHistoryEntry>()
+        val histArr = obj.optJSONArray("history")
+        if (histArr != null) {
+            for (i in 0 until histArr.length()) {
+                val h = histArr.optJSONObject(i) ?: continue
+                history.add(
+                    PoliticalHistoryEntry(
+                        yearMonth = h.optInt("ym", lastPolYm),
+                        approval = finiteOr(h.optDouble("app", app), app),
+                        stability = finiteOr(h.optDouble("stab", stab), stab),
+                        trust = finiteOr(h.optDouble("tr", trust), trust),
+                        legitimacy = finiteOr(h.optDouble("leg", legit), legit),
+                        approvalDelta = finiteOr(h.optDouble("ad", 0.0), 0.0),
+                        stabilityDelta = finiteOr(h.optDouble("sd", 0.0), 0.0),
+                        primaryCausePt = h.optString("cause", "Cenário político estável"),
+                        primaryCauseImpact = finiteOr(h.optDouble("cimp", 0.0), 0.0)
+                    )
+                )
+            }
+        }
+
+        val raw = PoliticalState(
+            countryId = countryId,
+            approvalRating = app,
+            stability = stab,
+            governmentTrust = trust,
+            institutionalLegitimacy = legit,
+            groupApprovals = groups,
+            trends = trends,
+            recentFactors = factors,
+            history = history,
+            lastPoliticalProcessedYearMonth = lastPolYm,
+            politicalVersion = obj.optInt("ver", PoliticalConfig.POLITICAL_VERSION),
+            dataOrigin = obj.optString("origin", PoliticalConfig.DATA_ORIGIN)
+        )
+        return PoliticalSystem.sanitizePolitical(raw, fallbackApproval, fallbackStability)
+    }
+
+    private fun deserializePopulation(
+        countryId: String,
+        obj: JSONObject,
+        fallbackTotal: Long,
+        fallbackLastYm: Int
+    ): PopulationState {
+        val total = obj.optLong("total", fallbackTotal).coerceAtLeast(0L)
+        val raw0 = obj.optLong("age_0_14", -1L)
+        val raw15 = obj.optLong("age_15_64", -1L)
+        val raw65 = obj.optLong("age_65_plus", -1L)
+        val ageGroups = if (raw0 >= 0L && raw15 >= 0L && raw65 >= 0L) {
+            AgeGroupDistribution.reconcile(raw0, raw15, raw65, total)
+        } else {
+            AgeGroupDistribution.fromShares(total, 0.24, 0.11)
+        }
+
+        val participation = finiteOr(obj.optDouble("part", 0.62), 0.62)
+            .coerceIn(PopulationConfig.MIN_PARTICIPATION_RATE, PopulationConfig.MAX_PARTICIPATION_RATE)
+        val laborForce = obj.optLong("labor", -1L).let { lf ->
+            if (lf >= 0L) lf.coerceIn(0L, ageGroups.age15to64)
+            else (ageGroups.age15to64 * participation).toLong().coerceIn(0L, ageGroups.age15to64)
+        }
+        val employed = obj.optLong("emp", -1L).let { e ->
+            if (e >= 0L) e.coerceIn(0L, laborForce)
+            else (laborForce * 0.92).toLong().coerceIn(0L, laborForce)
+        }
+        val unemployed = (laborForce - employed).coerceAtLeast(0L)
+        val empRate = if (laborForce > 0L) employed.toDouble() / laborForce.toDouble() else 0.0
+        val unempRate = if (laborForce > 0L) unemployed.toDouble() / laborForce.toDouble() else 0.0
+
+        val history = ArrayList<MonthlyPopulationRecord>()
+        val histArr = obj.optJSONArray("history")
+        if (histArr != null) {
+            for (i in 0 until histArr.length()) {
+                val h = histArr.optJSONObject(i) ?: continue
+                history.add(
+                    MonthlyPopulationRecord(
+                        yearMonth = h.optInt("ym", fallbackLastYm),
+                        totalPopulation = h.optLong("tot", total).coerceAtLeast(0L),
+                        births = h.optLong("b", 0L).coerceAtLeast(0L),
+                        deaths = h.optLong("d", 0L).coerceAtLeast(0L),
+                        migrationBalance = h.optLong("m", 0L),
+                        unemploymentRate = finiteOr(h.optDouble("u", unempRate), unempRate).coerceIn(0.0, 1.0),
+                        livingStandardIndex = finiteOr(h.optDouble("liv", 55.0), 55.0).coerceIn(0.0, 100.0),
+                        povertyRate = finiteOr(h.optDouble("pov", 20.0), 20.0).coerceIn(0.0, 100.0)
+                    )
+                )
+            }
+        }
+
+        val raw = PopulationState(
+            countryId = countryId,
+            totalPopulation = total,
+            populationGrowthRate = finiteOr(obj.optDouble("growth", 0.0), 0.0),
+            birthsPerPeriod = obj.optLong("births", 0L).coerceAtLeast(0L),
+            deathsPerPeriod = obj.optLong("deaths", 0L).coerceAtLeast(0L),
+            ageGroups = ageGroups,
+            laborParticipationRate = participation,
+            laborForce = laborForce,
+            employedPopulation = employed,
+            unemployedPopulation = unemployed,
+            employmentRate = empRate,
+            unemploymentRate = unempRate,
+            healthIndex = finiteOr(obj.optDouble("health", 55.0), 55.0),
+            educationIndex = finiteOr(obj.optDouble("edu", 55.0), 55.0),
+            livingStandardIndex = finiteOr(obj.optDouble("living", 55.0), 55.0),
+            povertyRate = finiteOr(obj.optDouble("poverty", 20.0), 20.0),
+            migrationEnabled = obj.optBoolean("mig_en", PopulationConfig.DEFAULT_MIGRATION_ENABLED),
+            migrationBalance = obj.optLong("mig_bal", 0L),
+            lastPopulationProcessedYearMonth = obj.optInt("last_pop_ym", fallbackLastYm),
+            history = history,
+            populationVersion = obj.optInt("ver", PopulationConfig.POPULATION_VERSION),
+            dataSource = obj.optString("source", PopulationConfig.DATA_SOURCE_NATURAL_EARTH),
+            isScenarioFallbackPopulation = obj.optBoolean("fallback", false)
+        )
+        return PopulationSystem.sanitizePopulation(raw)
     }
 
     private fun createMinimalFallbackEconomy(countryId: String, ym: Int): EconomyState {

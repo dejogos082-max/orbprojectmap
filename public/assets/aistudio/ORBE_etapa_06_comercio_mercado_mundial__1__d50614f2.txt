@@ -1,0 +1,147 @@
+ORBE — ETAPA 6
+COMÉRCIO, MERCADO MUNDIAL, IMPORTAÇÃO E EXPORTAÇÃO
+PROMPT PARA GOOGLE AI STUDIO
+
+OBJETIVO
+Implementar a Etapa 6 no projeto ORBE existente: um sistema de comércio nacional e internacional com oferta, demanda, preços, importações e exportações. O sistema deve fazer parte da simulação real e estar conectado aos sistemas já implementados nas Etapas 1 a 5.
+
+REGRA CRÍTICA — TODAS AS ETAPAS INTERLIGADAS NA ENGINE
+O ORBE precisa ser uma única simulação integrada, não uma coleção de módulos isolados.
+- Inspecione primeiro o código real e identifique GameState, estados por país, EconomyState, GovernmentState, PopulationState, sistema político, relógio/ticks, save/load e quaisquer sistemas de recursos já existentes.
+- Reutilize os estados, IDs de países, recursos, serviços e convenções existentes. Não crie cópias paralelas nem uma segunda economia.
+- O comércio deve consumir e atualizar os mesmos dados usados pela economia, população, governo e políticas públicas.
+- Integre os cálculos ao ciclo oficial da engine, na frequência adequada já usada pelo projeto. Evite cálculos a cada frame.
+- Cada efeito deve ser aplicado uma única vez por tick/período, sem duplicação, inflação artificial de valores ou loops de atualização.
+- Persistir os dados novos no save/load existente, com migração compatível de saves antigos.
+- Não avance para a Etapa 7. Implemente somente o escopo desta etapa.
+
+ESCOPO DA ETAPA 6
+
+1. MERCADO E PRODUTOS
+Criar um modelo de mercado por país para os produtos/recursos que o projeto já suporta ou que possam ser adicionados de forma compatível:
+- produção doméstica;
+- estoque disponível;
+- consumo interno;
+- oferta e demanda;
+- déficit ou excedente;
+- preço doméstico;
+- quantidade importada e exportada.
+Use uma definição central e consistente de produto/commodity, com IDs estáveis, unidades e categorias. Não duplicar recursos já definidos no projeto.
+
+2. PREÇOS DINÂMICOS
+Implementar preços que respondam de forma gradual e determinística a:
+- oferta e demanda;
+- produção e consumo;
+- estoques;
+- escassez ou excedente;
+- custo de transporte, quando modelado.
+Defina preço-base, limites mínimo/máximo e regras de atualização configuráveis. Evite oscilações extremas, preços negativos, divisão por zero e mudanças imprevisíveis. Use suavização ou limites de variação por período quando necessário.
+
+3. IMPORTAÇÃO E EXPORTAÇÃO
+Permitir que países:
+- importem produtos em déficit;
+- exportem excedentes disponíveis;
+- definam prioridades ou limites comerciais, se compatível com a UI atual;
+- paguem e recebam valores que afetem diretamente o tesouro e a balança comercial;
+- não exportem recursos abaixo do estoque mínimo necessário ao consumo essencial, salvo decisão explícita do jogador.
+As transações devem ter comprador, vendedor, produto, quantidade, preço, custo de transporte e período. Não permitir que uma mesma unidade seja vendida/importada/exportada mais de uma vez.
+
+4. INTERLIGAÇÃO COM A ECONOMIA NACIONAL
+Conectar o mercado ao sistema econômico existente:
+- importações reduzem o tesouro do comprador e aumentam o do vendedor, conforme transação concluída;
+- exportações geram receita comercial real;
+- importações e exportações atualizam a balança comercial;
+- escassez e preços de bens essenciais afetam custo de vida e inflação, usando os indicadores já existentes;
+- produção, consumo e comércio afetam PIB e indicadores econômicos apenas através dos mecanismos oficiais já implementados;
+- impostos/tarifas comerciais, se incluídos, devem usar o sistema fiscal existente e não duplicar receita;
+- evitar contabilizar o valor total de uma transação simultaneamente como receita duplicada, PIB duplicado ou despesa duplicada.
+Documente exatamente como cada fluxo contábil é tratado e mantenha consistência entre países.
+
+5. INTERLIGAÇÃO COM POPULAÇÃO, POLÍTICAS E SISTEMA POLÍTICO
+- O consumo interno deve usar população e demanda já calculadas, sem recriar PopulationState.
+- Desabastecimento e encarecimento de bens essenciais podem afetar custo de vida, pobreza, padrão de vida e aprovação popular através dos sistemas existentes.
+- Políticas públicas e decisões governamentais já implementadas podem modificar produção, tarifas, subsídios ou prioridades comerciais, quando houver suporte no código.
+- Alterações de comércio devem refletir-se gradualmente nos indicadores políticos e de estabilidade da Etapa 5, sem aplicar efeitos diretamente em duplicidade.
+- Não invente políticas ou indicadores que não existam; se for necessário adicionar configuração, documente-a e conecte-a ao sistema oficial de políticas.
+
+6. MERCADO INTERNACIONAL
+Criar uma simulação de mercado mundial com países participantes e preços de referência globais:
+- calcular oferta e demanda mundial por produto;
+- formar preço internacional de referência;
+- considerar disponibilidade real dos países e capacidade comercial;
+- simular fluxos comerciais de maneira consistente;
+- evitar criar recursos infinitos ou dinheiro infinito.
+Se o projeto ainda não tiver infraestrutura para simular todos os países de forma eficiente, implemente uma versão escalável e determinística, com limites e dados configuráveis, sem fingir que países sem dados estão produzindo ou comercializando.
+
+7. LOGÍSTICA E LIMITES
+Implementar de forma proporcional ao estágio atual:
+- capacidade de transporte/comércio;
+- custo de transporte;
+- restrições por distância ou conexão geográfica apenas se houver dados confiáveis e compatíveis;
+- limites de exportação/importação e capacidade de mercado.
+Não criar um sistema complexo de rotas marítimas, portos, bloqueios ou guerra nesta etapa, pois isso pertence a etapas futuras. Não inventar métricas de distância ou rotas.
+
+8. INTERFACE
+Adicionar ou integrar uma tela/painel de comércio usando o estilo atual:
+- lista de produtos e recursos;
+- preço nacional e preço internacional;
+- produção, consumo, estoque, oferta e demanda;
+- saldo de importação/exportação;
+- principais parceiros comerciais, quando calculados;
+- histórico de preços e transações;
+- avisos de escassez e excedente.
+A interface deve ser legível, responsiva e conectada aos dados reais da engine. Não reconstruir o HUD nem remover telas existentes.
+
+9. HISTÓRICO E TRANSPARÊNCIA
+Registrar eventos comerciais e mudanças de preço com período e causa.
+Permitir entender por que um preço subiu ou caiu, por exemplo: escassez, aumento de demanda, queda de produção ou custo logístico.
+As explicações devem ser geradas a partir dos fatores realmente calculados, não de textos aleatórios ou inventados.
+
+10. SAVE/LOAD, DADOS E PERFORMANCE
+- Salvar preços, estoques, contratos/transações pendentes e histórico essencial, conforme necessário.
+- Implementar migração segura para saves anteriores à Etapa 6.
+- Validar dados ausentes, inválidos ou produtos desconhecidos.
+- Usar estruturas eficientes, cache e atualização por tick.
+- Garantir resultados determinísticos para o mesmo estado e seed.
+- Evitar travamentos ao simular muitos países e produtos.
+
+11. TESTES OBRIGATÓRIOS
+Criar ou atualizar testes para:
+- balanço de estoque: estoque inicial + produção + importações − consumo − exportações;
+- transações sem duplicação;
+- dinheiro transferido corretamente entre comprador e vendedor;
+- preços dentro dos limites e sem valores inválidos;
+- formação de preço com oferta/demanda;
+- escassez e excedente;
+- conexão com inflação/custo de vida, PIB e tesouro sem contabilização duplicada;
+- consumo calculado a partir da população existente;
+- efeitos de políticas e aprovação popular sem duplicação;
+- execução uma única vez por tick;
+- save/load e migração de saves antigos;
+- dados incompletos e desempenho com vários países/produtos;
+- regressão dos sistemas das Etapas 1 a 5.
+
+12. PRESERVAÇÃO TOTAL DO PROJETO
+É proibido:
+- migrar para outra engine, linguagem ou arquitetura sem autorização;
+- criar uma segunda economia isolada;
+- substituir o mapa interativo por imagem estática;
+- remover ou simplificar sistemas anteriores;
+- alterar o workflow do GitHub Actions ou o processo de build;
+- alterar o relevo, atlas, cores aprovadas, materiais, oceano ou animações de água;
+- implementar antecipadamente as Etapas 7 a 12.
+
+Mantenha a estrutura atual, nomes e convenções sempre que possível. Faça mudanças incrementais e compatíveis.
+
+PROCESSO DE EXECUÇÃO
+1. Inspecione o projeto real e localize os sistemas econômicos e de estado já existentes.
+2. Apresente um plano técnico curto com os arquivos e sistemas que serão reutilizados.
+3. Implemente a Etapa 6 diretamente no projeto.
+4. Conecte o comércio ao ciclo real da engine e aos sistemas das Etapas 1 a 5.
+5. Compile e execute os testes disponíveis.
+6. Corrija erros introduzidos pela implementação.
+7. Informe os arquivos alterados, integrações realizadas e resultados reais de build/testes. Não afirme que algo foi compilado ou testado se não foi executado.
+8. Pare após concluir a Etapa 6 e aguarde minha confirmação antes de iniciar a Etapa 7.
+
+CRITÉRIO DE CONCLUSÃO
+A Etapa 6 só estará concluída quando mercado, preços, oferta/demanda, importações e exportações funcionarem na simulação real, atualizarem corretamente os estados econômicos e sociais já existentes, respeitarem os balanços de estoque e dinheiro, persistirem em save/load e passarem pelos testes sem regressões.

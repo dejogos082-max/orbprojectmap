@@ -66,8 +66,9 @@ import java.util.UUID
 private val AlertCoral = Color(0xFFE57373)
 
 private enum class GovernmentSubSection {
-    MINISTRIES,
-    POLICIES
+    POLITICS,
+    POLICIES,
+    MINISTRIES
 }
 
 private sealed class PendingDecisionDraft {
@@ -99,7 +100,7 @@ fun CountryGovernmentTab(
     val gov = countrySim.government
     val econ = countrySim.economy
     val scrollState = rememberScrollState()
-    var subSection by remember(countrySim.countryId) { mutableStateOf(GovernmentSubSection.POLICIES) }
+    var subSection by remember(countrySim.countryId) { mutableStateOf(GovernmentSubSection.POLITICS) }
     var pendingDraft by remember(countrySim.countryId) { mutableStateOf<PendingDecisionDraft?>(null) }
     var draftNonce by remember { mutableIntStateOf(0) }
 
@@ -177,7 +178,7 @@ fun CountryGovernmentTab(
                     }
                 }
 
-                // Approval & Stability bars (0..100)
+                // Approval & Stability bars (0..100) with live Stage 5 trend deltas
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -185,12 +186,14 @@ fun CountryGovernmentTab(
                     PoliticalIndexMeter(
                         label = stringResource(R.string.gov_approval),
                         value = gov.approvalRating,
+                        delta = gov.political.trends.approvalDelta,
                         testTag = "gov_approval_meter",
                         modifier = Modifier.weight(1f)
                     )
                     PoliticalIndexMeter(
                         label = stringResource(R.string.gov_stability),
                         value = gov.stability,
+                        delta = gov.political.trends.stabilityDelta,
                         testTag = "gov_stability_meter",
                         modifier = Modifier.weight(1f)
                     )
@@ -219,7 +222,7 @@ fun CountryGovernmentTab(
             }
         }
 
-        // 2) Sub-section segmented switcher: Políticas | Ministérios
+        // 2) Sub-section segmented switcher: Política | Políticas | Ministérios
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = OrbeColors.InputSurface,
@@ -229,21 +232,28 @@ fun CountryGovernmentTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 SubSectionChip(
-                    label = "${stringResource(R.string.gov_subtab_policies)} (${gov.activePolicies.size}/${GovernmentCatalog.policies.size})",
+                    label = stringResource(R.string.gov_subtab_politics),
+                    selected = subSection == GovernmentSubSection.POLITICS,
+                    onClick = { subSection = GovernmentSubSection.POLITICS },
+                    testTag = "gov_subtab_politics",
+                    modifier = Modifier.weight(1f)
+                )
+                SubSectionChip(
+                    label = "${stringResource(R.string.gov_subtab_policies)} (${gov.activePolicies.size})",
                     selected = subSection == GovernmentSubSection.POLICIES,
                     onClick = { subSection = GovernmentSubSection.POLICIES },
                     testTag = "gov_subtab_policies",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1.1f)
                 )
                 SubSectionChip(
                     label = "${stringResource(R.string.gov_subtab_ministries)} (${gov.ministries.size})",
                     selected = subSection == GovernmentSubSection.MINISTRIES,
                     onClick = { subSection = GovernmentSubSection.MINISTRIES },
                     testTag = "gov_subtab_ministries",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1.1f)
                 )
             }
         }
@@ -257,6 +267,10 @@ fun CountryGovernmentTab(
         }
 
         when (subSection) {
+            GovernmentSubSection.POLITICS -> {
+                CountryPoliticsSubTab(countrySim = countrySim)
+            }
+
             GovernmentSubSection.POLICIES -> {
                 val activeById = gov.activePolicies.associateBy { it.policyId }
                 val activeList = GovernmentCatalog.policies.filter { it.policyId in activeById }
@@ -393,6 +407,7 @@ fun CountryGovernmentTab(
 private fun PoliticalIndexMeter(
     label: String,
     value: Double,
+    delta: Double = 0.0,
     testTag: String,
     modifier: Modifier = Modifier
 ) {
@@ -401,6 +416,11 @@ private fun PoliticalIndexMeter(
         clamped >= 62.0 -> OrbeColors.AccentEmerald
         clamped >= 40.0 -> OrbeColors.AccentGold
         else -> AlertCoral
+    }
+    val trendText = when {
+        delta >= 0.05 -> " ▲"
+        delta <= -0.05 -> " ▼"
+        else -> ""
     }
     Column(
         modifier = modifier.testTag(testTag),
@@ -416,7 +436,7 @@ private fun PoliticalIndexMeter(
                 color = OrbeColors.TextSecondary
             )
             Text(
-                text = GovernmentConfig.formatIndex(clamped),
+                text = "${GovernmentConfig.formatIndex(clamped)}$trendText",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold
@@ -775,19 +795,27 @@ private fun PresidentialDecisionConfirmDialog(
     when (draft) {
         is PendingDecisionDraft.ActivatePolicy -> {
             val validation = GovernmentCatalog.validateActivation(draft.policy, countrySim)
+            val govMods = com.example.simulation.PoliticalSystem.computeGovernanceModifiers(countrySim.government.political)
             title = draft.policy.namePt
             subtitle = draft.policy.descriptionPt
             canConfirm = validation.canActivate
             blockers = validation.blockingReasons
             effectsText = draft.policy.effects.summaryPt
             val durText = draft.policy.durationMonths?.let { "$it meses" } ?: stringResource(R.string.gov_policy_continuous)
-            details = listOf(
+            val rows = mutableListOf(
                 stringResource(R.string.gov_decision_ministry) to draft.policy.ministryId.namePt,
                 stringResource(R.string.gov_decision_upfront) to EconomyConfig.formatOrbes(validation.costQuote.upfrontCost),
                 stringResource(R.string.gov_decision_recurring) to "${EconomyConfig.formatOrbes(validation.costQuote.monthlyRecurringCost)}/mês",
                 stringResource(R.string.gov_decision_duration) to durText,
                 stringResource(R.string.gov_decision_cooldown) to "${draft.policy.cooldownMonths} meses"
             )
+            if (validation.costQuote.upfrontCost > 0.0 && kotlin.math.abs(govMods.policyUpfrontCostMultiplier - 1.0) >= 0.005) {
+                rows.add(
+                    stringResource(R.string.pol_gov_policy_upfront_label) to
+                        "${com.example.simulation.PoliticalConfig.formatMultiplier(govMods.policyUpfrontCostMultiplier)} (${govMods.statusLabelPt})"
+                )
+            }
+            details = rows
         }
 
         is PendingDecisionDraft.DeactivatePolicy -> {

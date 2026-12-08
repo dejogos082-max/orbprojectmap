@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -85,6 +87,7 @@ enum class CountryCardTab {
     GENERAL,
     ECONOMY,
     GOVERNMENT,
+    SOCIETY,
     RELIEF
 }
 
@@ -223,6 +226,36 @@ fun MapHudOverlay(
                     }
                 }
             }
+
+            AnimatedVisibility(
+                visible = uiState.isBakingUltraMap,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = OrbeColors.PanelSurfaceSubtle,
+                    border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.55f)),
+                    modifier = Modifier.testTag("ultra_baking_chip")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(11.dp),
+                            strokeWidth = 1.6.dp,
+                            color = OrbeColors.AccentGold
+                        )
+                        Text(
+                            text = stringResource(R.string.status_baking_ultra_4k),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            color = OrbeColors.TextPrimary
+                        )
+                    }
+                }
+            }
         }
 
         // TOP-CENTER: Floating sleek clock pill (Normal | 2x) + optional save recovery / decision feedback
@@ -287,14 +320,14 @@ fun MapHudOverlay(
             }
         }
 
-        // BOTTOM-RIGHT: Selected Country Info Card (Geral | Economia | Relevo)
+        // BOTTOM-RIGHT: Selected Country Info Card (Geral | Economia | Governo | Sociedade | Relevo)
         AnimatedVisibility(
             visible = uiState.selectedCountry != null,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .widthIn(min = 280.dp, max = 385.dp)
+                .widthIn(min = 280.dp, max = 400.dp)
         ) {
             uiState.selectedCountry?.let { country ->
                 CountryInfoCard(
@@ -747,7 +780,7 @@ private fun CountryInfoCard(
                 }
             }
 
-            // Sleek segmented 4-tab selector: Geral | Economia | Governo | Relevo
+            // Sleek scrollable 5-tab selector: Geral | Economia | Governo | Sociedade | Relevo
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = OrbeColors.InputSurface,
@@ -756,6 +789,7 @@ private fun CountryInfoCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
@@ -764,28 +798,35 @@ private fun CountryInfoCard(
                         selected = activeTab == CountryCardTab.GENERAL,
                         onClick = { activeTab = CountryCardTab.GENERAL },
                         testTag = "tab_country_general",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.widthIn(min = 58.dp)
                     )
                     CountryTabChip(
                         label = stringResource(R.string.tab_country_economy),
                         selected = activeTab == CountryCardTab.ECONOMY,
                         onClick = { activeTab = CountryCardTab.ECONOMY },
                         testTag = "tab_country_economy",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.widthIn(min = 72.dp)
                     )
                     CountryTabChip(
                         label = stringResource(R.string.tab_country_government),
                         selected = activeTab == CountryCardTab.GOVERNMENT,
                         onClick = { activeTab = CountryCardTab.GOVERNMENT },
                         testTag = "tab_country_government",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.widthIn(min = 68.dp)
+                    )
+                    CountryTabChip(
+                        label = stringResource(R.string.tab_country_society),
+                        selected = activeTab == CountryCardTab.SOCIETY,
+                        onClick = { activeTab = CountryCardTab.SOCIETY },
+                        testTag = "tab_country_society",
+                        modifier = Modifier.widthIn(min = 76.dp)
                     )
                     CountryTabChip(
                         label = stringResource(R.string.tab_country_relief),
                         selected = activeTab == CountryCardTab.RELIEF,
                         onClick = { activeTab = CountryCardTab.RELIEF },
                         testTag = "tab_country_relief",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.widthIn(min = 60.dp)
                     )
                 }
             }
@@ -807,10 +848,11 @@ private fun CountryInfoCard(
                                 value = country.capital
                             )
                         }
+                        val livePopulation = countrySim?.populationState?.totalPopulation ?: country.pop
                         MetaRow(
                             icon = Icons.Outlined.Groups,
                             label = stringResource(R.string.label_population),
-                            value = GeoMath.formatPopulation(country.pop)
+                            value = GeoMath.formatPopulation(livePopulation)
                         )
                         if (country.areaKm > 0L) {
                             MetaRow(
@@ -903,6 +945,11 @@ private fun CountryInfoCard(
                             countrySim = countrySim,
                             onExecuteDecision = onExecutePresidentialDecision
                         )
+                    }
+                }
+                CountryCardTab.SOCIETY -> {
+                    if (countrySim != null) {
+                        CountrySocietyTab(countrySim = countrySim)
                     }
                 }
                 CountryCardTab.RELIEF -> {

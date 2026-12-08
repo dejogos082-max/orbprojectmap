@@ -1,0 +1,166 @@
+ORBE — ETAPA 4 DE 12
+POPULAÇÃO, DEMOGRAFIA E SOCIEDADE
+PROMPT PARA GOOGLE AI STUDIO
+
+PAPEL
+Atue como engenheiro sênior de jogos de estratégia e simuladores presidenciais, especialista em Godot Engine 4.x, Kotlin/Android, simulação demográfica, sistemas sociais, economia de jogos, arquitetura de estado e UI Android.
+
+CONTEXTO
+O ORBE está sendo desenvolvido em 12 etapas incrementais para se tornar um simulador presidencial estratégico. As etapas anteriores estabelecem:
+- Etapa 1: núcleo da simulação, países, calendário, ticks e save/load.
+- Etapa 2: economia nacional, PIB, orçamento, impostos, dívida, inflação e recursos básicos.
+- Etapa 2.5: atlas geográfico e perfis de relevo por país.
+- Etapa 3: governo, ministérios, políticas públicas, decisões presidenciais, aprovação e estabilidade.
+
+Implemente SOMENTE a ETAPA 4: população, demografia e sociedade. Integre aos sistemas reais existentes. Não recrie ou duplique os sistemas anteriores.
+
+REGRA ABSOLUTA
+SEM REGREDIR OU MUDAR O QUE JÁ TEM. APENAS APRIMORAR E CORRIGIR.
+Preserve integralmente mapa, relevo e coloração aprovados; oceano, água animada, texturas, shaders, fronteiras, costa, labels e projeção; câmera, zoom, pan, busca, seleção, coordenadas, cache e loading inicial; núcleo, ticks e save/load; economia; atlas geográfico; governo, ministérios, políticas, decisões; HUD e funções existentes.
+Não altere assets geográficos, renderer, estilo do mapa ou workflow GitHub Actions. Não substitua o mapa por imagem. Não migre de engine. Não remova funções.
+
+ANTES DE CODIFICAR
+1. Inspecione as implementações reais das etapas 1–3 e atlas 2.5.
+2. Localize GameState, CountryState, EconomyState, GovernmentState, tick, save/load e dados populacionais.
+3. Reutilize IDs e estruturas existentes. Não crie outro calendário, economia, governo ou save.
+4. Registre build e funcionalidades atuais.
+5. Se etapas anteriores estiverem incompletas, informe lacunas e faça apenas integração mínima segura.
+
+OBJETIVO
+Criar sistema demográfico e social funcional:
+- População total por país.
+- Nascimentos, mortalidade e crescimento.
+- Faixas etárias.
+- Emprego e desemprego.
+- Indicadores agregados de saúde, educação, padrão de vida e pobreza.
+- Migração agregada opcional e conservativa.
+- Efeitos graduais das políticas da etapa 3.
+- Efeitos sociais limitados sobre economia, aprovação e estabilidade.
+Não implementar cidades detalhadas, agentes individuais, grupos políticos avançados, eleições completas, protestos complexos ou IA social profunda.
+
+1. POPULATION STATE
+Crie PopulationState ligado ao country_id:
+- total_population;
+- population_growth_rate;
+- births_per_period;
+- deaths_per_period;
+- age_groups: 0–14, 15–64, 65+;
+- labor_force;
+- employed_population;
+- unemployed_population;
+- employment_rate e unemployment_rate;
+- health_index (0–100);
+- education_index (0–100);
+- living_standard_index (0–100);
+- poverty_rate/index;
+- migration_balance, se ativo;
+- population_version;
+- data_source/scenario_tag.
+Documente unidades e tipos. Faixas etárias devem somar o total, sem negativos. Emprego/desemprego são calculados sobre a força de trabalho, não sobre a população total.
+
+2. DADOS INICIAIS
+Reutilize dados confiáveis já existentes. Para dados reais, registre fonte, ano e licença. Se não houver dados, use parâmetros fictícios de cenário, claramente identificados como gameplay. Não apresente placeholders como estatísticas reais. Centralize a configuração e permita substituição futura. Países sem dados devem ter fallback válido marcado como estimativa de jogo.
+
+3. DEMOGRAFIA
+Atualize por período mensal ou anual conectado ao calendário existente:
+- Nascimentos por taxa configurável e população adequada.
+- Mortalidade por taxa configurável e indicador agregado de saúde.
+- Crescimento = nascimentos − mortes + migração.
+- Limites e suavização para evitar mudanças bruscas.
+- Nunca processar por frame.
+- Um período deve ser executado exatamente uma vez, inclusive após pausa, reload ou catch-up.
+- Não simular tempo real do dispositivo em segundo plano.
+
+4. FAIXAS ETÁRIAS
+Representar 0–14, 15–64 e 65+.
+Atualizar grupos gradualmente por coortes, se possível; caso use aproximação, documente-a como simplificada. Não mova grandes percentuais instantaneamente. Faixas não podem ser negativas e devem somar o total após arredondamento e save/load. Use população em idade ativa para calcular força de trabalho.
+
+5. EMPREGO
+Calcule força de trabalho a partir da população em idade ativa e participação configurável. Calcule empregados e desempregados sem exceder a força de trabalho.
+Integre com economia:
+- Emprego pode afetar produção/PIB real gradualmente.
+- Crescimento econômico pode influenciar empregos com defasagem.
+- Políticas de emprego da etapa 3 devem ter efeitos limitados.
+- Não gere crescimento infinito, emprego acima da força de trabalho ou duplicação de PIB.
+
+6. INDICADORES SOCIAIS
+Implemente indicadores de gameplay com escalas claras:
+- Saúde (0–100).
+- Educação (0–100).
+- Padrão de vida (0–100).
+- Pobreza.
+- Desigualdade somente se houver fórmula simples, explicável e útil.
+- Efeito limitado sobre aprovação e estabilidade.
+Considere políticas/orçamentos, emprego, crescimento, inflação e serviços. Centralize pesos e parâmetros. Evite fórmulas circulares e oscilações extremas. Não apresente esses índices como estatísticas reais.
+
+7. MIGRAÇÃO
+Implementar somente se dados e arquitetura permitirem:
+- Fluxos agregados, limitados por período e população.
+- Considerar emprego, padrão de vida e estabilidade como fatores de gameplay.
+- Não inventar fluxos reais ou deslocamentos instantâneos.
+- Se não houver base adequada, deixar desativada por padrão, com saldo zero e estrutura preparada.
+- Migração entre países deve conservar a população global: saída corresponde à entrada.
+- Não calcular migração por pixels ou vizinhança sem dados geográficos apropriados.
+
+8. INTEGRAÇÃO GOVERNO/ECONOMIA
+- Políticas da etapa 3 afetam indicadores gradualmente.
+- Saúde e educação usam orçamentos existentes, sem cobrança dupla.
+- Emprego pode afetar produção de forma limitada.
+- Padrão de vida pode considerar PIB per capita, emprego, inflação e serviços, sem instabilidade circular.
+- Aprovação/estabilidade recebem efeitos por período, respeitando limites da etapa 3.
+- Não sobrescreva EconomyState ou GovernmentState.
+- Documente ordem dos sistemas no tick e dependências.
+
+9. UI SOCIAL
+Painel para país selecionado mostrando:
+- População e crescimento.
+- Distribuição etária.
+- Emprego/desemprego.
+- Saúde, educação e padrão de vida.
+- Pobreza/desigualdade se implementadas.
+- Migração se ativa.
+UI responsiva Android, gráficos simples com histórico limitado, unidades e explicações claras. Reutilize painéis atuais, não redesenhe HUD inteiro. Não bloqueie mapa nem altere sua coloração.
+
+10. SAVE/LOAD
+Integrar PopulationState e histórico ao save. Atualizar save_version e migrar saves da etapa 3 sem apagar progresso. Inicializar dados ausentes por configuração. Validar faixas, taxas, country_id e valores. Não salvar UI, cache ou renderer. Preservar backup. Testar reabrir e continuar sem duplicar período.
+
+11. DESEMPENHO
+Atualizar por período, não frame. Não simular indivíduos. Usar estruturas compactas e histórico limitado. Processar em lotes se necessário. Não bloquear UI com parsing/cálculos pesados. Preservar loading inicial, cache, água animada e FPS. Não adicionar dependências desnecessárias.
+
+12. TESTES
+Testar:
+- PopulationState válido para todos os países.
+- Faixas etárias somam população.
+- Nascimentos, mortes e crescimento.
+- Limites, arredondamentos e ausência de valores inválidos.
+- Força de trabalho, emprego e desemprego.
+- Índices sociais limitados.
+- Efeitos graduais das políticas.
+- Integração com PIB e orçamento sem duplicação.
+- Migração conservativa, se ativa.
+- Tick único, pausa e velocidade.
+- Save/load e migração da etapa 3.
+- Países sem dados.
+- UI em resoluções Android.
+- Mapa, relevo, coloração, água, economia e governo preservados.
+
+CRITÉRIOS DE ACEITAÇÃO
+- Build Android passa.
+- PopulationState funcional por país.
+- População e grupos etários consistentes.
+- Nascimentos, mortalidade e crescimento funcionam pelo calendário.
+- Emprego/desemprego corretos.
+- Indicadores sociais graduais e limitados.
+- Políticas afetam sociedade sem cobrança duplicada.
+- Save/load preserva estado e não duplica períodos.
+- Etapas 1, 2, 2.5 e 3 continuam funcionando.
+- Visual aprovado do mapa permanece intacto.
+- Não implementar sistemas completos das etapas 5–12.
+
+ENTREGA
+Implemente no projeto real, não apenas recomendações.
+Reporte arquivos alterados, estrutura e fontes dos dados, fórmulas, ordem dos ticks, integração com economia/governo, migração de save, testes realmente executados, resultado real do build, limitações e confirmação de preservação do mapa.
+
+Revise o diff completo. Reverta regressões, duplicações ou alterações não solicitadas.
+
+Esta é a ETAPA 4 DE 12. Não avance automaticamente para a etapa 5. Conclua, compile, valide e aguarde minha confirmação.

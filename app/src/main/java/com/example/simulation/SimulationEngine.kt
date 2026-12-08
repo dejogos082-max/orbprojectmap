@@ -29,6 +29,8 @@ class SimulationEngine(
     val registry: TickSystemRegistry = TickSystemRegistry().apply {
         register(EconomySystem())
         register(GovernmentSystem())
+        register(PopulationSystem())
+        register(PoliticalSystem())
     },
     private val onAutosaveRequested: (GameState) -> Unit = {}
 ) {
@@ -214,15 +216,26 @@ class SimulationEngine(
                 val rebuilt = LinkedHashMap<String, CountrySimState>(current.countries.size)
                 for ((id, c) in current.countries) {
                     val isPlayer = (id == countryId)
+                    val freshPop = PopulationSystem.createFallbackPopulation(
+                        countryId = id,
+                        existingPopulation = c.population,
+                        economy = c.economy,
+                        initialYearMonth = SimCalendarDate.INITIAL.yearMonthKey
+                    )
                     val freshGov = GovernmentSystem.createFallbackGovernment(
                         countryId = id,
                         economy = c.economy,
                         isPlayer = isPlayer,
-                        initialYearMonth = SimCalendarDate.INITIAL.yearMonthKey
+                        initialYearMonth = SimCalendarDate.INITIAL.yearMonthKey,
+                        population = freshPop
                     )
+                    val reconciledEcon = GovernmentSystem.reconcileEconomyPreview(c.economy, freshGov)
                     rebuilt[id] = c.copy(
                         isPlayerCountry = isPlayer,
-                        government = freshGov
+                        population = freshPop.totalPopulation,
+                        economy = reconciledEcon,
+                        government = freshGov,
+                        populationState = freshPop
                     )
                 }
                 rebuilt
@@ -604,11 +617,13 @@ class SimulationEngine(
                     economy = prev.economy,
                     isPlayer = isPlayer
                 )
+                val syncedPop = PopulationSystem.sanitizePopulation(prev.populationState)
                 map[country.id] = prev.copy(
                     displayName = country.name,
                     isPlayerCountry = isPlayer,
-                    population = reliablePop ?: prev.population,
-                    government = syncedGov
+                    population = syncedPop.totalPopulation,
+                    government = syncedGov,
+                    populationState = syncedPop
                 )
             } else {
                 val flags = HashSet<String>(2).apply {
@@ -616,20 +631,27 @@ class SimulationEngine(
                     if (country.id == "ATA" || country.id == "GRL") add("polar_territory")
                 }
                 val initialEcon = EconomySystem.createInitialEconomy(country)
+                val initialPop = PopulationSystem.createInitialPopulation(
+                    country = country,
+                    economy = initialEcon
+                )
                 val initialGov = GovernmentSystem.createInitialGovernment(
                     country = country,
                     economy = initialEcon,
-                    isPlayer = isPlayer
+                    isPlayer = isPlayer,
+                    population = initialPop
                 )
+                val reconciledEcon = GovernmentSystem.reconcileEconomyPreview(initialEcon, initialGov)
                 map[country.id] = CountrySimState(
                     countryId = country.id,
                     displayName = country.name,
                     isPlayerCountry = isPlayer,
-                    population = reliablePop,
+                    population = initialPop.totalPopulation,
                     initialDataVersion = SimulationConfig.INITIAL_DATA_VERSION,
                     flags = flags,
-                    economy = initialEcon,
-                    government = initialGov
+                    economy = reconciledEcon,
+                    government = initialGov,
+                    populationState = initialPop
                 )
             }
         }

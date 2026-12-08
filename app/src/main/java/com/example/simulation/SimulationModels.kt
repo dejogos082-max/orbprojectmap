@@ -8,7 +8,9 @@ import java.util.UUID
  * All tick timings, speed multipliers, save versions, and catch-up limits live here.
  */
 object SimulationConfig {
-    const val CURRENT_SAVE_VERSION = 3
+    const val CURRENT_SAVE_VERSION = 5
+    const val STAGE_4_SAVE_VERSION = 4
+    const val STAGE_3_SAVE_VERSION = 3
     const val STAGE_2_SAVE_VERSION = 2
     const val STAGE_1_SAVE_VERSION = 1
 
@@ -102,13 +104,14 @@ enum class SimSystemPhase(val order: Int) {
     ECONOMY(2),
     GOVERNMENT(3),
     POPULATION(4),
-    INFRASTRUCTURE(5),
-    TRADE(6),
-    DIPLOMACY(7),
-    MILITARY(8),
-    WAR(9),
-    COUNTRY_AI(10),
-    EVENT(11)
+    POLITICS(5),
+    INFRASTRUCTURE(6),
+    TRADE(7),
+    DIPLOMACY(8),
+    MILITARY(9),
+    WAR(10),
+    COUNTRY_AI(11),
+    EVENT(12)
 }
 
 /**
@@ -180,6 +183,7 @@ data class CountrySimState(
     val flags: Set<String> = emptySet(),
     val economy: EconomyState,
     val government: GovernmentState,
+    val populationState: PopulationState,
     val extensions: CountrySimExtensions = CountrySimExtensions()
 )
 

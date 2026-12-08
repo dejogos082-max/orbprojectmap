@@ -79,8 +79,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Unlocks native 90 Hz / 120 Hz display modes at the screen's native resolution so
-     * Android does not cap ORBE at 60 FPS on high-refresh-rate phones and tablets.
+     * Unlocks maximum native hardware refresh rate (90/120/144/165/240+ Hz) so Android does not
+     * lock ORBE at 60 FPS on high-refresh-rate phones, tablets, or displays.
      */
     private fun requestHighestDisplayRefreshRate(): Float {
         val currentDisplay: Display? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -92,18 +92,31 @@ class MainActivity : ComponentActivity() {
         if (currentDisplay == null) return 60f
 
         val currentMode = currentDisplay.mode
-        val bestMode = currentDisplay.supportedModes
+        val sameResBest = currentDisplay.supportedModes
             .filter {
                 it.physicalWidth == currentMode.physicalWidth &&
                     it.physicalHeight == currentMode.physicalHeight
             }
             .maxByOrNull { it.refreshRate }
-            ?: currentMode
+        val overallBest = currentDisplay.supportedModes.maxByOrNull { it.refreshRate }
+        val bestMode = when {
+            sameResBest != null && overallBest != null && overallBest.refreshRate > sameResBest.refreshRate + 1f ->
+                overallBest
+            sameResBest != null -> sameResBest
+            else -> currentMode
+        }
 
         val attrs = window.attributes
         attrs.preferredDisplayModeId = bestMode.modeId
         attrs.preferredRefreshRate = bestMode.refreshRate
         window.attributes = attrs
+        if (Build.VERSION.SDK_INT >= 35) {
+            runCatching {
+                window.javaClass
+                    .getMethod("setFrameRateBoostOnTouchEnabled", Boolean::class.javaPrimitiveType)
+                    .invoke(window, true)
+            }
+        }
         return bestMode.refreshRate.coerceAtLeast(60f)
     }
 }

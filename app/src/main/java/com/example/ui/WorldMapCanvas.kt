@@ -474,28 +474,29 @@ fun WorldMapCanvas(
                     prevNanos = now
                     return@withFrameNanos
                 }
-                val rawDt = ((now - prevNanos) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
+                val rawDt = ((now - prevNanos) / 1_000_000_000f).coerceIn(0.0002f, 0.1f)
                 prevNanos = now
                 shaderTime += rawDt
 
                 sampleAccumSec += rawDt
                 sampleFrames++
 
-                val targetHz = latestRefreshHz.coerceIn(60f, 240f)
-                val instantFps = (1f / rawDt).coerceIn(1f, targetHz)
+                val displayHz = latestRefreshHz.coerceAtLeast(60f)
+                // Unlocked unlimited FPS measurement (no 60 FPS or artificial ceiling cap)
+                val instantFps = (1f / rawDt).coerceAtLeast(1f)
                 smoothFps = smoothFps * 0.92f + instantFps * 0.08f
 
                 when (latestQualityMode) {
                     QualityMode.AUTO -> {
                         // Stable hysteresis avoids rapid preset oscillation
-                        if (smoothFps < targetHz * 0.64f) {
+                        if (smoothFps < displayHz * 0.64f) {
                             fastAccum = 0f
                             slowAccum += rawDt
                             if (slowAccum >= 2.5f && autoQualityLevel > 0) {
                                 slowAccum = 0f
                                 autoQualityLevel -= 1
                             }
-                        } else if (smoothFps >= targetHz * 0.92f) {
+                        } else if (smoothFps >= displayHz * 0.92f) {
                             slowAccum = 0f
                             fastAccum += rawDt
                             if (fastAccum >= 6.0f && autoQualityLevel < 2) {
@@ -509,24 +510,12 @@ fun WorldMapCanvas(
                         ultraShaderAdaptiveLevel = 2
                     }
                     QualityMode.ULTRA -> {
-                        // Preserves Ultra terrain & HD tiles; gently eases ocean shader cost only if sustained drop
-                        if (smoothFps < targetHz * 0.58f) {
-                            ultraFastAccum = 0f
-                            ultraSlowAccum += rawDt
-                            if (ultraSlowAccum >= 3.0f && ultraShaderAdaptiveLevel > 1) {
-                                ultraSlowAccum = 0f
-                                ultraShaderAdaptiveLevel = 1
-                            }
-                        } else if (smoothFps >= targetHz * 0.90f) {
-                            ultraSlowAccum = 0f
-                            ultraFastAccum += rawDt
-                            if (ultraFastAccum >= 5.0f && ultraShaderAdaptiveLevel < 2) {
-                                ultraFastAccum = 0f
-                                ultraShaderAdaptiveLevel = 2
-                            }
-                        }
+                        // Ultra locks full-world Ultra HD 4K terrain & full water shader without downgrading
+                        ultraShaderAdaptiveLevel = 2
                         slowAccum = 0f
                         fastAccum = 0f
+                        ultraSlowAccum = 0f
+                        ultraFastAccum = 0f
                     }
                     else -> {
                         slowAccum = 0f
@@ -538,10 +527,11 @@ fun WorldMapCanvas(
                 }
 
                 if (sampleAccumSec >= 0.25f) {
-                    val avgFps = (sampleFrames / sampleAccumSec).coerceAtMost(targetHz)
+                    // Report uncapped measured FPS (unlimited above 60 FPS)
+                    val avgFps = (sampleFrames / sampleAccumSec).coerceAtLeast(1f)
                     val avgMs = (sampleAccumSec / sampleFrames) * 1000f
                     val activeQ = latestQualityMode.fixedLevel ?: autoQualityLevel
-                    latestOnTelemetry(avgFps.roundToInt(), avgMs, targetHz.roundToInt(), activeQ)
+                    latestOnTelemetry(avgFps.roundToInt(), avgMs, displayHz.roundToInt(), activeQ)
                     sampleAccumSec = 0f
                     sampleFrames = 0
                 }
@@ -747,8 +737,9 @@ fun WorldMapCanvas(
         if (terrainBmp != null && !terrainBmp.isRecycled) {
             target.drawBitmap(terrainBmp, null, worldDestRect, bitmapDrawPaint)
 
-            // Composite any already-cached 8x4 Regional HD Tiles on close zoom (zero disk/CPU work in draw!)
-            if (zoomRel >= 2.20f && regionalTileManager != null) {
+            // When Ultra HD 4K global map is active, the entire world is already Ultra HD at once (no tile popping!)
+            val isFullUltra4kActive = baked.qualityTier >= 2 && terrainBmp.width >= 3840
+            if (!isFullUltra4kActive && zoomRel >= 2.20f && regionalTileManager != null) {
                 val cols = WorldTextureBaker.TILE_GRID_COLS
                 val rows = WorldTextureBaker.TILE_GRID_ROWS
                 val tileW = doc.width / cols

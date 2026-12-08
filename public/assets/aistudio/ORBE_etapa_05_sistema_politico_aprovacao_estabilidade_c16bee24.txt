@@ -1,0 +1,121 @@
+ORBE — ETAPA 5
+SISTEMA POLÍTICO, APROVAÇÃO POPULAR E ESTABILIDADE
+PROMPT PARA GOOGLE AI STUDIO
+
+OBJETIVO
+Implementar a Etapa 5 no projeto ORBE existente, criando um sistema político de aprovação popular e estabilidade institucional integrado à engine. Esta etapa deve ampliar o projeto atual sem regredir, substituir ou quebrar qualquer funcionalidade das Etapas 1, 2, 2.5, 3 e 4.
+
+REGRA FUNDAMENTAL: TODAS AS ETAPAS INTERLIGADAS NA ENGINE
+O ORBE deve funcionar como uma única simulação coerente, não como módulos independentes.
+- Antes de alterar o código, inspecione a estrutura real do projeto, os sistemas já implementados, os estados de país, o ciclo de simulação, o save/load e as interfaces existentes.
+- Reutilize os estados e serviços existentes. Não crie cópias paralelas de EconomyState, GovernmentState, PopulationState, GameState ou de qualquer estado equivalente já existente.
+- Integre este sistema ao ciclo oficial de ticks da engine, respeitando a frequência mensal/anual já estabelecida.
+- As mudanças políticas devem ler dados reais dos sistemas existentes e atualizar um estado político central por país.
+- Garanta que os efeitos sejam aplicados uma única vez por período, sem duplicação de cálculos ou efeitos acumulativos indevidos.
+- Todos os dados novos devem ser salvos e restaurados pelo sistema de save/load já existente, com migração compatível de saves antigos.
+- Não avance para a Etapa 6. Implemente somente o escopo desta etapa.
+
+ESCOPO DA ETAPA 5
+
+1. ESTADO POLÍTICO POR PAÍS
+Criar ou ampliar, conforme a arquitetura existente, um estado político por país com:
+- aprovação popular geral, em escala definida e consistente;
+- aprovação por grupos sociais, caso a estrutura atual permita;
+- estabilidade política/institucional;
+- confiança no governo;
+- legitimidade institucional;
+- tendência recente dos indicadores;
+- histórico resumido de mudanças políticas.
+
+Use limites claros para os indicadores, evitando valores inválidos. Defina valores iniciais com base nos dados existentes do jogo ou em parâmetros de cenário identificados. Não invente fatos reais específicos sobre países. Quando forem necessários valores iniciais fictícios, documente que são parâmetros de gameplay.
+
+2. APROVAÇÃO POPULAR INTERLIGADA
+A aprovação não deve ser um número aleatório nem atualizado isoladamente. Calcule sua evolução com base nos sistemas existentes, incluindo quando disponíveis:
+- inflação e custo de vida;
+- emprego e desemprego;
+- crescimento econômico e PIB;
+- saldo orçamentário, impostos e dívida;
+- qualidade de saúde e educação;
+- pobreza e padrão de vida;
+- decisões e políticas públicas do governo;
+- mudanças que afetem diferentes grupos populacionais.
+
+Use pesos configuráveis, fórmulas transparentes e efeitos graduais. Evite mudanças abruptas sem evento ou causa explícita. Não conte duas vezes o mesmo efeito quando um indicador já incorpora outro.
+
+3. ESTABILIDADE POLÍTICA E INSTITUCIONAL
+Implementar estabilidade como indicador distinto de aprovação popular. A estabilidade deve considerar, conforme os dados disponíveis:
+- aprovação e confiança no governo;
+- condições econômicas e sociais;
+- capacidade de governar e executar políticas;
+- tensões ou crises já representadas por sistemas existentes.
+
+Não criar eventos de golpe, guerra civil, eleições ou sistemas de partidos completos nesta etapa, a menos que já existam no projeto e precisem ser conectados. Não antecipar sistemas reservados às próximas etapas. A estabilidade deve afetar a simulação de maneira moderada e explícita, sem bloquear arbitrariamente o jogador.
+
+4. CONSEQUÊNCIAS NA SIMULAÇÃO
+Integrar os indicadores políticos aos sistemas existentes de forma coerente:
+- aprovação baixa pode dificultar gradualmente a implementação de políticas ou reduzir a confiança;
+- estabilidade baixa pode aumentar o custo político de decisões difíceis ou reduzir a eficiência administrativa, somente se houver suporte adequado na arquitetura atual;
+- aprovação e estabilidade altas podem oferecer benefícios moderados de governabilidade, sem bônus exagerados.
+Cada efeito deve ter limites, documentação e testes. Não altere diretamente os valores econômicos ou sociais sem passar pelos sistemas responsáveis.
+
+5. INTERFACE
+Adicionar ou aprimorar uma seção de política/governo na interface atual:
+- aprovação popular;
+- estabilidade política;
+- confiança no governo;
+- tendência dos indicadores;
+- fatores recentes que explicam as mudanças, quando houver dados.
+Usar componentes e padrões visuais já existentes no ORBE. A interface deve ser responsiva, legível e consistente com o estilo atual. Não reconstruir o HUD inteiro nem criar uma tela que substitua funcionalidades existentes.
+
+6. HISTÓRICO E EXPLICAÇÃO
+Registrar mudanças importantes com causa, período e impacto aproximado. A UI deve explicar de forma simples por que a aprovação ou estabilidade subiu ou caiu. Não mostrar explicações inventadas: os textos devem ser derivados dos fatores efetivamente calculados.
+
+7. DADOS, CONFIGURAÇÃO E DESEMPENHO
+- Centralizar pesos, limites e parâmetros em configuração adequada, sem espalhar números mágicos.
+- Usar cálculos determinísticos para o mesmo estado e o mesmo tick, exceto se o projeto já tiver um sistema controlado de aleatoriedade com seed.
+- Evitar recalcular indicadores caros a cada frame. Atualizar nos ticks apropriados e manter cache quando necessário.
+- Garantir compatibilidade com países já existentes, IDs e dados geográficos.
+- Não alterar o mapa, o atlas de relevo, as cores aprovadas, os materiais, o oceano ou as animações de água.
+
+8. SAVE/LOAD E COMPATIBILIDADE
+- Persistir o estado político por país e seu histórico essencial.
+- Implementar migração segura para saves criados antes da Etapa 5.
+- Se um campo estiver ausente ou inválido, usar um valor padrão documentado sem corromper o save.
+- Não remover nem renomear campos antigos sem uma migração compatível.
+
+9. TESTES OBRIGATÓRIOS
+Criar ou atualizar testes para:
+- limites e validação dos indicadores;
+- evolução da aprovação com inflação, emprego, economia e indicadores sociais;
+- estabilidade diferente de aprovação;
+- efeitos aplicados uma única vez por tick;
+- ausência de duplicação de estados e cálculos;
+- save/load e migração de saves antigos;
+- países com dados incompletos;
+- integração com os sistemas das Etapas 1 a 4;
+- ausência de regressões nos sistemas anteriores.
+
+10. PRESERVAÇÃO DO PROJETO
+É proibido:
+- migrar o projeto para outra engine ou linguagem;
+- substituir o mapa interativo por imagem estática;
+- refazer ou remover sistemas existentes para simplificar a implementação;
+- alterar o fluxo de build ou GitHub Actions;
+- remover funcionalidades, dados, telas ou controles existentes;
+- modificar o relevo, paleta aprovada, aparência do terreno ou animações da água;
+- implementar etapas futuras antes da confirmação do usuário.
+
+Mantenha a arquitetura, tecnologia, estrutura de pastas e convenções existentes. Faça alterações pequenas, compatíveis e integradas.
+
+PROCESSO DE EXECUÇÃO
+1. Inspecione o projeto e identifique os arquivos/sistemas reais que serão reutilizados.
+2. Apresente um breve plano técnico baseado no código encontrado.
+3. Implemente a Etapa 5 diretamente no projeto.
+4. Conecte o sistema ao ciclo real da engine e aos estados das Etapas 1 a 4.
+5. Compile e execute os testes disponíveis.
+6. Corrija os erros introduzidos pela implementação.
+7. Informe exatamente quais arquivos foram alterados, quais integrações foram feitas e os resultados reais de build/testes. Não declare testes ou build como aprovados se não foram executados.
+8. Pare ao concluir a Etapa 5 e aguarde minha confirmação antes de iniciar a Etapa 6.
+
+CRITÉRIO DE CONCLUSÃO
+A Etapa 5 só está concluída quando aprovação popular, confiança e estabilidade funcionarem dentro da simulação real do ORBE, utilizarem os dados existentes das Etapas 1 a 4, persistirem corretamente, apresentarem explicações fundamentadas e passarem pelos testes sem regressões.

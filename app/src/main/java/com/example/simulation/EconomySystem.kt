@@ -26,7 +26,8 @@ class EconomySystem : SimTickSystem {
         val updatedCountries = LinkedHashMap<String, CountrySimState>(state.countries.size)
         for ((id, countryState) in state.countries) {
             val govModifiers = GovernmentSystem.computeEconomicModifiers(countryState.government)
-            val nextEcon = stepMonthlyEconomy(countryState.economy, currentYm, govModifiers)
+            val popModifiers = PopulationSystem.computeEconomicModifiers(countryState.populationState)
+            val nextEcon = stepMonthlyEconomy(countryState.economy, currentYm, govModifiers, popModifiers)
             updatedCountries[id] = countryState.copy(economy = nextEcon)
         }
 
@@ -143,7 +144,8 @@ class EconomySystem : SimTickSystem {
         fun stepMonthlyEconomy(
             current: EconomyState,
             yearMonth: Int,
-            modifiers: GovernmentEconomicModifiers = GovernmentEconomicModifiers()
+            modifiers: GovernmentEconomicModifiers = GovernmentEconomicModifiers(),
+            popModifiers: PopulationEconomicModifiers = PopulationEconomicModifiers()
         ): EconomyState {
             val safeGdp = sanitizeRange(current.gdp, EconomyConfig.MIN_GDP_MILLIONS, EconomyConfig.MAX_GDP_MILLIONS)
             val safeRealGdp = sanitizeRange(current.realGdp, EconomyConfig.MIN_GDP_MILLIONS, EconomyConfig.MAX_GDP_MILLIONS)
@@ -200,7 +202,8 @@ class EconomySystem : SimTickSystem {
             val targetGrowth = (
                 EconomyConfig.BASE_REAL_GROWTH_ANNUAL +
                     taxGrowthEffect +
-                    modifiers.annualRealGrowthDelta -
+                    modifiers.annualRealGrowthDelta +
+                    popModifiers.annualRealGrowthDelta -
                     debtDrag -
                     inflationDrag
                 ).coerceIn(EconomyConfig.MIN_REAL_GROWTH_ANNUAL, EconomyConfig.MAX_REAL_GROWTH_ANNUAL)

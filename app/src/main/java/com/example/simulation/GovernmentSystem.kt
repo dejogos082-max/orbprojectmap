@@ -49,7 +49,8 @@ class GovernmentSystem : SimTickSystem {
             country: Country,
             economy: EconomyState,
             isPlayer: Boolean = false,
-            initialYearMonth: Int = SimCalendarDate.INITIAL.yearMonthKey
+            initialYearMonth: Int = SimCalendarDate.INITIAL.yearMonthKey,
+            population: PopulationState? = null
         ): GovernmentState {
             val hash = stableHash(country.id)
             val govType = scenarioGovernmentType(country.id, hash)
@@ -66,6 +67,15 @@ class GovernmentSystem : SimTickSystem {
                 )
             }
 
+            val initialPolitical = PoliticalSystem.createInitialPoliticalState(
+                countryId = country.id,
+                baseApproval = baseApproval,
+                baseStability = baseStability,
+                economy = economy,
+                population = population,
+                initialYearMonth = initialYearMonth
+            )
+
             val seed = GovernmentState(
                 countryId = country.id,
                 governmentType = govType,
@@ -74,8 +84,9 @@ class GovernmentSystem : SimTickSystem {
                 isSimplifiedScenario = !isPlayer,
                 ministries = initialMinistries,
                 activePolicies = emptyList(),
-                approvalRating = baseApproval,
-                stability = baseStability,
+                approvalRating = initialPolitical.approvalRating,
+                stability = initialPolitical.stability,
+                political = initialPolitical,
                 policyCooldowns = emptyMap(),
                 flags = if (isPlayer) setOf("player_administered") else setOf("simplified_scenario"),
                 lastGovernmentProcessedYearMonth = initialYearMonth,
@@ -94,10 +105,19 @@ class GovernmentSystem : SimTickSystem {
             countryId: String,
             economy: EconomyState,
             isPlayer: Boolean,
-            initialYearMonth: Int
+            initialYearMonth: Int,
+            population: PopulationState? = null
         ): GovernmentState {
             val hash = stableHash(countryId)
             val govType = scenarioGovernmentType(countryId, hash)
+            val initialPolitical = PoliticalSystem.createInitialPoliticalState(
+                countryId = countryId,
+                baseApproval = 56.0,
+                baseStability = 62.0,
+                economy = economy,
+                population = population,
+                initialYearMonth = initialYearMonth
+            )
             val seed = GovernmentState(
                 countryId = countryId,
                 governmentType = govType,
@@ -105,8 +125,9 @@ class GovernmentSystem : SimTickSystem {
                 leaderName = null,
                 isSimplifiedScenario = !isPlayer,
                 ministries = MinistryId.entries.map { MinistryState(it.stableId, MinistryPriority.NORMAL, 0.0) },
-                approvalRating = 56.0,
-                stability = 62.0,
+                approvalRating = initialPolitical.approvalRating,
+                stability = initialPolitical.stability,
+                political = initialPolitical,
                 flags = if (isPlayer) setOf("player_administered") else setOf("simplified_scenario"),
                 lastGovernmentProcessedYearMonth = initialYearMonth
             )
@@ -182,10 +203,14 @@ class GovernmentSystem : SimTickSystem {
 
             val clampedAdminReduction = adminReduction.coerceIn(0.0, GovernmentConfig.MAX_EXPENSE_REDUCTION_FRACTION)
             val clampedOtherReduction = otherReduction.coerceIn(0.0, GovernmentConfig.MAX_EXPENSE_REDUCTION_FRACTION)
+            val polGovernance = PoliticalSystem.computeGovernanceModifiers(gov.political)
 
             return GovernmentEconomicModifiers(
-                publicAdminMultiplier = (categoryPriorityMultiplier(ExpenseCategory.PUBLIC_ADMINISTRATION) * (1.0 - clampedAdminReduction))
-                    .coerceIn(0.65, 1.35),
+                publicAdminMultiplier = (
+                    categoryPriorityMultiplier(ExpenseCategory.PUBLIC_ADMINISTRATION) *
+                        (1.0 - clampedAdminReduction) *
+                        polGovernance.adminCostMultiplier
+                    ).coerceIn(0.60, 1.45),
                 basicServicesMultiplier = categoryPriorityMultiplier(ExpenseCategory.BASIC_SERVICES),
                 infraMaintenanceMultiplier = categoryPriorityMultiplier(ExpenseCategory.INFRASTRUCTURE_MAINTENANCE),
                 defenseMultiplier = categoryPriorityMultiplier(ExpenseCategory.DEFENSE_AGGREGATE),
@@ -200,7 +225,7 @@ class GovernmentSystem : SimTickSystem {
                     GovernmentConfig.MIN_POLICY_INFLATION_DELTA,
                     GovernmentConfig.MAX_POLICY_INFLATION_DELTA
                 ),
-                revenueComplianceDelta = complianceDelta.coerceIn(-0.04, 0.06),
+                revenueComplianceDelta = (complianceDelta + polGovernance.revenueComplianceDelta).coerceIn(-0.06, 0.075),
                 energyProductionBonus = energyProdBonus.coerceIn(-0.02, 0.06),
                 allResourcesProductionBonus = allResProdBonus.coerceIn(-0.015, 0.04)
             )
@@ -231,7 +256,9 @@ class GovernmentSystem : SimTickSystem {
                 recurringByMinistry[def.ministryId.stableId] =
                     (recurringByMinistry[def.ministryId.stableId] ?: 0.0) + cost
             }
-            val adminFactor = 1.0 - adminReduction.coerceIn(0.0, GovernmentConfig.MAX_EXPENSE_REDUCTION_FRACTION)
+            val polGovernance = PoliticalSystem.computeGovernanceModifiers(gov.political)
+            val adminFactor = (1.0 - adminReduction.coerceIn(0.0, GovernmentConfig.MAX_EXPENSE_REDUCTION_FRACTION)) *
+                polGovernance.adminCostMultiplier
             val otherFactor = 1.0 - otherReduction.coerceIn(0.0, GovernmentConfig.MAX_EXPENSE_REDUCTION_FRACTION)
 
             val updatedMinistries = MinistryId.entries.map { m ->
@@ -275,43 +302,40 @@ class GovernmentSystem : SimTickSystem {
         }
 
         /**
-         * Advances one country's government state by one simulated month.
+         * Advances one country's government state by one simulated month:
+         * - Advances policy durations, expirations, and cooldowns.
+         * - Syncs ministry budgets cleanly.
+         * Note: Popular approval, stability, trust, and legitimacy are updated strictly ONCE per month
+         * by Stage 5 PoliticalSystem (SimSystemPhase.POLITICS) after PopulationSystem runs, avoiding
+         * any duplicate calculation or stale social data.
          */
         fun stepMonthlyCountryGovernment(country: CountrySimState, yearMonth: Int): CountrySimState {
             val gov = country.government
             val econ = country.economy
 
-            // 1) Advance approval & stability using policies active during the month that just completed
-            val (nextApproval, nextStability) = computeNextApprovalAndStability(gov, econ)
-
-            // 2) For simplified foreign scenario countries, update indices and sync budgets only
+            // 1) For simplified foreign scenario countries, mark processed & sync budgets only
             if (gov.isSimplifiedScenario && !country.isPlayerCountry) {
                 val syncedForeign = syncMinistryBudgets(
-                    gov.copy(
-                        approvalRating = nextApproval,
-                        stability = nextStability,
-                        lastGovernmentProcessedYearMonth = yearMonth
-                    ),
+                    gov.copy(lastGovernmentProcessedYearMonth = yearMonth),
                     econ.gdp
                 )
                 return country.copy(government = syncedForeign)
             }
 
-            // 3) Advance cooldowns (decrement existing cooldowns first)
+            // 2) Advance cooldowns (decrement existing cooldowns first)
             val nextCooldowns = LinkedHashMap<String, Int>()
             for ((policyId, monthsLeft) in gov.policyCooldowns) {
                 val next = monthsLeft - 1
                 if (next > 0) nextCooldowns[policyId] = next
             }
 
-            // 4) Decrement durations on active policies & expire finished ones into cooldown
+            // 3) Decrement durations on active policies & expire finished ones into cooldown
             val survivingPolicies = ArrayList<ActivePolicyState>(gov.activePolicies.size)
             var anyExpired = false
             for (active in gov.activePolicies) {
                 val def = GovernmentCatalog.getById(active.policyId) ?: continue
                 val rem = active.remainingMonths
                 if (rem == null) {
-                    // Continuous policy stays active until player turns it off
                     survivingPolicies.add(active)
                 } else if (rem > 1) {
                     survivingPolicies.add(active.copy(remainingMonths = rem - 1))
@@ -327,14 +351,11 @@ class GovernmentSystem : SimTickSystem {
                 gov.copy(
                     activePolicies = survivingPolicies,
                     policyCooldowns = nextCooldowns,
-                    approvalRating = nextApproval,
-                    stability = nextStability,
                     lastGovernmentProcessedYearMonth = yearMonth
                 ),
                 econ.gdp
             )
 
-            // If a policy just expired, refresh projected expenses so UI shows updated next-month projection
             val finalEcon = if (anyExpired) {
                 reconcileEconomyPreview(econ, updatedGov)
             } else {
@@ -363,7 +384,11 @@ class GovernmentSystem : SimTickSystem {
          * - Internal Security, Public Administration & Defense priorities
          * - Active public policies' monthlyStabilityDelta
          */
-        fun computeNextApprovalAndStability(gov: GovernmentState, econ: EconomyState): Pair<Double, Double> {
+        fun computeNextApprovalAndStability(
+            gov: GovernmentState,
+            econ: EconomyState,
+            popModifiers: PopulationGovernmentModifiers = PopulationGovernmentModifiers()
+        ): Pair<Double, Double> {
             val safeApproval = if (gov.approvalRating.isFinite()) gov.approvalRating.coerceIn(0.0, 100.0) else 55.0
             val safeStability = if (gov.stability.isFinite()) gov.stability.coerceIn(0.0, 100.0) else 60.0
 
@@ -400,6 +425,7 @@ class GovernmentSystem : SimTickSystem {
                 growthApprovalImpact +
                 ministryApprovalImpact +
                 policyApproval +
+                popModifiers.monthlyApprovalDelta +
                 approvalEquilibriumPull
 
             val boundedApprovalDelta = rawApprovalDelta.coerceIn(
@@ -419,6 +445,7 @@ class GovernmentSystem : SimTickSystem {
                 approvalFeedback +
                 ministryStabilityImpact +
                 policyStability +
+                popModifiers.monthlyStabilityDelta +
                 stabilityEquilibriumPull
 
             val boundedStabilityDelta = rawStabilityDelta.coerceIn(
@@ -490,18 +517,31 @@ class GovernmentSystem : SimTickSystem {
                 }
             }
 
+            val safeApproval = if (raw.approvalRating.isFinite()) {
+                raw.approvalRating.coerceIn(GovernmentConfig.APPROVAL_MIN, GovernmentConfig.APPROVAL_MAX)
+            } else 55.0
+            val safeStability = if (raw.stability.isFinite()) {
+                raw.stability.coerceIn(GovernmentConfig.STABILITY_MIN, GovernmentConfig.STABILITY_MAX)
+            } else 60.0
+            val cleanPolitical = PoliticalSystem.sanitizePolitical(
+                raw = raw.political.copy(
+                    countryId = raw.countryId,
+                    approvalRating = safeApproval,
+                    stability = safeStability
+                ),
+                fallbackApproval = safeApproval,
+                fallbackStability = safeStability
+            )
+
             val sanitized = raw.copy(
                 leaderTitle = raw.leaderTitle.ifBlank { raw.governmentType.defaultLeaderTitlePt },
                 isSimplifiedScenario = !isPlayer,
                 ministries = completeMinistries,
                 activePolicies = validPolicies,
                 policyCooldowns = validCooldowns,
-                approvalRating = if (raw.approvalRating.isFinite()) {
-                    raw.approvalRating.coerceIn(GovernmentConfig.APPROVAL_MIN, GovernmentConfig.APPROVAL_MAX)
-                } else 55.0,
-                stability = if (raw.stability.isFinite()) {
-                    raw.stability.coerceIn(GovernmentConfig.STABILITY_MIN, GovernmentConfig.STABILITY_MAX)
-                } else 60.0,
+                approvalRating = cleanPolitical.approvalRating,
+                stability = cleanPolitical.stability,
+                political = cleanPolitical,
                 governmentVersion = GovernmentConfig.GOVERNMENT_VERSION
             )
 

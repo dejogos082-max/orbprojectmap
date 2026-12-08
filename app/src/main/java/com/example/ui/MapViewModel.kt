@@ -99,6 +99,7 @@ data class MapUiState(
     val searchQuery: String = "",
     val searchResults: List<CatalogRow> = emptyList(),
     val isLoadingFullMap: Boolean = false,
+    val isBakingUltraMap: Boolean = false,
     val qualityMode: QualityMode = QualityMode.AUTO,
     val flyToRequest: FlyToRequest? = null,
     val resetViewToken: Long = 0L,
@@ -398,27 +399,44 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         bakeJob?.cancel()
+        val isUltraTarget = qualityTier >= 2
+        if (isUltraTarget) {
+            _uiState.update { it.copy(isBakingUltraMap = true) }
+        }
         bakeJob = viewModelScope.launch {
-            val baked = loadOrBakeGlobalTextures(
-                doc = doc,
-                base = base,
-                qualityTier = qualityTier,
-                fingerprint = fingerprint,
-                reportStartupProgress = false
-            )
-            regionalTileManager.updateContext(fingerprint, qualityTier, memoryBudget)
-            val diag = cacheManager.collectDiagnostics(
-                isWarmHit = lastWarmHit,
-                ramTilesLoaded = regionalTileManager.loadedTileCount,
-                ramTilesMax = regionalTileManager.maxTilesInRam,
-                lastInitMs = lastInitDurationMs
-            )
-            _uiState.update { state ->
-                if (state.document === doc) {
-                    state.copy(bakedTextures = baked, cacheDiagnostics = diag)
-                } else {
-                    state
+            try {
+                val baked = loadOrBakeGlobalTextures(
+                    doc = doc,
+                    base = base,
+                    qualityTier = qualityTier,
+                    fingerprint = fingerprint,
+                    reportStartupProgress = false
+                )
+                if (isUltraTarget) {
+                    // Full-world Ultra HD 4K replaces regional tiles cleanly and frees tile RAM
+                    regionalTileManager.clearRamCache()
                 }
+                regionalTileManager.updateContext(fingerprint, qualityTier, memoryBudget)
+                val diag = cacheManager.collectDiagnostics(
+                    isWarmHit = lastWarmHit,
+                    ramTilesLoaded = regionalTileManager.loadedTileCount,
+                    ramTilesMax = regionalTileManager.maxTilesInRam,
+                    lastInitMs = lastInitDurationMs
+                )
+                _uiState.update { state ->
+                    if (state.document === doc) {
+                        state.copy(
+                            bakedTextures = baked,
+                            cacheDiagnostics = diag,
+                            isBakingUltraMap = false
+                        )
+                    } else {
+                        state.copy(isBakingUltraMap = false)
+                    }
+                }
+            } catch (err: Throwable) {
+                _uiState.update { it.copy(isBakingUltraMap = false) }
+                throw err
             }
         }
     }
@@ -455,6 +473,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val doc = state.document ?: return
         val base = state.baseTextures ?: return
         val baked = state.bakedTextures ?: return
+        // In Ultra mode with full-world 4K texture ready, the entire planet is already Ultra HD at once
+        if (baked.qualityTier >= 2 && baked.terrainRelief.width >= 3840) {
+            return
+        }
         regionalTileManager.requestViewportTiles(
             visibleWorld = visibleWorld,
             zoomRel = zoomRel,

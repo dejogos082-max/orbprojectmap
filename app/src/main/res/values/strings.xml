@@ -127,4 +127,41 @@
     <string name="gov_switch_body_existing">Ao trocar o governo de %1$s para %2$s, a partida atual será encerrada e o jogo começará do zero em 01/01/2026.</string>
     <string name="gov_switch_body_fresh">Iniciar novo governo em %1$s reiniciará o calendário e o cenário do zero em 01/01/2026.</string>
     <string name="gov_switch_confirm">Começar do zero</string>
+
+    <!-- Etapa 4: População, Demografia e Sociedade + Ultra HD 4K -->
+    <string name="status_baking_ultra_4k">Preparando mapa Ultra HD 4K…</string>
+    <string name="tab_country_society">Sociedade</string>
+    <string name="soc_total_population">População total</string>
+    <string name="soc_annual_growth">Cresc. anual</string>
+    <string name="soc_monthly_vitals">Nasc. / Óbitos (mês)</string>
+    <string name="soc_natural_balance">Saldo natural</string>
+    <string name="soc_age_distribution_title">Estrutura etária</string>
+    <string name="soc_age_0_14">0–14 anos</string>
+    <string name="soc_age_15_64">15–64 anos</string>
+    <string name="soc_age_65_plus">65+ anos</string>
+    <string name="soc_labor_title">Força de trabalho</string>
+    <string name="soc_participation_short">Part.</string>
+    <string name="soc_employed">Empregados</string>
+    <string name="soc_unemployed">Desempregados</string>
+    <string name="soc_indicators_title">Indicadores sociais</string>
+    <string name="soc_health">Saúde</string>
+    <string name="soc_education">Educação</string>
+    <string name="soc_living_standard">Padrão de vida</string>
+    <string name="soc_poverty">Pobreza</string>
+    <string name="soc_migration_label">Migração agregada</string>
+    <string name="soc_migration_disabled_zero">Desativada · saldo 0</string>
+    <string name="soc_history_title">Tendência populacional</string>
+
+    <!-- Etapa 5: Sistema Político, Aprovação Popular e Estabilidade -->
+    <string name="gov_subtab_politics">Política</string>
+    <string name="pol_trust">Confiança</string>
+    <string name="pol_legitimacy">Legitimidade</string>
+    <string name="pol_groups_title">Aprovação por grupos sociais</string>
+    <string name="pol_governance_title">Governabilidade atual</string>
+    <string name="pol_gov_policy_upfront_label">Custo inicial de políticas</string>
+    <string name="pol_gov_admin_eff_label">Eficiência administrativa</string>
+    <string name="pol_gov_admin_normal">Normal</string>
+    <string name="pol_factors_title">Principais fatores recentes</string>
+    <string name="pol_factors_empty">Avance para o próximo mês para visualizar os fatores calculados.</string>
+    <string name="pol_history_title">Histórico político</string>
 </resources>
