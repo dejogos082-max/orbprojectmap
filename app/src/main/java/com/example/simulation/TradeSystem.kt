@@ -603,7 +603,7 @@ class TradeSystem : SimTickSystem {
                         val goodsValue = qty * unitPrice
                         val transportCost = goodsValue * freightRate
                         val totalPaid = goodsValue + transportCost
-                        val effectiveTariff = if (DiplomacySystem.hasActiveTradeAgreement(state.diplomacy, buyer.id, seller.id)) {
+                        val effectiveTariff = if (DiplomacySystem.hasActiveTradeAgreement(state.diplomacy, buyer.id, seller.id, state.calendar.yearMonthKey)) {
                             buyer.sanitizedTrade.tariffRate * DiplomacyConfig.TRADE_TARIFF_DISCOUNT_FACTOR
                         } else buyer.sanitizedTrade.tariffRate
                         val tariffAmount = goodsValue * effectiveTariff
