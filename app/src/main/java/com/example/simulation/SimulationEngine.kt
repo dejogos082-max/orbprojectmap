@@ -32,6 +32,7 @@ class SimulationEngine(
         register(PopulationSystem())
         register(PoliticalSystem())
         register(TradeSystem())
+        register(DiplomacySystem())
     },
     private val onAutosaveRequested: (GameState) -> Unit = {}
 ) {
@@ -57,6 +58,7 @@ class SimulationEngine(
             processedDecisionKeys.clear()
             val countriesMap = buildCountryMap(doc, existing = emptyMap(), playerCountryId = null)
             val initialWorldMarket = TradeSystem.createInitialWorldMarket(countriesMap)
+            val initialDiplomacy = DiplomacySystem.createInitialDiplomacyState()
             accumulatorSec = 0.0
             ticksSinceLastAutosave = 0L
             hasUnsavedChanges = false
@@ -72,7 +74,8 @@ class SimulationEngine(
                 lastProcessedYearMonth = SimCalendarDate.INITIAL.yearMonthKey,
                 initialDataVersion = SimulationConfig.INITIAL_DATA_VERSION,
                 countries = countriesMap,
-                worldMarket = initialWorldMarket
+                worldMarket = initialWorldMarket,
+                diplomacy = initialDiplomacy
             )
         }
     }
@@ -89,6 +92,11 @@ class SimulationEngine(
             } else {
                 TradeSystem.createInitialWorldMarket(synced, savedState.lastProcessedYearMonth)
             }
+            val syncedDiplomacy = DiplomacySystem.sanitizeDiplomacyState(
+                raw = savedState.diplomacy,
+                validCountryIds = synced.keys,
+                fallbackYearMonth = savedState.lastProcessedYearMonth
+            )
             accumulatorSec = 0.0
             ticksSinceLastAutosave = 0L
             hasUnsavedChanges = false
@@ -97,7 +105,8 @@ class SimulationEngine(
                 playerCountryId = validPlayer,
                 selectedCountryId = validSelected,
                 countries = synced,
-                worldMarket = syncedWorld
+                worldMarket = syncedWorld,
+                diplomacy = syncedDiplomacy
             )
         }
     }
@@ -116,7 +125,12 @@ class SimulationEngine(
             } else {
                 TradeSystem.createInitialWorldMarket(merged, current.lastProcessedYearMonth)
             }
-            _gameState.value = current.copy(countries = merged, worldMarket = nextWorld)
+            val nextDiplomacy = DiplomacySystem.sanitizeDiplomacyState(
+                raw = current.diplomacy,
+                validCountryIds = merged.keys,
+                fallbackYearMonth = current.lastProcessedYearMonth
+            )
+            _gameState.value = current.copy(countries = merged, worldMarket = nextWorld, diplomacy = nextDiplomacy)
         }
     }
 
@@ -263,6 +277,7 @@ class SimulationEngine(
             }
 
             val freshWorldMarket = TradeSystem.createInitialWorldMarket(freshCountries)
+            val freshDiplomacy = DiplomacySystem.createInitialDiplomacyState()
             val fresh = GameState(
                 saveVersion = SimulationConfig.CURRENT_SAVE_VERSION,
                 matchId = UUID.randomUUID().toString(),
@@ -275,7 +290,8 @@ class SimulationEngine(
                 lastProcessedYearMonth = SimCalendarDate.INITIAL.yearMonthKey,
                 initialDataVersion = SimulationConfig.INITIAL_DATA_VERSION,
                 countries = freshCountries,
-                worldMarket = freshWorldMarket
+                worldMarket = freshWorldMarket,
+                diplomacy = freshDiplomacy
             )
             _gameState.value = fresh
             fresh
@@ -612,6 +628,90 @@ class SimulationEngine(
                         title = "Tarifa comercial atualizada",
                         message = "Nova alíquota de ${EconomyConfig.formatPercent(clamped)} aplicada às próximas importações."
                     )
+                }
+
+                is PresidentialDecisionRequest.BuildEmbassy -> {
+                    val (nextState, rawFb) = DiplomacySystem.executeBuildEmbassy(current, playerId, request.targetCountryId)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.ImproveRelations -> {
+                    val (nextState, rawFb) = DiplomacySystem.executeImproveRelations(current, playerId, request.targetCountryId)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.ReduceTension -> {
+                    val (nextState, rawFb) = DiplomacySystem.executeReduceTension(current, playerId, request.targetCountryId)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.ProposeTreaty -> {
+                    val (nextState, rawFb) = DiplomacySystem.executeProposeTreaty(current, playerId, request)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.RespondDiplomaticProposal -> {
+                    val (nextState, rawFb) = DiplomacySystem.executeRespondProposal(current, playerId, request.proposalId, request.accept)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.CancelDiplomaticProposal -> {
+                    val (nextState, rawFb) = DiplomacySystem.executeCancelProposal(current, playerId, request.proposalId)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.TerminateTreaty -> {
+                    val (nextState, rawFb) = DiplomacySystem.executeTerminateTreaty(current, playerId, request.treatyId)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
                 }
             }
         }

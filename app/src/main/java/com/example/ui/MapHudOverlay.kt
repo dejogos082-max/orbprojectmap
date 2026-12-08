@@ -89,6 +89,7 @@ enum class CountryCardTab {
     GOVERNMENT,
     SOCIETY,
     TRADE,
+    DIPLOMACY,
     RELIEF
 }
 
@@ -122,6 +123,7 @@ fun MapHudOverlay(
     onSetSpeed: (SimSpeed) -> Unit,
     onAssumeGovernment: (String) -> Unit,
     onOpenPlayerGovernment: () -> Unit,
+    onSelectCountry: (String) -> Unit,
     onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
     onDismissDecisionFeedback: () -> Unit,
     onSetPlayerTaxRate: (Double) -> Unit,
@@ -338,6 +340,7 @@ fun MapHudOverlay(
                     openGovernmentTabToken = uiState.openGovernmentTabToken,
                     getReliefProfile = getReliefProfile,
                     onAssumeGovernment = { onAssumeGovernment(country.id) },
+                    onSelectCountry = onSelectCountry,
                     onExecutePresidentialDecision = onExecutePresidentialDecision,
                     onSetPlayerTaxRate = onSetPlayerTaxRate,
                     onClose = onCloseCard
@@ -697,6 +700,7 @@ private fun CountryInfoCard(
     openGovernmentTabToken: Long,
     getReliefProfile: (String) -> CountryReliefProfile?,
     onAssumeGovernment: () -> Unit,
+    onSelectCountry: (String) -> Unit,
     onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
     onSetPlayerTaxRate: (Double) -> Unit,
     onClose: () -> Unit
@@ -828,6 +832,13 @@ private fun CountryInfoCard(
                         onClick = { activeTab = CountryCardTab.TRADE },
                         testTag = "tab_country_trade",
                         modifier = Modifier.widthIn(min = 74.dp)
+                    )
+                    CountryTabChip(
+                        label = stringResource(R.string.tab_country_diplomacy),
+                        selected = activeTab == CountryCardTab.DIPLOMACY,
+                        onClick = { activeTab = CountryCardTab.DIPLOMACY },
+                        testTag = "tab_country_diplomacy",
+                        modifier = Modifier.widthIn(min = 82.dp)
                     )
                     CountryTabChip(
                         label = stringResource(R.string.tab_country_relief),
@@ -967,6 +978,19 @@ private fun CountryInfoCard(
                             worldMarket = gameState.worldMarket,
                             countriesById = gameState.countries,
                             onExecuteDecision = onExecutePresidentialDecision
+                        )
+                    }
+                }
+                CountryCardTab.DIPLOMACY -> {
+                    if (countrySim != null) {
+                        CountryDiplomacyTab(
+                            countrySim = countrySim,
+                            playerCountry = gameState.playerCountry,
+                            diplomacy = gameState.diplomacy,
+                            countriesById = gameState.countries,
+                            currentDate = gameState.calendar,
+                            onExecuteDecision = onExecutePresidentialDecision,
+                            onSelectCountryOnMap = onSelectCountry
                         )
                     }
                 }
