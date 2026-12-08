@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Matrix
@@ -46,15 +47,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.geo.Country
 import com.example.geo.GeoMath
 import com.example.geo.WorldMapDocument
 import com.example.geo.WorldRect
 import com.example.graphics.BakedWorldTextures
 import com.example.graphics.BaseMapTextures
+import com.example.graphics.CoastSdf
 import com.example.graphics.MapShaders
 import com.example.graphics.RegionalTileManager
 import com.example.graphics.WorldTextureBaker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -164,6 +168,20 @@ fun WorldMapCanvas(
     val effectiveQualityLevel = qualityMode.tier
     val oceanShaderQuality = bakedTextures?.qualityTier ?: effectiveQualityLevel
 
+    // Fase 1: campo de distância da costa gerado em background para o tier atual.
+    // Enquanto não estiver pronto, o oceano usa o caminho de fallback (batimetria RGB).
+    var coastSdfBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(document, oceanShaderQuality) {
+        val doc = document ?: return@LaunchedEffect
+        try {
+            coastSdfBitmap = CoastSdf.bake(doc, oceanShaderQuality)
+        } catch (err: CancellationException) {
+            throw err
+        } catch (err: Throwable) {
+            coastSdfBitmap = null
+        }
+    }
+
     // AGSL animated texture-sampled ocean shader (API 33+)
     val oceanShader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MapShaders.createOceanShader() else null
@@ -182,8 +200,8 @@ fun WorldMapCanvas(
             BitmapShader(it, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR)
         }
     }
-    val bathymetryShader = remember(bakedTextures?.bathymetry) {
-        bakedTextures?.bathymetry?.takeIf { !it.isRecycled }?.let {
+    val coastSdfShader = remember(coastSdfBitmap) {
+        coastSdfBitmap?.takeIf { !it.isRecycled }?.let {
             BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         }
     }
@@ -193,15 +211,29 @@ fun WorldMapCanvas(
         }
     }
 
-    LaunchedEffect(oceanShader, oceanSurfaceShader, bathymetryShader) {
+    LaunchedEffect(oceanShader, oceanSurfaceShader, coastSdfShader) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             oceanShader != null &&
             oceanSurfaceShader != null &&
-            bathymetryShader != null
+            coastSdfShader != null
         ) {
             oceanShader.setInputShader("ocean_tex", oceanSurfaceShader)
-            oceanShader.setInputShader("bathy_tex", bathymetryShader)
+            oceanShader.setInputShader("coast_sdf", coastSdfShader)
         }
+    }
+
+    // Fase 3A: relevo sombreado no shader (Ultra em Android 13+). Nulo em outros casos -> bake sombreado.
+    val reliefShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MapShaders.createReliefShader() else null
+    }
+    val reliefPaint = remember { Paint() }
+    LaunchedEffect(reliefShader, bakedTextures) {
+        val rs = reliefShader ?: return@LaunchedEffect
+        val bt = bakedTextures ?: return@LaunchedEffect
+        val color = bt.terrainRelief.takeIf { !it.isRecycled } ?: return@LaunchedEffect
+        val height = bt.heightMap?.takeIf { !it.isRecycled } ?: return@LaunchedEffect
+        rs.setInputShader("color_tex", BitmapShader(color, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+        rs.setInputShader("height_tex", BitmapShader(height, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
     }
 
     val labelEngine = remember { ScreenSpaceLabelEngine() }
@@ -231,6 +263,15 @@ fun WorldMapCanvas(
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = Color(0x4AE0B15A).toArgb()
+        }
+    }
+    // Fase 2: contorno vetorial de países e costa (espessura fixa em pixels de tela)
+    val vectorBorderPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+            color = Color(0x6A10212C).toArgb()
         }
     }
     // Fallback border stroke used ONLY briefly if baked bitmap is unavailable
@@ -513,6 +554,30 @@ fun WorldMapCanvas(
         }
     }
 
+    fun drawReliefLayer(target: AndroidCanvas, doc: WorldMapDocument, w: Float, h: Float) {
+        val rs = reliefShader ?: return
+        val terrain = bakedTextures?.terrainRelief ?: return
+        val calib = WorldTextureBaker.reliefCalibrationForTier(WorldTextureBaker.TIER_ULTRA, false)
+        rs.setFloatUniform("cam_pos", camX, camY)
+        rs.setFloatUniform("cam_zoom", camZoom)
+        rs.setFloatUniform("view_size", w, h)
+        rs.setFloatUniform("world_size", doc.width, doc.height)
+        rs.setFloatUniform("tex_size", terrain.width.toFloat(), terrain.height.toFloat())
+        rs.setFloatUniform("shade_gain", calib.shadeGain)
+        rs.setFloatUniform("slope_scale", calib.slopeScale)
+        rs.setFloatUniform("crevice_gain", calib.creviceGain)
+        rs.setFloatUniform("detail_weight", calib.detailWeight)
+        rs.setFloatUniform("micro_weight", calib.microWeight)
+        rs.setFloatUniform("min_shade", calib.minShade)
+        rs.setFloatUniform("max_shade", calib.maxShade)
+        reliefPaint.shader = rs
+        // Desenho em coordenadas de tela, como o oceano: matriz zerada dentro do save/restore
+        target.save()
+        target.setMatrix(Matrix())
+        target.drawRect(0f, 0f, w, h, reliefPaint)
+        target.restore()
+    }
+
     fun drawLandLayer(
         target: AndroidCanvas,
         doc: WorldMapDocument,
@@ -533,7 +598,12 @@ fun WorldMapCanvas(
         val baked = bakedTextures
         val terrainBmp = baked?.terrainRelief
         if (terrainBmp != null && !terrainBmp.isRecycled) {
-            target.drawBitmap(terrainBmp, null, worldDestRect, bitmapDrawPaint)
+            val heightBmp = baked?.heightMap
+            if (reliefShader != null && heightBmp != null && !heightBmp.isRecycled) {
+                drawReliefLayer(target, doc, w, h)
+            } else {
+                target.drawBitmap(terrainBmp, null, worldDestRect, bitmapDrawPaint)
+            }
 
             // Regional HD close-zoom tiles for Medium/High (and ultra-close zoom on Ultra)
             val tileMinZoom = if (baked.qualityTier >= WorldTextureBaker.TIER_ULTRA) 3.20f else 2.20f
@@ -560,6 +630,15 @@ fun WorldMapCanvas(
                         target.drawBitmap(tile.bitmap, null, tileDestRect, bitmapDrawPaint)
                     }
                 }
+            }
+
+            // Fase 2: fronteiras e costa em vetor, sempre nítidas (1 dp de espessura, independente do zoom)
+            vectorBorderPaint.strokeWidth = (1.0f * density) * invZoom
+            val borderTilesVec = doc.borderTiles
+            for (i in borderTilesVec.indices) {
+                val tile = borderTilesVec[i]
+                if (!tile.bbox.intersects(visibleWorld)) continue
+                target.drawPath(tile.borderPath, vectorBorderPaint)
             }
 
             // 2) Warm translucent gold wash + luminous gold border strictly on the single selected country
@@ -595,6 +674,49 @@ fun WorldMapCanvas(
         }
 
         target.restore()
+    }
+
+    // Fase 0: overlay de medição de densidade de texels (só em builds de debug)
+    val debugTextPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            typeface = Typeface.MONOSPACE
+        }
+    }
+    val debugBgPaint = remember {
+        Paint().apply { color = 0xB0000000.toInt() }
+    }
+    fun drawTexelDebug(
+        native: AndroidCanvas,
+        w: Float,
+        h: Float,
+        zoomRel: Float,
+        doc: WorldMapDocument,
+        tier: Int,
+        terrainTexelsWide: Int?,
+        sdfTexelsWide: Int?
+    ) {
+        val tileActive = tier >= WorldTextureBaker.TIER_MEDIUM &&
+            zoomRel >= (if (tier >= WorldTextureBaker.TIER_ULTRA) 3.20f else 2.20f)
+        val lines = TexelDensityReport.build(
+            zoomPxPerUnit = camZoom,
+            worldWidth = doc.width,
+            terrainTexelsWide = terrainTexelsWide,
+            sdfTexelsWide = sdfTexelsWide,
+            tileTexelsWide = if (tileActive) WorldTextureBaker.tileSizeFor(tier) else null,
+            tileWorldWidth = doc.width / WorldTextureBaker.TILE_GRID_COLS
+        )
+        val lineH = 16f * density
+        val pad = 8f * density
+        debugTextPaint.textSize = 12f * density
+        var maxTextW = 0f
+        for (line in lines) maxTextW = max(maxTextW, debugTextPaint.measureText(line))
+        val boxBottom = h - pad
+        val boxTop = boxBottom - (lines.size * lineH + pad * 2f)
+        native.drawRect(pad, boxTop, pad * 2f + maxTextW + pad, boxBottom, debugBgPaint)
+        for (i in lines.indices) {
+            native.drawText(lines[i], pad * 2f, boxTop + pad + (i + 1) * lineH - 4f * density, debugTextPaint)
+        }
     }
 
     Canvas(
@@ -884,19 +1006,20 @@ fun WorldMapCanvas(
 
         // 1) Animated Deep-Navy Ocean + Real Bathymetry (preserves current palette, restores fluid currents)
         val bathyBmp = bakedTextures?.bathymetry
+        val sdfBmp = coastSdfBitmap
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             oceanShader != null &&
             oceanAgslPaint != null &&
             oceanSurfaceShader != null &&
-            bathymetryShader != null &&
-            bathyBmp != null &&
-            !bathyBmp.isRecycled
+            coastSdfShader != null &&
+            sdfBmp != null &&
+            !sdfBmp.isRecycled
         ) {
             oceanShader.setFloatUniform("cam_pos", camX, camY)
             oceanShader.setFloatUniform("cam_zoom", camZoom)
             oceanShader.setFloatUniform("view_size", w, h)
             oceanShader.setFloatUniform("world_size", worldW, worldH)
-            oceanShader.setFloatUniform("bathy_size", bathyBmp.width.toFloat(), bathyBmp.height.toFloat())
+            oceanShader.setFloatUniform("sdf_size", sdfBmp.width.toFloat(), sdfBmp.height.toFloat())
             oceanShader.setFloatUniform("u_time", shaderTime)
             oceanShader.setIntUniform("quality", oceanShaderQuality)
             drawIntoCanvas { canvas ->
@@ -1074,6 +1197,21 @@ fun WorldMapCanvas(
                 labelFillPaint.typeface = boldTypeface
                 labelFillPaint.color = selectedLabelColor
                 native.drawText(selectedSlot.text, selectedSlot.sx, selectedSlot.baselineY, labelFillPaint)
+            }
+        }
+
+        if (BuildConfig.DEBUG) {
+            drawIntoCanvas { canvas ->
+                drawTexelDebug(
+                    native = canvas.nativeCanvas,
+                    w = w,
+                    h = h,
+                    zoomRel = zoomRel,
+                    doc = doc,
+                    tier = oceanShaderQuality,
+                    terrainTexelsWide = bakedTextures?.terrainRelief?.width,
+                    sdfTexelsWide = coastSdfBitmap?.width
+                )
             }
         }
     }

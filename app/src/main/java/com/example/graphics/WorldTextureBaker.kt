@@ -77,6 +77,12 @@ data class ReliefCalibration(
  * - terrainRelief: ARGB_8888 alpha-masked coastlines + Google Earth-grade satellite biomes
  *   + refined low-profile hillshade + biome-matched urban fabric at verified capitals/cities
  */
+/** Saída do bake de terreno: cor (sem sombra no modo 3A) e mapa de altura codificado em 16 bits. */
+data class TerrainBakeOutput(
+    val color: Bitmap,
+    val height: Bitmap?
+)
+
 data class BakedWorldTextures(
     val bathymetry: Bitmap,
     val terrainRelief: Bitmap,
@@ -85,7 +91,9 @@ data class BakedWorldTextures(
     val datasetFingerprint: String,
     val requestedQualityTier: Int = qualityTier,
     val isFallback: Boolean = false,
-    val fallbackReason: String? = null
+    val fallbackReason: String? = null,
+    /** Fase 3A: mapa de altura (16 bits em R,G) para o shader de relevo. Nulo fora do modo Ultra em API 33+. */
+    val heightMap: Bitmap? = null
 )
 
 object WorldTextureBaker {
@@ -602,7 +610,15 @@ object WorldTextureBaker {
             h = terrainH,
             qualityTier = qualityTier.coerceIn(TIER_LOW, TIER_ULTRA),
             isRegionalClosePass = false
-        )
+        ).color
+    }
+
+    /** Lado, em texels, de uma tile regional HD para cada tier. */
+    fun tileSizeFor(qualityTier: Int): Int = when (qualityTier.coerceIn(TIER_LOW, TIER_ULTRA)) {
+        TIER_ULTRA -> 640
+        TIER_HIGH -> 512
+        TIER_MEDIUM -> 384
+        else -> 256
     }
 
     suspend fun bakeRegionalTile(
@@ -613,12 +629,7 @@ object WorldTextureBaker {
         qualityTier: Int
     ): Bitmap = withContext(Dispatchers.Default) {
         val tier = qualityTier.coerceIn(TIER_LOW, TIER_ULTRA)
-        val tileSize = when (tier) {
-            TIER_ULTRA -> 640
-            TIER_HIGH -> 512
-            TIER_MEDIUM -> 384
-            else -> 256
-        }
+        val tileSize = tileSizeFor(tier)
         val rect = tileWorldRect(doc, row, col)
         bakeTerrainRegionInternal(
             doc = doc,
@@ -628,7 +639,43 @@ object WorldTextureBaker {
             h = tileSize,
             qualityTier = tier,
             isRegionalClosePass = true
+        ).color
+    }
+
+    /** Fase 3A: sombreamento no shader só no Ultra em Android 13+ (o resto mantém o bake sombreado). */
+    fun shaderReliefEnabled(qualityTier: Int): Boolean =
+        qualityTier >= TIER_ULTRA && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+
+    /** Terreno global em camadas (cor + altura no modo 3A). */
+    suspend fun bakeGlobalTerrainLayers(
+        doc: WorldMapDocument,
+        base: BaseMapTextures,
+        qualityTier: Int
+    ): TerrainBakeOutput = withContext(Dispatchers.Default) {
+        val (terrainW, terrainH) = resolveGlobalTerrainDimensions(qualityTier)
+        val tier = qualityTier.coerceIn(TIER_LOW, TIER_ULTRA)
+        bakeTerrainRegionInternal(
+            doc = doc,
+            base = base,
+            region = WorldRect(0f, 0f, doc.width, doc.height),
+            w = terrainW,
+            h = terrainH,
+            qualityTier = tier,
+            isRegionalClosePass = false,
+            shadeInShader = shaderReliefEnabled(tier)
         )
+    }
+
+    /** Codifica altura normalizada [0,1] em 16 bits (R = byte alto, G = byte baixo). */
+    private fun encodeHeight16(heights: FloatArray, w: Int, h: Int): Bitmap {
+        val px = IntArray(w * h)
+        for (i in px.indices) {
+            val v = (heights[i].coerceIn(0f, 1f) * 65535f + 0.5f).toInt().coerceIn(0, 65535)
+            px[i] = (0xFF shl 24) or ((v ushr 8) shl 16) or ((v and 0xFF) shl 8)
+        }
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(px, 0, w, 0, 0, w, h)
+        return bmp
     }
 
     private fun decodeScaledWithFallback(
@@ -791,8 +838,9 @@ object WorldTextureBaker {
         w: Int,
         h: Int,
         qualityTier: Int,
-        isRegionalClosePass: Boolean
-    ): Bitmap {
+        isRegionalClosePass: Boolean,
+        shadeInShader: Boolean = false
+    ): TerrainBakeOutput {
         val calib = reliefCalibrationForTier(qualityTier, isRegionalClosePass)
         val highDetailPass = qualityTier >= TIER_HIGH || isRegionalClosePass
         val sx = w / region.width
@@ -1015,10 +1063,16 @@ object WorldTextureBaker {
             }
         }
 
+        // Fase 3A: codifica a altura em 16 bits para o shader de relevo (antes de qualquer sombreamento)
+        var heightOut: Bitmap? = null
+        if (shadeInShader) {
+            heightOut = encodeHeight16(heightBuf, w, h)
+        }
+
         // Pass 2: Refined, low-profile NW -> SE hillshade calibrated by quality tier & LOD (in-place into baseRgb)
         val outPixels = baseRgb
         val slopeScale = calib.slopeScale
-        for (y in 0 until h) {
+        for (y in 0 until (if (shadeInShader) 0 else h)) {
             if ((y and 31) == 0) coroutineContext.ensureActive()
             val rowOff = y * w
             val yUp = max(0, y - 1) * w
@@ -1120,32 +1174,8 @@ object WorldTextureBaker {
             }
         }
 
-        // Crisp hairline national borders baked directly inside land silhouette
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-            strokeWidth = (0.95f / sx).coerceIn(1.2f, 6.0f)
-            color = 0x5615262A
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
-        }
-        val borderTiles = doc.borderTiles
-        for (i in borderTiles.indices) {
-            val bt = borderTiles[i]
-            if (!bt.bbox.intersects(region)) continue
-            outCanvas.drawPath(bt.borderPath, borderPaint)
-        }
-
-        // Crisp shoreline contour along land edges
-        val coastEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-            strokeWidth = (1.05f / sx).coerceIn(1.2f, 6.2f)
-            color = 0x64091E2A
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
-        }
-        outCanvas.drawPath(doc.allLandPath, coastEdgePaint)
+        // Fase 2: fronteiras e contorno da costa NÃO são mais gravados no bitmap.
+        // São desenhados em vetor pelo WorldMapCanvas, com espessura fixa em pixels de tela.
 
         // Grounded coastal contact shadow drawn strictly BEHIND land alpha (blends over animated ocean)
         outCanvas.save()
@@ -1162,7 +1192,7 @@ object WorldTextureBaker {
         outCanvas.restore()
 
         out.setHasMipMap(true)
-        return out
+        return TerrainBakeOutput(out, heightOut)
     }
 
     private fun sampleDetailSeamless(
