@@ -8,7 +8,9 @@ import java.util.UUID
  * All tick timings, speed multipliers, save versions, and catch-up limits live here.
  */
 object SimulationConfig {
-    const val CURRENT_SAVE_VERSION = 6
+    const val CURRENT_SAVE_VERSION = 7
+    const val STAGE_7_SAVE_VERSION = 7
+    const val STAGE_6_SAVE_VERSION = 6
     const val STAGE_5_SAVE_VERSION = 5
     const val STAGE_4_SAVE_VERSION = 4
     const val STAGE_3_SAVE_VERSION = 3
@@ -99,7 +101,7 @@ enum class SimSpeed(val label: String, val multiplier: Double) {
 
 /**
  * Deterministic ordered phases reserved for ORBE's 12-stage roadmap.
- * Only ECONOMY (Stage 2) is active in this milestone; stages 3..11 remain extension points.
+ * Registered systems are deterministic and ordered by phase; each stage extends the same GameState.
  */
 enum class SimSystemPhase(val order: Int) {
     ECONOMY(2),
@@ -159,8 +161,7 @@ class TickSystemRegistry {
 }
 
 /**
- * Strongly typed placeholder markers reserving per-country extension slots for Stages 3..11
- * without implementing premature mechanics or using untyped Any fields.
+ * Compatibility extension slots retained for older saves and future optional metadata.
  */
 data class CountrySimExtensions(
     val governmentPlaceholder: String? = null,
@@ -207,7 +208,8 @@ data class GameState(
     val initialDataVersion: String = SimulationConfig.INITIAL_DATA_VERSION,
     val lastSavedAtEpochMs: Long = 0L,
     val countries: Map<String, CountrySimState> = emptyMap(),
-    val worldMarket: WorldMarketState = WorldMarketState()
+    val worldMarket: WorldMarketState = WorldMarketState(),
+    val diplomacy: DiplomacyState = DiplomacyState()
 ) {
     val playerCountry: CountrySimState?
         get() = playerCountryId?.let { countries[it] }
