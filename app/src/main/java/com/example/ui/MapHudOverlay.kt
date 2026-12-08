@@ -343,6 +343,7 @@ fun MapHudOverlay(
                     onAssumeGovernment = { onAssumeGovernment(country.id) },
                     onExecutePresidentialDecision = onExecutePresidentialDecision,
                     onSetPlayerTaxRate = onSetPlayerTaxRate,
+                    onDiplomacyAction = onDiplomacyAction,
                     onClose = onCloseCard
                 )
             }
@@ -702,6 +703,7 @@ private fun CountryInfoCard(
     onAssumeGovernment: () -> Unit,
     onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
     onSetPlayerTaxRate: (Double) -> Unit,
+    onDiplomacyAction: (DiplomacyActionRequest) -> Unit,
     onClose: () -> Unit
 ) {
     val gameState by gameStateFlow.collectAsStateWithLifecycle()
