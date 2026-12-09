@@ -100,8 +100,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ORBE-debug-signing-key
-          path: ${{ runner.temp }}/orbe-debug-key/debug.keystore
-          if-no-files-found: warn
+          path: ~/.android/debug.keystore
+          if-no-files-found: error
           retention-days: 90
 
       - name: Upload Debug APK
