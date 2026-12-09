@@ -115,7 +115,6 @@ enum class CountryCardTab {
 fun MapHudOverlay(
     uiState: MapUiState,
     geoFlow: StateFlow<GeoReadout>,
-    telemetryFlow: StateFlow<PerformanceTelemetry>,
     gameStateFlow: StateFlow<GameState>,
     autosaveBadgeFlow: StateFlow<AutosaveBadgeState>,
     saveRecoveryNoticeFlow: StateFlow<SaveRecoveryNotice?>,
@@ -128,13 +127,7 @@ fun MapHudOverlay(
     onZoomOut: () -> Unit,
     onCloseCard: () -> Unit,
     onSelectHudModule: (HudCommandModule?) -> Unit,
-    onOpenSettings: (SettingsSheetTab) -> Unit,
-    onCloseSettings: () -> Unit,
-    onSelectSettingsTab: (SettingsSheetTab) -> Unit,
-    onSaveToSlot: (Int) -> Unit,
-    onLoadFromSlot: (Int) -> Unit,
-    onStartNewGameInSlot: (Int) -> Unit,
-    onDeleteSaveSlot: (Int) -> Unit,
+    onOpenSettings: (SettingsSection) -> Unit,
     onOnboardingSearchChanged: (String) -> Unit,
     onOnboardingPickCountry: (String) -> Unit,
     onOnboardingPresidentNameChanged: (String) -> Unit,
@@ -146,8 +139,6 @@ fun MapHudOverlay(
     onUpdatePresidentProfile: (String, Int) -> Unit,
     onCenterOnPlayerCountry: () -> Unit,
     onSetPlayMode: (Boolean, SimSpeed?) -> Unit,
-    onQualityModeSelected: (QualityMode) -> Unit,
-    onRebuildCache: () -> Unit,
     onAssumeGovernment: (String) -> Unit,
     onSelectCountry: (String) -> Unit,
     onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
@@ -165,14 +156,14 @@ fun MapHudOverlay(
     }
 
     BackHandler(
-        enabled = uiState.isPresidentProfileEditorOpen ||
-            uiState.isSettingsOpen ||
-            uiState.activeHudModule != null ||
-            uiState.selectedCountry != null
+        enabled = !uiState.isSettingsOpen && (
+            uiState.isPresidentProfileEditorOpen ||
+                uiState.activeHudModule != null ||
+                uiState.selectedCountry != null
+            )
     ) {
         when {
             uiState.isPresidentProfileEditorOpen -> onClosePresidentProfileEditor()
-            uiState.isSettingsOpen -> onCloseSettings()
             uiState.activeHudModule != null -> onSelectHudModule(null)
             uiState.selectedCountry != null -> onCloseCard()
         }
@@ -182,14 +173,14 @@ fun MapHudOverlay(
         modifier = modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-        // TOP-LEFT / TOP: Presidential Header Bar when playing (or compact ORBE brand badge during onboarding)
+        // TOP-LEFT / TOP: Ultra-compact Presidential Header Bar when playing (or compact ORBE brand badge during onboarding)
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(end = 56.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(end = 50.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             if (!isOnboardingActive && gameState.playerCountryId != null) {
                 PresidentialHeaderBar(
@@ -305,10 +296,10 @@ fun MapHudOverlay(
             )
         }
 
-        // TOP-RIGHT: Discreet circular Settings button (Saves 5 slots + Graphics/System)
+        // TOP-RIGHT: Ultra-compact circular Settings button (opens dedicated full-screen Settings Hub)
         SettingsCornerButton(
             isOpen = uiState.isSettingsOpen,
-            onClick = { onOpenSettings(SettingsSheetTab.SAVES) },
+            onClick = { onOpenSettings(SettingsSection.HUB) },
             modifier = Modifier.align(Alignment.TopEnd)
         )
 
@@ -330,22 +321,22 @@ fun MapHudOverlay(
                 onAvatarSelected = onOnboardingAvatarSelected,
                 onBackToPick = onOnboardingBackToPick,
                 onConfirmAssume = onOnboardingConfirmAssume,
-                onOpenLoadSaves = { onOpenSettings(SettingsSheetTab.SAVES) }
+                onOpenLoadSaves = { onOpenSettings(SettingsSection.SAVES) }
             )
         } else if (gameState.playerCountryId != null) {
-            // BOTTOM-LEFT (above dock): Geo Coordinates + floating circular Zoom (+ / −) & World Reset (🌐)
+            // BOTTOM-LEFT (tucked cleanly above separated medallions): Geo Coordinates + compact Zoom & World Reset
             AnimatedVisibility(
                 visible = uiState.activeHudModule == null,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(bottom = 78.dp)
+                    .padding(bottom = 54.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     GeoCoordsPill(geoFlow = geoFlow)
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         MapCircleControlButton(
                             icon = Icons.Filled.Add,
                             contentDescription = stringResource(R.string.action_zoom_in),
@@ -369,15 +360,15 @@ fun MapHudOverlay(
                 }
             }
 
-            // BOTTOM-RIGHT (above dock): Zero-scroll Foreign Nation Dossier Card when tapping a country
+            // BOTTOM-RIGHT (tucked above separated medallions): Lean Zero-scroll Foreign Nation Dossier Card
             AnimatedVisibility(
                 visible = uiState.selectedCountry != null && uiState.activeHudModule == null,
                 enter = fadeIn() + slideInVertically { it / 2 },
                 exit = fadeOut() + slideOutVertically { it / 2 },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(bottom = 78.dp)
-                    .widthIn(min = 290.dp, max = 410.dp)
+                    .padding(bottom = 54.dp)
+                    .widthIn(min = 264.dp, max = 360.dp)
             ) {
                 uiState.selectedCountry?.let { country ->
                     ForeignCountryDossierCard(
@@ -393,7 +384,7 @@ fun MapHudOverlay(
                 }
             }
 
-            // BOTTOM-CENTER: 5-Button iOS Frosted-Glass Command Dock + Zero-Scroll Widget Drawers
+            // BOTTOM-CENTER: 5 Separated Circular 3D Metallic Medallion Buttons + Compact Floating Drawer
             TacticalBottomHudDock(
                 gameState = gameState,
                 activeModule = uiState.activeHudModule,
@@ -406,7 +397,7 @@ fun MapHudOverlay(
         }
     }
 
-    if (uiState.isPresidentProfileEditorOpen) {
+    if (uiState.isPresidentProfileEditorOpen && !uiState.isSettingsOpen) {
         val playerSim = gameState.playerCountry
         if (playerSim != null) {
             PresidentProfileEditorDialog(
@@ -419,26 +410,6 @@ fun MapHudOverlay(
             )
         }
     }
-
-    if (uiState.isSettingsOpen) {
-        SettingsAndSavesDialog(
-            activeTab = uiState.settingsTab,
-            activeSaveSlot = uiState.activeSaveSlot,
-            hasActivePlayerCountry = gameState.playerCountryId != null,
-            qualityMode = uiState.qualityMode,
-            cacheDiagnostics = uiState.cacheDiagnostics,
-            telemetryFlow = telemetryFlow,
-            saveSlotsFlow = saveSlotsFlow,
-            onSelectTab = onSelectSettingsTab,
-            onSaveToSlot = onSaveToSlot,
-            onLoadFromSlot = onLoadFromSlot,
-            onStartNewGameInSlot = onStartNewGameInSlot,
-            onDeleteSaveSlot = onDeleteSaveSlot,
-            onQualityModeSelected = onQualityModeSelected,
-            onRebuildCache = onRebuildCache,
-            onDismiss = onCloseSettings
-        )
-    }
 }
 
 @Composable
@@ -447,27 +418,32 @@ private fun SettingsCornerButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (isOpen) OrbeColors.PanelSurfaceSolid else OrbeColors.IosGlassSurface,
-        border = BorderStroke(
-            1.dp,
-            if (isOpen) OrbeColors.AccentGold.copy(alpha = 0.85f)
-            else OrbeColors.IosGlassHairline
-        ),
-        shadowElevation = if (isOpen) 10.dp else 6.dp,
-        modifier = modifier
-            .size(48.dp)
-            .testTag("settings_button")
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.size(48.dp)
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.Outlined.Settings,
-                contentDescription = stringResource(R.string.cd_open_settings),
-                tint = if (isOpen) OrbeColors.AccentGold else OrbeColors.TextMeta,
-                modifier = Modifier.size(21.dp)
-            )
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = if (isOpen) OrbeColors.PanelSurfaceSolid else OrbeColors.IosGlassSurface,
+            border = BorderStroke(
+                0.95.dp,
+                if (isOpen) OrbeColors.AccentGold.copy(alpha = 0.85f)
+                else OrbeColors.IosGlassHairline
+            ),
+            shadowElevation = if (isOpen) 10.dp else 5.dp,
+            modifier = Modifier
+                .size(40.dp)
+                .testTag("settings_button")
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = stringResource(R.string.cd_open_settings),
+                    tint = if (isOpen) OrbeColors.AccentGold else OrbeColors.TextMeta,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
         }
     }
 }
@@ -528,23 +504,28 @@ private fun MapCircleControlButton(
     testTag: String,
     tint: Color = OrbeColors.TextPrimary
 ) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = OrbeColors.IosGlassSurface,
-        border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
-        shadowElevation = 6.dp,
-        modifier = Modifier
-            .size(48.dp)
-            .testTag(testTag)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(44.dp)
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = tint,
-                modifier = Modifier.size(20.dp)
-            )
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = OrbeColors.IosGlassSurface,
+            border = BorderStroke(0.9.dp, OrbeColors.IosGlassHairline),
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .size(38.dp)
+                .testTag(testTag)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = tint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -574,13 +555,13 @@ private fun ForeignCountryDossierCard(
     val reliefProfile = remember(country.id, reliefRevision) { getReliefProfile(country.id) }
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(18.dp),
         color = OrbeColors.IosGlassSurface,
         border = BorderStroke(
-            1.dp,
+            0.95.dp,
             if (isPlayer) OrbeColors.AccentGold.copy(alpha = 0.78f) else OrbeColors.IosGlassHairline
         ),
-        shadowElevation = 14.dp,
+        shadowElevation = 12.dp,
         modifier = Modifier.testTag("country_info_card")
     ) {
         Column(
@@ -594,8 +575,8 @@ private fun ForeignCountryDossierCard(
                         )
                     )
                 )
-                .padding(horizontal = 13.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Header
             Row(

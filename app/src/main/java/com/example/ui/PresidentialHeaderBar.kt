@@ -126,12 +126,12 @@ fun PresidentialHeaderBar(
         val isWide = maxWidth >= 600.dp
 
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(18.dp),
             color = OrbeColors.IosGlassSurface,
             border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
-            shadowElevation = 14.dp,
+            shadowElevation = 12.dp,
             modifier = Modifier
-                .widthIn(max = if (isWide) 780.dp else 480.dp)
+                .widthIn(max = if (isWide) 720.dp else 420.dp)
                 .testTag("presidential_header_bar")
         ) {
             Box(
@@ -146,19 +146,19 @@ fun PresidentialHeaderBar(
                     )
             ) {
                 if (isWide) {
-                    // Single-row iOS Presidential Header for tablets & landscape
+                    // Ultra-compact single-row iOS Presidential Header for tablets & landscape
                     Row(
                         modifier = Modifier
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         PresidentProfileChip(
                             avatarRes = avatarDrawable,
                             presidentName = presidentName,
                             countryLabel = "$countryCode · ${playerSim.displayName}",
                             onClick = onProfileClick,
-                            modifier = Modifier.widthIn(max = 200.dp)
+                            modifier = Modifier.widthIn(max = 185.dp)
                         )
 
                         HeaderVerticalHairline()
@@ -196,18 +196,18 @@ fun PresidentialHeaderBar(
                         )
                     }
                 } else {
-                    // Compact 2-row iOS Presidential Header for handheld portrait screens
+                    // Ultra-compact 2-row iOS Presidential Header for handheld portrait screens
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 9.dp, vertical = 7.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         // Row 1: President Profile + Approval + Treasury
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             PresidentProfileChip(
                                 avatarRes = avatarDrawable,
@@ -235,8 +235,8 @@ fun PresidentialHeaderBar(
                         }
 
                         HorizontalDivider(
-                            thickness = 0.7.dp,
-                            color = OrbeColors.IosGlassHairline.copy(alpha = 0.28f)
+                            thickness = 0.5.dp,
+                            color = OrbeColors.IosGlassHairline.copy(alpha = 0.26f)
                         )
 
                         // Row 2: Live Date + Autosave Dot + Pause / 1x / 2x Segmented Pill
@@ -277,32 +277,33 @@ private fun PresidentProfileChip(
     val cdText = stringResource(R.string.cd_edit_president_profile)
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(13.dp))
             .clickable(
                 role = Role.Button,
                 onClickLabel = cdText,
                 onClick = onClick
             )
             .semantics { contentDescription = cdText }
-            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .padding(horizontal = 3.dp, vertical = 1.dp)
             .testTag("presidential_profile_button"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Image(
             painter = painterResource(id = avatarRes),
             contentDescription = presidentName,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(36.dp)
+                .size(30.dp)
                 .clip(CircleShape)
-                .border(1.5.dp, OrbeColors.AccentGold, CircleShape)
+                .border(1.2.dp, OrbeColors.AccentGold, CircleShape)
         )
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
             Text(
                 text = presidentName,
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 12.5.sp,
+                    fontSize = 11.5.sp,
+                    lineHeight = 13.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 color = OrbeColors.TextPrimary,
@@ -312,7 +313,8 @@ private fun PresidentProfileChip(
             Text(
                 text = countryLabel,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.5.sp,
+                    fontSize = 9.sp,
+                    lineHeight = 10.sp,
                     fontWeight = FontWeight.Medium
                 ),
                 color = OrbeColors.AccentGold.copy(alpha = 0.92f),
@@ -332,27 +334,27 @@ private fun HeaderMetricPill(
     testTag: String
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         color = OrbeColors.IosWidgetTile,
-        border = BorderStroke(0.8.dp, accent.copy(alpha = 0.38f)),
+        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.36f)),
         modifier = Modifier.testTag(testTag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = accent,
-                modifier = Modifier.size(13.dp)
+                modifier = Modifier.size(12.dp)
             )
             Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 if (label != null) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 9.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 8.5.sp),
                         color = OrbeColors.TextSecondary,
                         maxLines = 1
                     )
@@ -360,9 +362,9 @@ private fun HeaderMetricPill(
                 Text(
                     text = value,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.5.sp,
+                        fontSize = 10.8.sp,
                         fontWeight = FontWeight.Bold,
-                        lineHeight = 13.sp
+                        lineHeight = 12.sp
                     ),
                     color = accent,
                     maxLines = 1
@@ -379,21 +381,21 @@ private fun HeaderDateChip(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.padding(start = 3.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.padding(start = 2.dp)
     ) {
         Icon(
             imageVector = Icons.Outlined.CalendarMonth,
             contentDescription = null,
             tint = OrbeColors.AccentGold.copy(alpha = 0.88f),
-            modifier = Modifier.size(14.dp)
+            modifier = Modifier.size(12.5.dp)
         )
         Text(
             text = dateText,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.4.sp
+                letterSpacing = 0.3.sp
             ),
             color = OrbeColors.TextPrimary,
             maxLines = 1,
@@ -407,7 +409,7 @@ private fun HeaderDateChip(
         }
         Box(
             modifier = Modifier
-                .size(6.dp)
+                .size(5.dp)
                 .clip(CircleShape)
                 .background(dotColor)
                 .testTag("header_autosave_dot")
@@ -425,9 +427,9 @@ private fun HeaderTimeSegmentedControl(
     onPlay2x: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(11.dp),
         color = OrbeColors.InputSurface,
-        border = BorderStroke(0.8.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f))
+        border = BorderStroke(0.75.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f))
     ) {
         Row(
             modifier = Modifier.padding(2.dp),
@@ -477,16 +479,16 @@ private fun TimeSegmentButton(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(11.dp),
+        shape = RoundedCornerShape(9.dp),
         color = if (selected) activeColor.copy(alpha = 0.24f) else Color.Transparent,
-        border = if (selected) BorderStroke(1.dp, activeColor.copy(alpha = 0.85f)) else null,
+        border = if (selected) BorderStroke(0.9.dp, activeColor.copy(alpha = 0.85f)) else null,
         modifier = Modifier
-            .heightIn(min = 34.dp)
-            .widthIn(min = 38.dp)
+            .heightIn(min = 28.dp)
+            .widthIn(min = 32.dp)
             .testTag(testTag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -494,14 +496,14 @@ private fun TimeSegmentButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = if (selected) activeColor else OrbeColors.TextSecondary,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(14.dp)
             )
             if (label != null) {
-                Spacer(Modifier.width(2.dp))
+                Spacer(Modifier.width(1.5.dp))
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.5.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                     ),
                     color = if (selected) activeColor else OrbeColors.TextSecondary
@@ -515,7 +517,7 @@ private fun TimeSegmentButton(
 private fun HeaderVerticalHairline() {
     Box(
         modifier = Modifier
-            .size(width = 1.dp, height = 26.dp)
+            .size(width = 1.dp, height = 20.dp)
             .background(OrbeColors.IosGlassHairline.copy(alpha = 0.35f))
     )
 }

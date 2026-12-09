@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -14,33 +15,26 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.MilitaryTech
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.outlined.AccountBalance
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.MilitaryTech
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,11 +50,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,14 +72,14 @@ import com.example.simulation.GameState
 import com.example.simulation.PresidentialDecisionRequest
 import com.example.ui.theme.OrbeColors
 
+private val MedallionSky = Color(0xFF7AB8F5)
+
 /**
- * Floating iOS-style frosted dark-glass & brushed-gold 5-button Presidential Command Dock
- * with zero-scroll AnimatedContent widget drawers directly above it:
- * 1. Governo (2×2 iOS widget subcategory hub + horizontally paginated sub-screens)
- * 2. Recursos (Estoques | Energia | Comércio)
- * 3. Segurança (Ordem Pública, Ministério e Políticas)
- * 4. Finanças (Tesouro & Impostos | Orçamento | Política Fiscal)
- * 5. Defesa Nacional (Prontidão, Doutrina e Alianças)
+ * Map-first ultra-compact bottom command layer (v1.9):
+ * - NO wide bottom bar blocking the map!
+ * - 5 individually separated circular 3D metallic thematic medallions floating directly above
+ *   the interactive map with transparent space between them and ZERO text below.
+ * - Lean zero-scroll command drawer slides cleanly above the medallions when one is selected.
  */
 @Composable
 fun TacticalBottomHudDock(
@@ -96,15 +96,15 @@ fun TacticalBottomHudDock(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = 620.dp),
+            .widthIn(max = 480.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Fluid floating iOS Command Drawer above the bottom dock (ZERO vertical scrolling)
+        // Lean floating Command Drawer directly above the circular medallions
         AnimatedVisibility(
             visible = activeModule != null,
-            enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 } + expandVertically(),
-            exit = fadeOut(tween(150)) + slideOutVertically(tween(170)) { it / 3 } + shrinkVertically()
+            enter = fadeIn(tween(170)) + slideInVertically(tween(200)) { it / 3 } + expandVertically(),
+            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 3 } + shrinkVertically()
         ) {
             activeModule?.let { module ->
                 TacticalCommandDrawer(
@@ -119,76 +119,20 @@ fun TacticalBottomHudDock(
             }
         }
 
-        // Floating 5-button iOS Frosted Dark-Glass + Gold/Emerald Command Bar
-        Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = OrbeColors.IosGlassSurface,
-            border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
-            shadowElevation = 16.dp,
+        // 5 Separated Floating Circular 3D Metallic Medallions (zero background dock, zero fixed text)
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .testTag("tactical_bottom_hud_dock")
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .testTag("tactical_bottom_hud_dock"),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                OrbeColors.AccentGold.copy(alpha = 0.09f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                DockCommandButton(
-                    label = stringResource(R.string.hud_btn_governo),
-                    selectedIcon = Icons.Filled.AccountBalance,
-                    unselectedIcon = Icons.Outlined.AccountBalance,
-                    selected = activeModule == HudCommandModule.GOVERNO,
-                    onClick = { onSelectModule(HudCommandModule.GOVERNO) },
-                    testTag = HudCommandModule.GOVERNO.testTag,
-                    modifier = Modifier.weight(1f)
-                )
-                DockCommandButton(
-                    label = stringResource(R.string.hud_btn_recursos),
-                    selectedIcon = Icons.Filled.Inventory2,
-                    unselectedIcon = Icons.Outlined.Inventory2,
-                    selected = activeModule == HudCommandModule.RECURSOS,
-                    onClick = { onSelectModule(HudCommandModule.RECURSOS) },
-                    testTag = HudCommandModule.RECURSOS.testTag,
-                    modifier = Modifier.weight(1f)
-                )
-                DockCommandButton(
-                    label = stringResource(R.string.hud_btn_seguranca),
-                    selectedIcon = Icons.Filled.Shield,
-                    unselectedIcon = Icons.Outlined.Shield,
-                    selected = activeModule == HudCommandModule.SEGURANCA,
-                    onClick = { onSelectModule(HudCommandModule.SEGURANCA) },
-                    testTag = HudCommandModule.SEGURANCA.testTag,
-                    modifier = Modifier.weight(1f)
-                )
-                DockCommandButton(
-                    label = stringResource(R.string.hud_btn_financas),
-                    selectedIcon = Icons.Filled.AccountBalanceWallet,
-                    unselectedIcon = Icons.Outlined.AccountBalanceWallet,
-                    selected = activeModule == HudCommandModule.FINANCAS,
-                    onClick = { onSelectModule(HudCommandModule.FINANCAS) },
-                    testTag = HudCommandModule.FINANCAS.testTag,
-                    modifier = Modifier.weight(1f)
-                )
-                DockCommandButton(
-                    label = stringResource(R.string.hud_btn_defesa_short),
-                    contentDescriptionOverride = stringResource(R.string.hud_btn_defesa),
-                    selectedIcon = Icons.Filled.MilitaryTech,
-                    unselectedIcon = Icons.Outlined.MilitaryTech,
-                    selected = activeModule == HudCommandModule.DEFESA_NACIONAL,
-                    onClick = { onSelectModule(HudCommandModule.DEFESA_NACIONAL) },
-                    testTag = HudCommandModule.DEFESA_NACIONAL.testTag,
-                    modifier = Modifier.weight(1f)
+            HudCommandModule.entries.forEach { module ->
+                MedallionCommandButton(
+                    module = module,
+                    contentDescriptionText = moduleTitle(module),
+                    selected = activeModule == module,
+                    onClick = { onSelectModule(module) }
                 )
             }
         }
@@ -196,59 +140,93 @@ fun TacticalBottomHudDock(
 }
 
 @Composable
-private fun DockCommandButton(
-    label: String,
-    selectedIcon: ImageVector,
-    unselectedIcon: ImageVector,
+private fun MedallionCommandButton(
+    module: HudCommandModule,
+    contentDescriptionText: String,
     selected: Boolean,
-    onClick: () -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier,
-    contentDescriptionOverride: String? = null
+    onClick: () -> Unit
 ) {
-    val indicatorWidth by animateDpAsState(
-        targetValue = if (selected) 24.dp else 0.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "dock_indicator"
+    val accent = moduleAccentColor(module)
+    val liftY by animateDpAsState(
+        targetValue = if (selected) (-5).dp else 0.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "medallion_lift"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.08f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "medallion_scale"
     )
 
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = if (selected) OrbeColors.IosWidgetTileActive else Color.Transparent,
-        border = if (selected) BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.85f)) else null,
-        modifier = modifier
-            .heightIn(min = 52.dp)
-            .testTag(testTag)
+    // 48.dp touch target housing a sleek 44.dp sculpted circular 3D metallic medallion
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .offset(y = liftY)
+            .size(48.dp)
+            .semantics { contentDescription = contentDescriptionText }
+            .clip(CircleShape)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = contentDescriptionText,
+                onClick = onClick
+            )
+            .testTag(module.testTag)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(44.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .shadow(
+                    elevation = if (selected) 12.dp else 7.dp,
+                    shape = CircleShape,
+                    ambientColor = if (selected) accent else Color.Black,
+                    spotColor = if (selected) accent else Color.Black
+                )
+                .clip(CircleShape)
+                .background(OrbeColors.PanelSurfaceSolid)
+                .border(
+                    width = if (selected) 2.dp else 1.1.dp,
+                    color = if (selected) accent else OrbeColors.AccentGold.copy(alpha = 0.58f),
+                    shape = CircleShape
+                )
         ) {
-            Box(
+            Image(
+                painter = painterResource(id = module.medallionDrawableRes),
+                contentDescription = contentDescriptionText,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .width(indicatorWidth)
-                    .height(2.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(OrbeColors.AccentGold)
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        // Gently zoom past dark outer coin margin so the circular 3D bevel fills edge-to-edge
+                        scaleX = 1.16f
+                        scaleY = 1.16f
+                    }
             )
-            Icon(
-                imageVector = if (selected) selectedIcon else unselectedIcon,
-                contentDescription = contentDescriptionOverride ?: label,
-                tint = if (selected) OrbeColors.AccentGold else OrbeColors.TextMeta,
-                modifier = Modifier.size(20.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 10.5.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                ),
-                color = if (selected) OrbeColors.AccentGold else OrbeColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    accent.copy(alpha = 0.22f)
+                                )
+                            )
+                        )
+                )
+            }
         }
     }
 }
@@ -264,6 +242,7 @@ private fun TacticalCommandDrawer(
     onSetPlayerTaxRate: (Double) -> Unit
 ) {
     var govSection by remember { mutableStateOf(GovernmentWidgetSection.HUB) }
+    val accent = moduleAccentColor(module)
 
     LaunchedEffect(module) {
         if (module != HudCommandModule.GOVERNO) {
@@ -272,10 +251,10 @@ private fun TacticalCommandDrawer(
     }
 
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         color = OrbeColors.IosGlassSurface,
-        border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.65f)),
-        shadowElevation = 18.dp,
+        border = BorderStroke(0.9.dp, accent.copy(alpha = 0.62f)),
+        shadowElevation = 16.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("tactical_command_drawer")
@@ -286,15 +265,15 @@ private fun TacticalCommandDrawer(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            OrbeColors.AccentGold.copy(alpha = 0.07f),
+                            accent.copy(alpha = 0.08f),
                             Color.Transparent
                         )
                     )
                 )
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            // Drawer Header with Gold Module Emblem + Player Nation + Quick Treasury + Close
+            // Ultra-compact Drawer Header with Mini 3D Medallion + Title + Close
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -302,37 +281,37 @@ private fun TacticalCommandDrawer(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Image(
+                        painter = painterResource(id = module.medallionDrawableRes),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(OrbeColors.AccentGold.copy(alpha = 0.20f))
-                    ) {
-                        Icon(
-                            imageVector = moduleIcon(module),
-                            contentDescription = null,
-                            tint = OrbeColors.AccentGold,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, accent.copy(alpha = 0.8f), CircleShape)
+                            .graphicsLayer {
+                                scaleX = 1.15f
+                                scaleY = 1.15f
+                            }
+                    )
                     Column {
                         Text(
                             text = moduleTitle(module),
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 17.sp
                             ),
                             color = OrbeColors.TextPrimary,
                             maxLines = 1
                         )
                         Text(
                             text = "${playerSim.displayName} · ${EconomyConfig.formatOrbes(playerSim.economy.treasury)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                            color = OrbeColors.AccentGold.copy(alpha = 0.92f),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                            color = accent.copy(alpha = 0.92f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -341,21 +320,16 @@ private fun TacticalCommandDrawer(
 
                 TextButton(
                     onClick = onClose,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                     colors = ButtonDefaults.textButtonColors(contentColor = OrbeColors.TextSecondary),
                     modifier = Modifier
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = 36.dp)
                         .testTag("close_command_drawer_button")
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = stringResource(R.string.action_close),
                         modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.action_close),
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp)
                     )
                 }
             }
@@ -364,7 +338,7 @@ private fun TacticalCommandDrawer(
             AnimatedContent(
                 targetState = module,
                 transitionSpec = {
-                    fadeIn(tween(180)).togetherWith(fadeOut(tween(130)))
+                    fadeIn(tween(160)).togetherWith(fadeOut(tween(120)))
                 },
                 label = "hud_module_content"
             ) { current ->
@@ -424,10 +398,10 @@ private fun moduleTitle(module: HudCommandModule): String = when (module) {
     HudCommandModule.DEFESA_NACIONAL -> stringResource(R.string.hud_btn_defesa)
 }
 
-private fun moduleIcon(module: HudCommandModule): ImageVector = when (module) {
-    HudCommandModule.GOVERNO -> Icons.Filled.AccountBalance
-    HudCommandModule.RECURSOS -> Icons.Filled.Inventory2
-    HudCommandModule.SEGURANCA -> Icons.Filled.Shield
-    HudCommandModule.FINANCAS -> Icons.Filled.AccountBalanceWallet
-    HudCommandModule.DEFESA_NACIONAL -> Icons.Filled.MilitaryTech
+private fun moduleAccentColor(module: HudCommandModule): Color = when (module) {
+    HudCommandModule.GOVERNO -> OrbeColors.AccentGold
+    HudCommandModule.RECURSOS -> OrbeColors.AccentEmerald
+    HudCommandModule.SEGURANCA -> MedallionSky
+    HudCommandModule.FINANCAS -> OrbeColors.AccentGold
+    HudCommandModule.DEFESA_NACIONAL -> OrbeColors.IosCoral
 }

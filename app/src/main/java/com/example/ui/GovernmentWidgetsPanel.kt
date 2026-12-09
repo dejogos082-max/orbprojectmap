@@ -112,7 +112,7 @@ internal fun IosPagerBar(
                 if (safePage > 0) OrbeColors.AccentGold.copy(alpha = 0.55f) else OrbeColors.IosGlassHairline.copy(alpha = 0.25f)
             ),
             modifier = Modifier
-                .size(38.dp)
+                .size(32.dp)
                 .testTag("${testTagPrefix}_prev")
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -120,20 +120,20 @@ internal fun IosPagerBar(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                     contentDescription = stringResource(R.string.cd_page_previous),
                     tint = if (safePage > 0) OrbeColors.AccentGold else OrbeColors.TextSecondary.copy(alpha = 0.35f),
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             for (idx in 0 until totalPages) {
                 val active = idx == safePage
                 Box(
                     modifier = Modifier
-                        .size(width = if (active) 16.dp else 6.dp, height = 6.dp)
+                        .size(width = if (active) 14.dp else 5.dp, height = 5.dp)
                         .clip(CircleShape)
                         .background(
                             if (active) OrbeColors.AccentGold
@@ -141,11 +141,11 @@ internal fun IosPagerBar(
                         )
                 )
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(3.dp))
             Text(
                 text = "${safePage + 1}/$totalPages",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
                 color = OrbeColors.TextMeta
@@ -162,7 +162,7 @@ internal fun IosPagerBar(
                 if (safePage < totalPages - 1) OrbeColors.AccentGold.copy(alpha = 0.55f) else OrbeColors.IosGlassHairline.copy(alpha = 0.25f)
             ),
             modifier = Modifier
-                .size(38.dp)
+                .size(32.dp)
                 .testTag("${testTagPrefix}_next")
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -170,7 +170,7 @@ internal fun IosPagerBar(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = stringResource(R.string.cd_page_next),
                     tint = if (safePage < totalPages - 1) OrbeColors.AccentGold else OrbeColors.TextSecondary.copy(alpha = 0.35f),
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -261,23 +261,23 @@ private fun GovernmentWidgetHubGrid(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("gov_widget_hub"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Compact regime status pill
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             color = OrbeColors.IosWidgetTile,
-            border = BorderStroke(0.8.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f)),
+            border = BorderStroke(0.75.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = gov.governmentType.labelPt,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                     color = OrbeColors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -285,7 +285,7 @@ private fun GovernmentWidgetHubGrid(
                 )
                 Text(
                     text = "${stringResource(R.string.gov_stability)} ${GovernmentConfig.formatIndex(pol.stability)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
                     color = govMetricColor(pol.stability)
                 )
             }
@@ -294,7 +294,7 @@ private fun GovernmentWidgetHubGrid(
         // Row 1 of 2x2 iOS Widget Grid
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             IosCategoryWidgetCard(
                 title = stringResource(R.string.gov_widget_politics_title),
@@ -321,7 +321,7 @@ private fun GovernmentWidgetHubGrid(
         // Row 2 of 2x2 iOS Widget Grid
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             IosCategoryWidgetCard(
                 title = stringResource(R.string.gov_widget_policies_title),
@@ -360,12 +360,12 @@ private fun IosCategoryWidgetCard(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(15.dp),
         color = OrbeColors.IosWidgetTile,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
-        shadowElevation = 4.dp,
+        border = BorderStroke(0.9.dp, accent.copy(alpha = 0.42f)),
+        shadowElevation = 3.dp,
         modifier = modifier
-            .heightIn(min = 104.dp)
+            .heightIn(min = 78.dp)
             .testTag(testTag)
     ) {
         Column(
@@ -379,8 +379,8 @@ private fun IosCategoryWidgetCard(
                         )
                     )
                 )
-                .padding(horizontal = 11.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+                .padding(horizontal = 9.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -390,29 +390,30 @@ private fun IosCategoryWidgetCard(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .size(24.dp)
+                        .clip(RoundedCornerShape(7.dp))
                         .background(accent.copy(alpha = 0.20f))
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = accent,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = OrbeColors.TextSecondary,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
             }
 
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 11.5.sp,
+                    fontSize = 10.8.sp,
+                    lineHeight = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
                 color = OrbeColors.TextPrimary,
@@ -423,7 +424,8 @@ private fun IosCategoryWidgetCard(
             Text(
                 text = primaryValue,
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 16.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 color = accent,
@@ -433,7 +435,7 @@ private fun IosCategoryWidgetCard(
 
             Text(
                 text = secondaryMeta,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 10.sp),
                 color = OrbeColors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -451,31 +453,31 @@ private fun GovSubScreenHeader(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         Surface(
             onClick = onBack,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             color = OrbeColors.IosWidgetTile,
-            border = BorderStroke(0.9.dp, OrbeColors.AccentGold.copy(alpha = 0.55f)),
+            border = BorderStroke(0.85.dp, OrbeColors.AccentGold.copy(alpha = 0.55f)),
             modifier = Modifier
-                .heightIn(min = 38.dp)
+                .heightIn(min = 32.dp)
                 .testTag("gov_subscreen_back_button")
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(R.string.gov_back_to_hub),
                     tint = OrbeColors.AccentGold,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Text(
                     text = stringResource(R.string.hud_btn_governo),
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                     color = OrbeColors.AccentGold
                 )
             }
@@ -483,14 +485,14 @@ private fun GovSubScreenHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                 color = OrbeColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                 color = OrbeColors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -966,8 +968,8 @@ internal fun CompactMinistryWidgetRow(
             .testTag("ministry_card_${ministryId.stableId}")
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -976,7 +978,7 @@ internal fun CompactMinistryWidgetRow(
             ) {
                 Text(
                     text = ministryId.namePt,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
                     color = OrbeColors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -984,13 +986,13 @@ internal fun CompactMinistryWidgetRow(
                 )
                 Text(
                     text = "${EconomyConfig.formatOrbes(budget)}/m",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
                     color = OrbeColors.AccentGold
                 )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 MinistryPriority.entries.forEach { priority ->
                     val selected = currentPriority == priority
@@ -1006,22 +1008,22 @@ internal fun CompactMinistryWidgetRow(
                                 )
                             }
                         },
-                        shape = RoundedCornerShape(9.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = if (selected) OrbeColors.AccentGold.copy(alpha = 0.24f) else OrbeColors.InputSurface,
                         border = BorderStroke(
-                            0.9.dp,
+                            0.85.dp,
                             if (selected) OrbeColors.AccentGold else OrbeColors.PanelBorder.copy(alpha = 0.45f)
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 34.dp)
+                            .heightIn(min = 30.dp)
                             .testTag("ministry_prio_${ministryId.stableId}_${priority.name}")
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 5.dp)) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 4.dp)) {
                             Text(
                                 text = priority.labelPt,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 ),
                                 color = if (selected) OrbeColors.AccentGold else OrbeColors.TextSecondary
@@ -1058,8 +1060,8 @@ internal fun CompactPolicyWidgetCard(
             .testTag("focused_policy_${policy.policyId}")
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1068,7 +1070,7 @@ internal fun CompactPolicyWidgetCard(
             ) {
                 Text(
                     text = policy.namePt,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
                     color = if (active != null) OrbeColors.AccentEmerald else OrbeColors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1083,12 +1085,12 @@ internal fun CompactPolicyWidgetCard(
                             imageVector = Icons.Filled.CheckCircle,
                             contentDescription = null,
                             tint = OrbeColors.AccentEmerald,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(12.dp)
                         )
                         Text(
                             text = active.remainingMonths?.let { "${it}m" }
                                 ?: stringResource(R.string.gov_policy_continuous),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                             color = OrbeColors.AccentEmerald
                         )
                     }
@@ -1097,7 +1099,7 @@ internal fun CompactPolicyWidgetCard(
 
             Text(
                 text = policy.effects.summaryPt,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.sp, lineHeight = 13.sp),
                 color = OrbeColors.TextMeta,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -1114,7 +1116,7 @@ internal fun CompactPolicyWidgetCard(
                     } else {
                         "Ini. ${EconomyConfig.formatOrbes(validation.costQuote.upfrontCost)} · ${EconomyConfig.formatOrbes(validation.costQuote.monthlyRecurringCost)}/m"
                     },
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.8.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                     color = OrbeColors.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1131,23 +1133,23 @@ internal fun CompactPolicyWidgetCard(
                                 )
                             )
                         },
-                        shape = RoundedCornerShape(9.dp),
-                        border = BorderStroke(1.dp, OrbeColors.IosCoral.copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(0.9.dp, OrbeColors.IosCoral.copy(alpha = 0.7f)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = OrbeColors.IosCoral),
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 1.dp),
                         modifier = Modifier
-                            .heightIn(min = 34.dp)
+                            .heightIn(min = 30.dp)
                             .testTag("policy_deactivate_${policy.policyId}")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Cancel,
                             contentDescription = null,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(12.dp)
                         )
                         Spacer(Modifier.width(3.dp))
                         Text(
                             text = stringResource(R.string.gov_action_deactivate),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                         )
                     }
                 } else if (active == null) {
@@ -1161,22 +1163,22 @@ internal fun CompactPolicyWidgetCard(
                             )
                         },
                         enabled = validation.canActivate,
-                        shape = RoundedCornerShape(9.dp),
+                        shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = OrbeColors.AccentGold,
                             contentColor = Color(0xFF171206),
                             disabledContainerColor = OrbeColors.InputSurface,
                             disabledContentColor = OrbeColors.TextSecondary
                         ),
-                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 2.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 1.dp),
                         modifier = Modifier
-                            .heightIn(min = 34.dp)
+                            .heightIn(min = 30.dp)
                             .testTag("policy_activate_${policy.policyId}")
                     ) {
                         Text(
                             text = stringResource(R.string.hud_action_enact_policy),
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         )

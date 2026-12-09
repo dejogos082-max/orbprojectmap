@@ -297,4 +297,27 @@
     <string name="hud_fin_tab_budget">Orçamento</string>
     <string name="hud_fin_tab_fiscal">Fiscal</string>
     <string name="diplo_tap_foreign_hint">Toque em outro país no mapa para abrir embaixada ou negociar tratados.</string>
+
+    <!-- v1.9: HUD Ultracompacto, Medalhões 3D e Página Dedicada de Configurações -->
+    <string name="settings_back_to_map">Voltar ao Mapa</string>
+    <string name="settings_back_to_menu">Menu</string>
+    <string name="settings_cat_saves">Saves &amp; Campanhas</string>
+    <string name="settings_cat_graphics">Gráficos &amp; Mapa 4K</string>
+    <string name="settings_cat_performance">Desempenho &amp; Motor</string>
+    <string name="settings_cat_profile">Perfil &amp; Partida</string>
+    <string name="settings_quality_ultra_4k">Ultra 4K</string>
+    <string name="settings_quality_low_desc">Textura leve · máximo foco em economia de memória.</string>
+    <string name="settings_quality_medium_desc">Equilíbrio entre nitidez costeira e velocidade.</string>
+    <string name="settings_quality_high_desc">Alta definição com relevo e praias suaves.</string>
+    <string name="settings_quality_ultra_desc">Textura 4K completa, costas HD e 71 capitais 3D.</string>
+    <string name="settings_perf_framerate">Taxa de quadros</string>
+    <string name="settings_perf_texture">Textura &amp; Capitais 3D</string>
+    <string name="settings_perf_countries">Países validados</string>
+    <string name="settings_perf_cache_ram">Cache &amp; RAM</string>
+    <string name="settings_perf_engine_ready">Motor gráfico e cache validados</string>
+    <string name="settings_no_active_campaign_title">Nenhuma campanha ativa</string>
+    <string name="settings_no_active_campaign_desc">Escolha um país no mapa ou carregue um slot salvo.</string>
+    <string name="settings_profile_pick_country_hint">Retorne ao mapa e assuma o governo de um país para editar o perfil presidencial desta partida.</string>
+    <string name="settings_center_short">Centralizar</string>
+    <string name="settings_save_profile">Salvar Perfil</string>
 </resources>

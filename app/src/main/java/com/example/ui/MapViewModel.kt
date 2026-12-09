@@ -116,6 +116,7 @@ data class MapUiState(
     val activeHudModule: HudCommandModule? = null,
     val isSettingsOpen: Boolean = false,
     val settingsTab: SettingsSheetTab = SettingsSheetTab.SAVES,
+    val settingsSection: SettingsSection = SettingsSection.HUB,
     val activeSaveSlot: Int = 1,
     val searchQuery: String = "",
     val searchResults: List<CatalogRow> = emptyList(),
@@ -834,28 +835,55 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun onOpenSettings(tab: SettingsSheetTab = SettingsSheetTab.SAVES) {
+    fun onOpenSettings(section: SettingsSection = SettingsSection.HUB) {
         _uiState.update {
             it.copy(
                 isSettingsOpen = true,
-                settingsTab = tab
+                settingsSection = section,
+                settingsTab = if (section == SettingsSection.GRAPHICS || section == SettingsSection.PERFORMANCE) {
+                    SettingsSheetTab.GRAPHICS
+                } else {
+                    SettingsSheetTab.SAVES
+                }
             )
         }
         refreshDiagnosticsAsync()
         refreshSaveSlotsAsync()
     }
 
+    fun onOpenSettings(tab: SettingsSheetTab) {
+        onOpenSettings(tab.toSection())
+    }
+
     fun onCloseSettings() {
-        _uiState.update { it.copy(isSettingsOpen = false) }
+        _uiState.update {
+            it.copy(
+                isSettingsOpen = false,
+                settingsSection = SettingsSection.HUB
+            )
+        }
+    }
+
+    fun onSelectSettingsSection(section: SettingsSection) {
+        _uiState.update {
+            it.copy(
+                settingsSection = section,
+                settingsTab = if (section == SettingsSection.GRAPHICS || section == SettingsSection.PERFORMANCE) {
+                    SettingsSheetTab.GRAPHICS
+                } else {
+                    SettingsSheetTab.SAVES
+                }
+            )
+        }
+        when (section) {
+            SettingsSection.SAVES -> refreshSaveSlotsAsync()
+            SettingsSection.GRAPHICS, SettingsSection.PERFORMANCE -> refreshDiagnosticsAsync()
+            else -> Unit
+        }
     }
 
     fun onSelectSettingsTab(tab: SettingsSheetTab) {
-        _uiState.update { it.copy(settingsTab = tab) }
-        if (tab == SettingsSheetTab.SAVES) {
-            refreshSaveSlotsAsync()
-        } else {
-            refreshDiagnosticsAsync()
-        }
+        onSelectSettingsSection(tab.toSection())
     }
 
     fun onOnboardingPickCountry(countryId: String) {
@@ -1024,6 +1052,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             activeSaveSlot = normalized,
                             isSettingsOpen = false,
+                            settingsSection = SettingsSection.HUB,
                             activeHudModule = null,
                             selectedCountry = null,
                             onboardingCandidateCountry = null,
@@ -1053,6 +1082,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             activeSaveSlot = normalized,
                             isSettingsOpen = false,
+                            settingsSection = SettingsSection.HUB,
                             activeHudModule = null,
                             selectedCountry = null,
                             onboardingCandidateCountry = null,
@@ -1097,6 +1127,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 activeSaveSlot = normalized,
                 isSettingsOpen = false,
+                settingsSection = SettingsSection.HUB,
                 activeHudModule = null,
                 selectedCountry = null,
                 onboardingCandidateCountry = null,

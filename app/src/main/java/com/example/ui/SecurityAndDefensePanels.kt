@@ -94,7 +94,7 @@ fun PlayerResourcesPanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("hud_panel_recursos"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         TacticalSubTabStrip(
             tabs = listOf(
@@ -304,7 +304,7 @@ fun PlayerSecurityPanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("hud_panel_seguranca"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (page == 0) {
             Row(
@@ -471,7 +471,7 @@ fun PlayerFinancePanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("hud_panel_financas"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         TacticalSubTabStrip(
             tabs = listOf(
@@ -725,7 +725,7 @@ fun PlayerDefensePanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("hud_panel_defesa"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (page == 0) {
             Row(
@@ -877,37 +877,37 @@ internal fun TacticalSubTabStrip(
     onSelect: (Int) -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(13.dp),
+        shape = RoundedCornerShape(11.dp),
         color = OrbeColors.InputSurface,
-        border = BorderStroke(0.8.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f)),
+        border = BorderStroke(0.75.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                .padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             tabs.forEachIndexed { idx, (label, tag) ->
                 val selected = idx == selectedIndex
                 Surface(
                     onClick = { onSelect(idx) },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(9.dp),
                     color = if (selected) OrbeColors.AccentGold.copy(alpha = 0.24f) else Color.Transparent,
-                    border = if (selected) BorderStroke(0.9.dp, OrbeColors.AccentGold.copy(alpha = 0.8f)) else null,
+                    border = if (selected) BorderStroke(0.85.dp, OrbeColors.AccentGold.copy(alpha = 0.8f)) else null,
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 36.dp)
+                        .heightIn(min = 31.dp)
                         .testTag(tag)
                 ) {
                     Box(
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             ),
                             color = if (selected) OrbeColors.AccentGold else OrbeColors.TextSecondary,
@@ -933,14 +933,14 @@ private fun CompactResourceWidget(
         1f
     }
     Surface(
-        shape = RoundedCornerShape(13.dp),
+        shape = RoundedCornerShape(12.dp),
         color = OrbeColors.IosWidgetTile,
-        border = BorderStroke(0.8.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f)),
+        border = BorderStroke(0.75.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f)),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -949,7 +949,7 @@ private fun CompactResourceWidget(
             ) {
                 Text(
                     text = resState.type.labelPt,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                     color = OrbeColors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -958,7 +958,7 @@ private fun CompactResourceWidget(
                 Spacer(Modifier.width(4.dp))
                 Text(
                     text = "${String.format(Locale.US, "%.0f", resState.stock)} ${resState.type.unitLabel}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
                     color = OrbeColors.AccentGold
                 )
             }
@@ -968,13 +968,13 @@ private fun CompactResourceWidget(
                 trackColor = OrbeColors.PanelBorder.copy(alpha = 0.35f),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.5.dp)
+                    .height(3.dp)
                     .clip(RoundedCornerShape(3.dp))
             )
             val sign = if (net > 0.05) "+" else ""
             Text(
                 text = "$sign${String.format(Locale.US, "%.1f", net)}/mês",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium),
                 color = if (net >= 0.0) OrbeColors.AccentEmerald else OrbeColors.IosCoral
             )
         }
@@ -990,14 +990,14 @@ private fun CompactCommodityStanceCard(
     onSelectStance: (TradeStance) -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(13.dp),
+        shape = RoundedCornerShape(12.dp),
         color = OrbeColors.IosWidgetTile,
-        border = BorderStroke(0.8.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f)),
+        border = BorderStroke(0.75.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1006,38 +1006,38 @@ private fun CompactCommodityStanceCard(
             ) {
                 Text(
                     text = resType.labelPt,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
                     color = OrbeColors.TextPrimary
                 )
                 Text(
                     text = "Nac. ${String.format(Locale.US, "%.1f", domesticPrice)} · Mund. ${String.format(Locale.US, "%.1f", worldPrice)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                     color = OrbeColors.AccentGold
                 )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 TradeStance.entries.forEach { stance ->
                     val selected = currentStance == stance
                     Surface(
                         onClick = { if (!selected) onSelectStance(stance) },
-                        shape = RoundedCornerShape(9.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = if (selected) OrbeColors.AccentEmerald.copy(alpha = 0.22f) else OrbeColors.InputSurface,
                         border = BorderStroke(
-                            0.9.dp,
+                            0.85.dp,
                             if (selected) OrbeColors.AccentEmerald else OrbeColors.PanelBorder.copy(alpha = 0.45f)
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 34.dp)
+                            .heightIn(min = 30.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 4.dp)) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 3.dp)) {
                             Text(
                                 text = stance.shortLabelPt,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = 9.5.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                                 ),
                                 color = if (selected) OrbeColors.AccentEmerald else OrbeColors.TextSecondary,

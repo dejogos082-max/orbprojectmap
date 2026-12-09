@@ -9,6 +9,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -18,6 +24,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.MapHudOverlay
 import com.example.ui.MapViewModel
+import com.example.ui.SettingsScreen
 import com.example.ui.StartupLoadingOverlay
 import com.example.ui.WorldMapCanvas
 import com.example.ui.theme.OrbeTheme
@@ -153,7 +160,6 @@ private fun OrbeApp(
         MapHudOverlay(
             uiState = uiState,
             geoFlow = viewModel.geoFlow,
-            telemetryFlow = viewModel.telemetryFlow,
             gameStateFlow = viewModel.gameState,
             autosaveBadgeFlow = viewModel.autosaveBadge,
             saveRecoveryNoticeFlow = viewModel.saveRecoveryNotice,
@@ -167,12 +173,6 @@ private fun OrbeApp(
             onCloseCard = viewModel::onClearSelection,
             onSelectHudModule = viewModel::onSelectHudModule,
             onOpenSettings = viewModel::onOpenSettings,
-            onCloseSettings = viewModel::onCloseSettings,
-            onSelectSettingsTab = viewModel::onSelectSettingsTab,
-            onSaveToSlot = viewModel::onSaveToSlot,
-            onLoadFromSlot = viewModel::onLoadFromSlot,
-            onStartNewGameInSlot = viewModel::onStartNewGameInSlot,
-            onDeleteSaveSlot = viewModel::onDeleteSaveSlot,
             onOnboardingSearchChanged = viewModel::onSearchQueryChanged,
             onOnboardingPickCountry = viewModel::onOnboardingPickCountry,
             onOnboardingPresidentNameChanged = viewModel::onOnboardingPresidentNameChanged,
@@ -184,8 +184,6 @@ private fun OrbeApp(
             onUpdatePresidentProfile = viewModel::onUpdatePresidentProfile,
             onCenterOnPlayerCountry = viewModel::onCenterOnPlayerCountry,
             onSetPlayMode = viewModel::onSetPlayMode,
-            onQualityModeSelected = viewModel::onQualityModeSelected,
-            onRebuildCache = viewModel::onRebuildCache,
             onAssumeGovernment = viewModel::onAssumeGovernment,
             onSelectCountry = viewModel::onSearchResultPicked,
             onExecutePresidentialDecision = viewModel::onExecutePresidentialDecision,
@@ -194,6 +192,32 @@ private fun OrbeApp(
             onDismissSaveNotice = viewModel::onDismissSaveNotice,
             onStartFreshPreservingCorruptSave = viewModel::onStartFreshPreservingCorruptSave
         )
+
+        AnimatedVisibility(
+            visible = uiState.isSettingsOpen,
+            enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 16 },
+            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 16 }
+        ) {
+            SettingsScreen(
+                activeSection = uiState.settingsSection,
+                activeSaveSlot = uiState.activeSaveSlot,
+                qualityMode = uiState.qualityMode,
+                cacheDiagnostics = uiState.cacheDiagnostics,
+                gameStateFlow = viewModel.gameState,
+                telemetryFlow = viewModel.telemetryFlow,
+                saveSlotsFlow = viewModel.saveSlots,
+                onSelectSection = viewModel::onSelectSettingsSection,
+                onSaveToSlot = viewModel::onSaveToSlot,
+                onLoadFromSlot = viewModel::onLoadFromSlot,
+                onStartNewGameInSlot = viewModel::onStartNewGameInSlot,
+                onDeleteSaveSlot = viewModel::onDeleteSaveSlot,
+                onQualityModeSelected = viewModel::onQualityModeSelected,
+                onRebuildCache = viewModel::onRebuildCache,
+                onUpdatePresidentProfile = viewModel::onUpdatePresidentProfile,
+                onCenterOnPlayerCountry = viewModel::onCenterOnPlayerCountry,
+                onClose = viewModel::onCloseSettings
+            )
+        }
 
         StartupLoadingOverlay(
             startupState = uiState.startupState,
