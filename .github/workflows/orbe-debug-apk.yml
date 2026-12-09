@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: orbe-debug-${{ github.ref }}
@@ -33,6 +34,46 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      - name: Find persistent debug signing key
+        id: debug_key
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data } = await github.rest.actions.listArtifactsForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: "ORBE-debug-signing-key",
+              per_page: 100
+            });
+            const artifact = data.artifacts
+              .filter(item => !item.expired)
+              .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+            core.setOutput("found", artifact ? "true" : "false");
+            if (artifact) {
+              core.setOutput("run_id", String(artifact.workflow_run.id));
+              core.info(`Restoring persistent debug key from workflow run ${artifact.workflow_run.id}`);
+            } else {
+              core.info("No saved debug key yet; Gradle will create the initial key for this workflow.");
+            }
+
+      - name: Download persistent debug signing key
+        if: steps.debug_key.outputs.found == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: ORBE-debug-signing-key
+          path: ${{ runner.temp }}/orbe-debug-key
+          run-id: ${{ steps.debug_key.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Install persistent debug signing key
+        if: steps.debug_key.outputs.found == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "${RUNNER_TEMP}/orbe-debug-key/debug.keystore"
+          mkdir -p "${HOME}/.android"
+          install -m 600 "${RUNNER_TEMP}/orbe-debug-key/debug.keystore" "${HOME}/.android/debug.keystore"
+
       - name: Install Android SDK components
         shell: bash
         run: |
@@ -54,6 +95,14 @@ jobs:
 
       - name: Verify APK
         run: test -s app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Save persistent debug signing key
+        uses: actions/upload-artifact@v4
+        with:
+          name: ORBE-debug-signing-key
+          path: ${{ runner.temp }}/orbe-debug-key/debug.keystore
+          if-no-files-found: warn
+          retention-days: 90
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
