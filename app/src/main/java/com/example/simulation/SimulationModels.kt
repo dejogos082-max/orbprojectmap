@@ -199,6 +199,8 @@ data class GameState(
     val matchId: String = UUID.randomUUID().toString(),
     val playerCountryId: String? = null,
     val selectedCountryId: String? = null,
+    val presidentName: String = "",
+    val presidentAvatarId: Int = 1,
     val calendar: SimCalendarDate = SimCalendarDate.INITIAL,
     val isPaused: Boolean = true,
     val speed: SimSpeed = SimSpeed.X1,

@@ -161,4 +161,55 @@ class OrbeHudAndMultiSlotSaveTest {
         assertNotNull(afterDeact.government.policyCooldowns[secPolicyId])
         assertTrue(afterDeact.government.policyCooldowns[secPolicyId]!! > 0)
     }
+
+    @Test
+    fun `presidential profile and unified header play mode persist cleanly across save slots`() = runBlocking {
+        val engine = SimulationEngine()
+        engine.initializeNewMatch(doc)
+        engine.assumeGovernment(
+            countryId = "BRA",
+            presidentName = "Helena Vasconcelos",
+            presidentAvatarId = 2
+        )
+
+        val initialState = engine.gameState.value
+        assertEquals("Helena Vasconcelos", initialState.presidentName)
+        assertEquals(2, initialState.presidentAvatarId)
+        assertEquals("Helena Vasconcelos", initialState.playerCountry?.government?.leaderName)
+
+        // Switch play modes cleanly via unified header API: Play 1x -> Fast 2x -> Pause
+        engine.setPlayMode(paused = false, speed = com.example.simulation.SimSpeed.X1)
+        assertFalse(engine.gameState.value.isPaused)
+        assertEquals(com.example.simulation.SimSpeed.X1, engine.gameState.value.speed)
+
+        engine.setPlayMode(paused = false, speed = com.example.simulation.SimSpeed.X2)
+        assertFalse(engine.gameState.value.isPaused)
+        assertEquals(com.example.simulation.SimSpeed.X2, engine.gameState.value.speed)
+
+        engine.setPlayMode(paused = true, speed = null)
+        assertTrue(engine.gameState.value.isPaused)
+
+        // Update presidential profile mid-campaign
+        engine.updatePresidentProfile(presidentName = "Carlos Alencar", presidentAvatarId = 4)
+        assertEquals("Carlos Alencar", engine.gameState.value.presidentName)
+        assertEquals(4, engine.gameState.value.presidentAvatarId)
+        assertEquals("Carlos Alencar", engine.gameState.value.playerCountry?.government?.leaderName)
+
+        // Save to Slot 4 and confirm summary & full reload preserve portrait & name
+        val saveResult = repo.saveToSlot(4, engine.gameState.value)
+        assertTrue(saveResult.isSuccess)
+
+        val summaries = repo.listSlotSummaries(doc)
+        val slot4 = summaries[3]
+        assertTrue(slot4.isOccupied)
+        assertEquals("BRA", slot4.countryId)
+        assertEquals("Carlos Alencar", slot4.presidentName)
+        assertEquals(4, slot4.presidentAvatarId)
+
+        val loaded4 = repo.loadFromSlot(4, doc)
+        assertTrue(loaded4 is SaveLoadResult.Loaded)
+        val restored = (loaded4 as SaveLoadResult.Loaded).state
+        assertEquals("Carlos Alencar", restored.presidentName)
+        assertEquals(4, restored.presidentAvatarId)
+    }
 }

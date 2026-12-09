@@ -274,4 +274,27 @@
     <string name="slot_confirm_overwrite">Sobrescrever o Slot %1$d com a campanha atual?</string>
     <string name="slot_confirm_new_game">Iniciar novo jogo no Slot %1$d? Ao assumir um país, o save anterior será substituído.</string>
     <string name="slot_confirm_delete">Apagar permanentemente o save do Slot %1$d?</string>
+
+    <!-- v1.8: HUD Simulador de Presidente Estilo iOS, Perfil Presidencial e Widgets Sem Rolagem -->
+    <string name="onboarding_choose_portrait">Escolha seu retrato presidencial</string>
+    <string name="onboarding_president_name_hint">Digite o nome do Presidente…</string>
+    <string name="cd_edit_president_profile">Editar perfil do Presidente</string>
+    <string name="header_approval_short">Aval.</string>
+    <string name="cd_sim_speed_1x">Avançar 1x</string>
+    <string name="cd_sim_speed_2x">Avançar 2x</string>
+    <string name="profile_editor_title">Perfil Presidencial</string>
+    <string name="profile_editor_center_country">Centralizar no meu país</string>
+    <string name="cd_page_previous">Página anterior</string>
+    <string name="cd_page_next">Próxima página</string>
+    <string name="gov_back_to_hub">Voltar para Governo</string>
+    <string name="gov_widget_politics_title">Política &amp; Aprovação</string>
+    <string name="gov_widget_ministries_title">Gabinete &amp; Ministérios</string>
+    <string name="gov_widget_policies_title">Decretos &amp; Políticas</string>
+    <string name="gov_widget_society_diplo_title">Sociedade &amp; Diplomacia</string>
+    <string name="hud_res_tab_stocks">Estoques</string>
+    <string name="hud_res_tab_energy">Energia</string>
+    <string name="hud_fin_tab_treasury">Tesouro</string>
+    <string name="hud_fin_tab_budget">Orçamento</string>
+    <string name="hud_fin_tab_fiscal">Fiscal</string>
+    <string name="diplo_tap_foreign_hint">Toque em outro país no mapa para abrir embaixada ou negociar tratados.</string>
 </resources>

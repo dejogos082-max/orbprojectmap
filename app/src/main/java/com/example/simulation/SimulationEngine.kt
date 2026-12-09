@@ -210,6 +210,53 @@ class SimulationEngine(
         hasUnsavedChanges = true
     }
 
+    /**
+     * Direct header control for iOS segmented speed bar: Pause / Play 1x / Play 2x.
+     */
+    fun setPlayMode(paused: Boolean, speed: SimSpeed? = null) {
+        val current = _gameState.value
+        val targetSpeed = speed ?: current.speed
+        if (current.isPaused == paused && current.speed == targetSpeed) return
+        val next = current.copy(isPaused = paused, speed = targetSpeed)
+        _gameState.value = next
+        if (paused && hasUnsavedChanges) {
+            hasUnsavedChanges = false
+            ticksSinceLastAutosave = 0L
+            onAutosaveRequested(next)
+        } else if (!paused) {
+            lastMonotonicNanos = SystemClock.elapsedRealtimeNanos()
+            hasUnsavedChanges = true
+        }
+    }
+
+    fun updatePresidentProfile(presidentName: String, presidentAvatarId: Int) {
+        val nextState: GameState = synchronized(decisionLock) {
+            val current = _gameState.value
+            val cleanName = presidentName.trim().take(32)
+            val safeAvatar = presidentAvatarId.coerceIn(1, 4)
+            val playerId = current.playerCountryId
+            val updatedCountries = if (playerId != null && current.countries.containsKey(playerId)) {
+                val player = current.countries.getValue(playerId)
+                val updatedGov = player.government.copy(
+                    leaderName = cleanName.ifBlank { null }
+                )
+                current.countries + (playerId to player.copy(government = updatedGov))
+            } else {
+                current.countries
+            }
+            val next = current.copy(
+                presidentName = cleanName,
+                presidentAvatarId = safeAvatar,
+                countries = updatedCountries
+            )
+            _gameState.value = next
+            next
+        }
+        if (nextState.playerCountryId != null) {
+            onAutosaveRequested(nextState)
+        }
+    }
+
     fun selectCountry(countryId: String?) {
         val current = _gameState.value
         val valid = countryId?.takeIf { current.countries.containsKey(it) }
@@ -225,11 +272,18 @@ class SimulationEngine(
      * zero active policies/cooldowns, fresh match ID) so every presidency begins fairly.
      * Calling with the already-controlled countryId is a safe no-op.
      */
-    fun assumeGovernment(countryId: String) {
+    fun assumeGovernment(
+        countryId: String,
+        presidentName: String = "",
+        presidentAvatarId: Int = 1
+    ) {
         val nextState: GameState = synchronized(decisionLock) {
             val current = _gameState.value
             if (!current.countries.containsKey(countryId)) return
             if (current.playerCountryId == countryId) return
+
+            val cleanName = presidentName.trim().take(32)
+            val safeAvatar = presidentAvatarId.coerceIn(1, 4)
 
             processedDecisionKeys.clear()
             accumulatorSec = 0.0
@@ -237,7 +291,7 @@ class SimulationEngine(
             hasUnsavedChanges = false
 
             val doc = latestDocument
-            val freshCountries = if (doc != null) {
+            val baseCountries = if (doc != null) {
                 buildCountryMap(doc, existing = emptyMap(), playerCountryId = countryId)
             } else {
                 // Fallback if engine was populated synthetically without a WorldMapDocument
@@ -276,6 +330,13 @@ class SimulationEngine(
                 rebuilt
             }
 
+            val freshCountries = if (cleanName.isNotBlank() && baseCountries.containsKey(countryId)) {
+                val player = baseCountries.getValue(countryId)
+                baseCountries + (countryId to player.copy(government = player.government.copy(leaderName = cleanName)))
+            } else {
+                baseCountries
+            }
+
             val freshWorldMarket = TradeSystem.createInitialWorldMarket(freshCountries)
             val freshDiplomacy = DiplomacySystem.createInitialDiplomacyState()
             val fresh = GameState(
@@ -283,6 +344,8 @@ class SimulationEngine(
                 matchId = UUID.randomUUID().toString(),
                 playerCountryId = countryId,
                 selectedCountryId = countryId,
+                presidentName = cleanName,
+                presidentAvatarId = safeAvatar,
                 calendar = SimCalendarDate.INITIAL,
                 isPaused = true,
                 speed = SimSpeed.X1,

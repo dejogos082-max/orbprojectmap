@@ -110,6 +110,9 @@ data class MapUiState(
     val bakedTextures: BakedWorldTextures? = null,
     val selectedCountry: Country? = null,
     val onboardingCandidateCountry: Country? = null,
+    val onboardingPresidentName: String = "",
+    val onboardingAvatarId: Int = 1,
+    val isPresidentProfileEditorOpen: Boolean = false,
     val activeHudModule: HudCommandModule? = null,
     val isSettingsOpen: Boolean = false,
     val settingsTab: SettingsSheetTab = SettingsSheetTab.SAVES,
@@ -859,6 +862,14 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         onSearchResultPicked(countryId)
     }
 
+    fun onOnboardingPresidentNameChanged(name: String) {
+        _uiState.update { it.copy(onboardingPresidentName = name.take(32)) }
+    }
+
+    fun onOnboardingAvatarSelected(avatarId: Int) {
+        _uiState.update { it.copy(onboardingAvatarId = avatarId.coerceIn(1, 4)) }
+    }
+
     fun onOnboardingBackToPick() {
         _uiState.update {
             it.copy(
@@ -877,14 +888,22 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         if (idx < 0) return
         val target = doc.countries[idx]
         val activeSlot = SaveGameRepository.normalizeSlot(state.activeSaveSlot)
+        val cleanName = state.onboardingPresidentName.trim().ifBlank { "Presidente" }
+        val avatarId = state.onboardingAvatarId.coerceIn(1, 4)
         autosaveBlockedByCorruptSave = false
-        simulationEngine.assumeGovernment(countryId)
+        simulationEngine.assumeGovernment(
+            countryId = countryId,
+            presidentName = cleanName,
+            presidentAvatarId = avatarId
+        )
         requestCounter++
         _uiState.update {
             it.copy(
                 onboardingCandidateCountry = null,
+                onboardingPresidentName = "",
                 selectedCountry = null,
                 activeHudModule = null,
+                isPresidentProfileEditorOpen = false,
                 searchQuery = "",
                 searchResults = emptyList(),
                 flyToRequest = FlyToRequest(requestCounter, target.focusBbox)
@@ -892,10 +911,60 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         }
         publishFeedback(
             success = true,
-            title = target.name,
-            message = "Governo assumido · Slot $activeSlot"
+            title = "$cleanName · ${target.name}",
+            message = "Posse presidencial concluída · Slot $activeSlot"
         )
         refreshSaveSlotsAsync(doc)
+    }
+
+    fun onOpenPresidentProfileEditor() {
+        if (gameState.value.playerCountryId == null) return
+        _uiState.update {
+            it.copy(
+                isPresidentProfileEditorOpen = true,
+                isSettingsOpen = false
+            )
+        }
+    }
+
+    fun onClosePresidentProfileEditor() {
+        _uiState.update { it.copy(isPresidentProfileEditorOpen = false) }
+    }
+
+    fun onUpdatePresidentProfile(name: String, avatarId: Int) {
+        val cleanName = name.trim().ifBlank { "Presidente" }
+        val safeAvatar = avatarId.coerceIn(1, 4)
+        simulationEngine.updatePresidentProfile(cleanName, safeAvatar)
+        _uiState.update { it.copy(isPresidentProfileEditorOpen = false) }
+        publishFeedback(
+            success = true,
+            title = cleanName,
+            message = "Perfil presidencial atualizado."
+        )
+    }
+
+    fun onCenterOnPlayerCountry() {
+        val playerId = gameState.value.playerCountryId ?: return
+        val state = _uiState.value
+        val doc = state.document ?: return
+        val index = state.index ?: return
+        val idx = index.byId(playerId)
+        if (idx < 0) return
+        val target = doc.countries[idx]
+        requestCounter++
+        _uiState.update {
+            it.copy(
+                isPresidentProfileEditorOpen = false,
+                activeHudModule = null,
+                selectedCountry = null,
+                flyToRequest = FlyToRequest(requestCounter, target.focusBbox)
+            )
+        }
+    }
+
+    fun onSetPlayMode(paused: Boolean, speed: SimSpeed? = null) {
+        if (gameState.value.playerCountryId == null) return
+        simulationEngine.setPlayMode(paused = paused, speed = speed)
     }
 
     fun onSaveToSlot(slotIndex: Int) {

@@ -9,7 +9,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,10 +34,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.LocationCity
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.Button
@@ -53,7 +56,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,7 +72,6 @@ import com.example.geo.WorldMapDocument
 import com.example.simulation.CountrySimState
 import com.example.simulation.EconomyConfig
 import com.example.simulation.GameState
-import com.example.simulation.GovernmentConfig
 import com.example.ui.theme.OrbeColors
 
 private val FeaturedNationPriorityIds = listOf(
@@ -75,23 +79,27 @@ private val FeaturedNationPriorityIds = listOf(
 )
 
 /**
- * Mandatory 2-step nation selection flow shown on fresh launch or when starting a new game
- * (whenever gameState.playerCountryId == null).
+ * Mandatory 2-step nation & presidential identity onboarding flow (iOS frosted glass, zero vertical scroll).
  *
- * The interactive world map remains 100% navigable behind these floating glass panels.
- * Once the player confirms "Assumir Governo" in Step 2, the full 5-button tactical HUD activates.
+ * Step 1: Pick any country directly on the live interactive world map or via search/quick-picks.
+ * Step 2: Inspect compact dossier + choose 1 of 4 pre-generated presidential portraits + enter
+ *         President's name + confirm "Assumir Governo".
  */
 @Composable
 fun NationOnboardingOverlay(
     document: WorldMapDocument?,
     gameState: GameState,
     candidateCountry: Country?,
+    presidentName: String,
+    selectedAvatarId: Int,
     activeSaveSlot: Int,
     hasOtherOccupiedSlots: Boolean,
     searchQuery: String,
     searchResults: List<CatalogRow>,
     onSearchQueryChanged: (String) -> Unit,
     onPickCountry: (String) -> Unit,
+    onPresidentNameChanged: (String) -> Unit,
+    onAvatarSelected: (Int) -> Unit,
     onBackToPick: () -> Unit,
     onConfirmAssume: (String) -> Unit,
     onOpenLoadSaves: () -> Unit,
@@ -120,7 +128,7 @@ fun NationOnboardingOverlay(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // TOP-CENTER: Floating 2-step tactical briefing bar
+        // TOP-CENTER: Sleek iOS 2-step indicator pill
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -129,10 +137,10 @@ fun NationOnboardingOverlay(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = OrbeColors.PanelSurface,
-                border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.65f)),
-                shadowElevation = 8.dp,
+                shape = RoundedCornerShape(24.dp),
+                color = OrbeColors.IosGlassSurface,
+                border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.58f)),
+                shadowElevation = 10.dp,
                 modifier = Modifier.testTag("onboarding_step_banner")
             ) {
                 Row(
@@ -160,7 +168,7 @@ fun NationOnboardingOverlay(
                     Box(
                         modifier = Modifier
                             .size(width = 1.dp, height = 16.dp)
-                            .background(OrbeColors.PanelBorder.copy(alpha = 0.6f))
+                            .background(OrbeColors.IosGlassHairline)
                     )
                     Box(
                         modifier = Modifier
@@ -184,14 +192,14 @@ fun NationOnboardingOverlay(
                 Surface(
                     onClick = onOpenLoadSaves,
                     shape = RoundedCornerShape(16.dp),
-                    color = OrbeColors.PanelSurfaceSubtle,
-                    border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.7f)),
+                    color = OrbeColors.IosGlassSurface.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
                     modifier = Modifier
-                        .heightIn(min = 36.dp)
+                        .heightIn(min = 38.dp)
                         .testTag("onboarding_load_existing_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -211,7 +219,7 @@ fun NationOnboardingOverlay(
             }
         }
 
-        // BOTTOM-CENTER: Animated Step 1 (Interactive Picker) <-> Step 2 (Executive Dossier)
+        // BOTTOM-CENTER: Animated Step 1 (Interactive Map Picker) <-> Step 2 (Presidential Identity & Dossier)
         AnimatedContent(
             targetState = candidateCountry,
             transitionSpec = {
@@ -233,10 +241,14 @@ fun NationOnboardingOverlay(
                     onPickCountry = onPickCountry
                 )
             } else {
-                OnboardingStepTwoDossierCard(
+                OnboardingStepTwoPresidentialCard(
                     country = target,
                     countrySim = gameState.countries[target.id],
+                    presidentName = presidentName,
+                    selectedAvatarId = selectedAvatarId,
                     activeSaveSlot = activeSaveSlot,
+                    onPresidentNameChanged = onPresidentNameChanged,
+                    onAvatarSelected = onAvatarSelected,
                     onBackToPick = onBackToPick,
                     onConfirmAssume = { onConfirmAssume(target.id) }
                 )
@@ -303,10 +315,10 @@ private fun OnboardingStepOneCard(
     onPickCountry: (String) -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = OrbeColors.PanelSurface,
+        shape = RoundedCornerShape(24.dp),
+        color = OrbeColors.IosGlassSurface,
         border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.55f)),
-        shadowElevation = 12.dp,
+        shadowElevation = 14.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("onboarding_step1_card")
@@ -317,13 +329,13 @@ private fun OnboardingStepOneCard(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            OrbeColors.AccentGold.copy(alpha = 0.06f),
+                            OrbeColors.AccentGold.copy(alpha = 0.07f),
                             Color.Transparent
                         )
                     )
                 )
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -346,17 +358,16 @@ private fun OnboardingStepOneCard(
                     )
                     Text(
                         text = stringResource(R.string.onboarding_step1_subtitle),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
                         color = OrbeColors.TextSecondary
                     )
                 }
             }
 
-            // Sleek integrated nation search bar
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = OrbeColors.InputSurface,
-                border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.7f)),
+                border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -422,7 +433,7 @@ private fun OnboardingStepOneCard(
                         text = stringResource(R.string.search_no_results),
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                         color = OrbeColors.TextSecondary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
                 } else {
                     Row(
@@ -442,29 +453,19 @@ private fun OnboardingStepOneCard(
                     }
                 }
             } else if (featuredCountries.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.onboarding_quick_picks_label),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            letterSpacing = 0.6.sp
-                        ),
-                        color = OrbeColors.TextSecondary
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        featuredCountries.forEach { country ->
-                            NationPickChip(
-                                code = country.iso2.ifEmpty { country.id.take(3) },
-                                name = country.name,
-                                onClick = { onPickCountry(country.id) },
-                                testTag = "onboarding_featured_${country.id}"
-                            )
-                        }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    featuredCountries.forEach { country ->
+                        NationPickChip(
+                            code = country.iso2.ifEmpty { country.id.take(3) },
+                            name = country.name,
+                            onClick = { onPickCountry(country.id) },
+                            testTag = "onboarding_featured_${country.id}"
+                        )
                     }
                 }
             }
@@ -482,8 +483,8 @@ private fun NationPickChip(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = OrbeColors.ButtonSurface,
-        border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.8f)),
+        color = OrbeColors.IosWidgetTile,
+        border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
         modifier = Modifier
             .heightIn(min = 44.dp)
             .testTag(testTag)
@@ -516,25 +517,26 @@ private fun NationPickChip(
 }
 
 @Composable
-private fun OnboardingStepTwoDossierCard(
+private fun OnboardingStepTwoPresidentialCard(
     country: Country,
     countrySim: CountrySimState?,
+    presidentName: String,
+    selectedAvatarId: Int,
     activeSaveSlot: Int,
+    onPresidentNameChanged: (String) -> Unit,
+    onAvatarSelected: (Int) -> Unit,
     onBackToPick: () -> Unit,
     onConfirmAssume: () -> Unit
 ) {
     val livePop = countrySim?.populationState?.totalPopulation ?: country.pop
     val gdp = countrySim?.economy?.gdp ?: 0.0
     val treasury = countrySim?.economy?.treasury ?: 0.0
-    val stability = countrySim?.government?.stability ?: 60.0
-    val approval = countrySim?.government?.approvalRating ?: 55.0
-    val regime = countrySim?.government?.governmentType?.labelPt ?: "República"
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = OrbeColors.PanelSurface,
-        border = BorderStroke(1.2.dp, OrbeColors.AccentGold.copy(alpha = 0.82f)),
-        shadowElevation = 14.dp,
+        shape = RoundedCornerShape(24.dp),
+        color = OrbeColors.IosGlassSurface,
+        border = BorderStroke(1.2.dp, OrbeColors.AccentGold.copy(alpha = 0.80f)),
+        shadowElevation = 16.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("onboarding_step2_dossier")
@@ -550,10 +552,10 @@ private fun OnboardingStepTwoDossierCard(
                         )
                     )
                 )
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            // Header row: ISO badge + Country name + Capital/Continent + Slot badge
+            // Compact Nation Header + 3 Inline KPIs
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -561,19 +563,19 @@ private fun OnboardingStepTwoDossierCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(9.dp))
                             .background(OrbeColors.AccentGold.copy(alpha = 0.22f))
-                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = country.iso2.ifEmpty { country.id.take(3) },
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             ),
                             color = OrbeColors.AccentGold
@@ -582,116 +584,183 @@ private fun OnboardingStepTwoDossierCard(
                     Column {
                         Text(
                             text = country.name,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontSize = 19.sp,
-                                lineHeight = 23.sp
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 16.5.sp,
+                                fontWeight = FontWeight.Bold
                             ),
                             color = OrbeColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        if (country.capital.isNotEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.LocationCity,
+                                    contentDescription = null,
+                                    tint = OrbeColors.AccentGold.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "${country.capital} · Slot $activeSaveSlot",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = OrbeColors.TextMeta,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Compact KPI pill strip
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    CompactMiniKpi(
+                        label = stringResource(R.string.econ_treasury),
+                        value = EconomyConfig.formatOrbes(treasury),
+                        accent = OrbeColors.AccentEmerald
+                    )
+                    CompactMiniKpi(
+                        label = stringResource(R.string.econ_gdp),
+                        value = EconomyConfig.formatOrbes(gdp),
+                        accent = OrbeColors.AccentGold
+                    )
+                    CompactMiniKpi(
+                        label = "Pop.",
+                        value = GeoMath.formatPopulation(livePop),
+                        accent = OrbeColors.TextPrimary
+                    )
+                }
+            }
+
+            // Portrait Picker (4 Pre-Generated Editorial Presidential Avatars)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.onboarding_choose_portrait),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.5.sp
+                    ),
+                    color = OrbeColors.TextSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PresidentialAvatarCatalog.options.forEach { avatar ->
+                        val selected = selectedAvatarId == avatar.id
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (selected) OrbeColors.AccentGold.copy(alpha = 0.16f)
+                                    else OrbeColors.IosWidgetTile
+                                )
+                                .border(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) OrbeColors.AccentGold else OrbeColors.IosGlassHairline,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable { onAvatarSelected(avatar.id) }
+                                .padding(vertical = 6.dp, horizontal = 4.dp)
+                                .testTag("onboarding_avatar_${avatar.id}")
                         ) {
-                            if (country.capital.isNotEmpty()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.LocationCity,
-                                        contentDescription = null,
-                                        tint = OrbeColors.AccentGold.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(13.dp)
+                            Image(
+                                painter = painterResource(id = avatar.drawableRes),
+                                contentDescription = avatar.labelPt,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) OrbeColors.AccentGold else OrbeColors.PanelBorder,
+                                        shape = CircleShape
                                     )
-                                    Text(
-                                        text = country.capital,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                        color = OrbeColors.TextMeta,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            if (country.continent.isNotEmpty()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Explore,
-                                        contentDescription = null,
-                                        tint = OrbeColors.TextSecondary,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = country.continent,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                        color = OrbeColors.TextSecondary,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
+                            )
+                            Text(
+                                text = avatar.labelPt,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                ),
+                                color = if (selected) OrbeColors.AccentGold else OrbeColors.TextSecondary,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
             }
 
-            // 2x2 executive dossier metrics
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // President Name Input
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = OrbeColors.InputSurface,
+                border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
             ) {
-                DossierMetricTile(
-                    label = stringResource(R.string.onboarding_metric_regime),
-                    value = regime,
-                    modifier = Modifier.weight(1f)
-                )
-                DossierMetricTile(
-                    label = stringResource(R.string.label_population),
-                    value = GeoMath.formatPopulation(livePop),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DossierMetricTile(
-                    label = stringResource(R.string.econ_gdp),
-                    value = EconomyConfig.formatOrbes(gdp),
-                    highlight = OrbeColors.AccentGold,
-                    modifier = Modifier.weight(1f)
-                )
-                DossierMetricTile(
-                    label = stringResource(R.string.econ_treasury),
-                    value = EconomyConfig.formatOrbes(treasury),
-                    highlight = OrbeColors.AccentEmerald,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Badge,
+                        contentDescription = null,
+                        tint = OrbeColors.AccentGold,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (presidentName.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.onboarding_president_name_hint),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                color = OrbeColors.TextSecondary.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = presidentName,
+                            onValueChange = onPresidentNameChanged,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = OrbeColors.TextPrimary
+                            ),
+                            cursorBrush = SolidColor(OrbeColors.AccentGold),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("onboarding_president_name_input")
+                        )
+                    }
+                    if (presidentName.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onPresidentNameChanged("") },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.action_clear_search),
+                                tint = OrbeColors.TextSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
             }
 
-            // Compact stability / approval & save slot note
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${stringResource(R.string.gov_stability)} ${GovernmentConfig.formatIndex(stability)}  ·  " +
-                        "${stringResource(R.string.gov_approval)} ${GovernmentConfig.formatIndex(approval)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = OrbeColors.TextMeta
-                )
-                Text(
-                    text = stringResource(R.string.onboarding_target_slot, activeSaveSlot),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                    color = OrbeColors.AccentGold.copy(alpha = 0.9f)
-                )
-            }
-
-            // Footer actions: Trocar País | Assumir Governo
+            // Footer Actions: Trocar País | Assumir Governo
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -700,7 +769,7 @@ private fun OnboardingStepTwoDossierCard(
                 OutlinedButton(
                     onClick = onBackToPick,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, OrbeColors.PanelBorder),
+                    border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = OrbeColors.TextPrimary),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
@@ -752,37 +821,34 @@ private fun OnboardingStepTwoDossierCard(
 }
 
 @Composable
-private fun DossierMetricTile(
+private fun CompactMiniKpi(
     label: String,
     value: String,
-    modifier: Modifier = Modifier,
-    highlight: Color = OrbeColors.TextPrimary
+    accent: Color
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         color = OrbeColors.InputSurface,
-        border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.5f)),
-        modifier = modifier
+        border = BorderStroke(1.dp, OrbeColors.IosGlassHairline)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.End
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
                 color = OrbeColors.TextSecondary,
                 maxLines = 1
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
                 ),
-                color = highlight,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = accent,
+                maxLines = 1
             )
         }
     }

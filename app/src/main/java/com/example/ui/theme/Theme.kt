@@ -12,20 +12,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-// Refined translucent deep-navy strategy atlas palette for ORBE
+// Refined iOS dark frosted-glass strategy atlas palette for ORBE
 object OrbeColors {
     val OceanClear = Color(0xFF071A2B)
-    val PanelSurface = Color(0xCC091826)     // Translucent navy glass (~80% alpha)
-    val PanelSurfaceSubtle = Color(0xA6081623)
-    val PanelSurfaceSolid = Color(0xFF0B1C2B)
-    val PanelBorder = Color(0x992B4D64)
-    val InputSurface = Color(0xB806121C)
-    val TextPrimary = Color(0xFFEAF1EC)
-    val TextSecondary = Color(0xFF9AB0BA)
-    val TextMeta = Color(0xFFC9DCE3)
+    val PanelSurface = Color(0xDB0B1624)     // Frosted iOS dark glass (~86% alpha)
+    val PanelSurfaceSubtle = Color(0xB8091522)
+    val PanelSurfaceSolid = Color(0xFF0D1B2A)
+    val PanelBorder = Color(0x9932556E)
+    val InputSurface = Color(0xCC07121E)
+    val TextPrimary = Color(0xFFF1F5F4)
+    val TextSecondary = Color(0xFF9EB3BE)
+    val TextMeta = Color(0xFFCDE0E8)
     val AccentGold = Color(0xFFE5BA66)
-    val AccentEmerald = Color(0xFF7CB66D)
-    val ButtonSurface = Color(0xCC122C3F)
+    val AccentEmerald = Color(0xFF34D399)
+    val ButtonSurface = Color(0xD912293C)
+
+    // Dedicated iOS presidential vibrancy tokens
+    val IosGlassSurface = Color(0xE00A1523)
+    val IosGlassHairline = Color(0x33FFFFFF)
+    val IosWidgetTile = Color(0xCC102235)
+    val IosWidgetTileActive = Color(0x33E5BA66)
+    val IosCoral = Color(0xFFF07178)
 }
 
 val SpaceGroteskFont = FontFamily(

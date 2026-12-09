@@ -32,6 +32,8 @@ data class SaveSlotSummary(
     val countryId: String? = null,
     val countryName: String? = null,
     val countryIso2: String? = null,
+    val presidentName: String? = null,
+    val presidentAvatarId: Int = 1,
     val formattedDate: String? = null,
     val treasuryMillions: Double? = null,
     val gdpMillions: Double? = null,
@@ -238,6 +240,9 @@ class SaveGameRepository(private val context: Context) {
                 }
                 val playerId = payload.optString("player_country_id", "")
                     .takeIf { it.isNotBlank() && it != "null" }
+                val presidentName = payload.optString("president_name", "")
+                    .takeIf { it.isNotBlank() && it != "null" }
+                val presidentAvatarId = payload.optInt("president_avatar_id", 1).coerceIn(1, 4)
                 val lastSaved = payload.optLong("last_saved_at_ms", file.lastModified())
 
                 var countryName: String? = playerId?.let { geoById[it]?.name }
@@ -272,6 +277,8 @@ class SaveGameRepository(private val context: Context) {
                     countryId = playerId,
                     countryName = countryName,
                     countryIso2 = countryIso2,
+                    presidentName = presidentName,
+                    presidentAvatarId = presidentAvatarId,
                     formattedDate = dateStr,
                     treasuryMillions = treasury,
                     gdpMillions = gdp,
@@ -353,6 +360,8 @@ class SaveGameRepository(private val context: Context) {
             put("match_id", state.matchId)
             put("player_country_id", state.playerCountryId ?: JSONObject.NULL)
             put("selected_country_id", state.selectedCountryId ?: JSONObject.NULL)
+            put("president_name", state.presidentName)
+            put("president_avatar_id", state.presidentAvatarId.coerceIn(1, 4))
             put("year", state.calendar.year)
             put("month", state.calendar.month)
             put("day", state.calendar.day)
@@ -608,6 +617,8 @@ class SaveGameRepository(private val context: Context) {
         val matchId = payload.optString("match_id", "").ifEmpty { UUID.randomUUID().toString() }
         val playerCountryId = payload.optString("player_country_id", "").takeIf { it.isNotEmpty() && it != "null" }
         val selectedCountryId = payload.optString("selected_country_id", "").takeIf { it.isNotEmpty() && it != "null" }
+        val presidentName = payload.optString("president_name", "").takeIf { it != "null" }.orEmpty().trim().take(32)
+        val presidentAvatarId = payload.optInt("president_avatar_id", 1).coerceIn(1, 4)
         val isPaused = payload.optBoolean("is_paused", true)
         val speed = SimSpeed.fromNameOrDefault(payload.optString("speed", SimSpeed.X1.name))
         val tickCount = payload.optLong("tick_count", 0L).coerceAtLeast(0L)
@@ -763,6 +774,8 @@ class SaveGameRepository(private val context: Context) {
             matchId = matchId,
             playerCountryId = playerCountryId,
             selectedCountryId = selectedCountryId,
+            presidentName = presidentName,
+            presidentAvatarId = presidentAvatarId,
             calendar = calendar,
             isPaused = isPaused,
             speed = speed,

@@ -48,8 +48,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,13 +73,13 @@ import com.example.simulation.PresidentialDecisionRequest
 import com.example.ui.theme.OrbeColors
 
 /**
- * Floating dark naval-glass & brushed-gold 5-button tactical HUD dock with fluid
- * AnimatedContent command drawers directly above it:
- * 1. Governo
- * 2. Recursos
- * 3. Segurança
- * 4. Finanças
- * 5. Defesa Nacional
+ * Floating iOS-style frosted dark-glass & brushed-gold 5-button Presidential Command Dock
+ * with zero-scroll AnimatedContent widget drawers directly above it:
+ * 1. Governo (2×2 iOS widget subcategory hub + horizontally paginated sub-screens)
+ * 2. Recursos (Estoques | Energia | Comércio)
+ * 3. Segurança (Ordem Pública, Ministério e Políticas)
+ * 4. Finanças (Tesouro & Impostos | Orçamento | Política Fiscal)
+ * 5. Defesa Nacional (Prontidão, Doutrina e Alianças)
  */
 @Composable
 fun TacticalBottomHudDock(
@@ -99,7 +100,7 @@ fun TacticalBottomHudDock(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Fluid floating Command Drawer above the bottom dock
+        // Fluid floating iOS Command Drawer above the bottom dock (ZERO vertical scrolling)
         AnimatedVisibility(
             visible = activeModule != null,
             enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 } + expandVertically(),
@@ -118,12 +119,12 @@ fun TacticalBottomHudDock(
             }
         }
 
-        // Floating 5-button Dark Naval Glass + Gold Tactical Command Bar
+        // Floating 5-button iOS Frosted Dark-Glass + Gold/Emerald Command Bar
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = OrbeColors.PanelSurface.copy(alpha = 0.92f),
-            border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.55f)),
-            shadowElevation = 14.dp,
+            shape = RoundedCornerShape(26.dp),
+            color = OrbeColors.IosGlassSurface,
+            border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
+            shadowElevation = 16.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("tactical_bottom_hud_dock")
@@ -134,7 +135,7 @@ fun TacticalBottomHudDock(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                OrbeColors.AccentGold.copy(alpha = 0.08f),
+                                OrbeColors.AccentGold.copy(alpha = 0.09f),
                                 Color.Transparent
                             )
                         )
@@ -206,15 +207,15 @@ private fun DockCommandButton(
     contentDescriptionOverride: String? = null
 ) {
     val indicatorWidth by animateDpAsState(
-        targetValue = if (selected) 22.dp else 0.dp,
+        targetValue = if (selected) 24.dp else 0.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "dock_indicator"
     )
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) OrbeColors.AccentGold.copy(alpha = 0.22f) else Color.Transparent,
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) OrbeColors.IosWidgetTileActive else Color.Transparent,
         border = if (selected) BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.85f)) else null,
         modifier = modifier
             .heightIn(min = 52.dp)
@@ -262,11 +263,19 @@ private fun TacticalCommandDrawer(
     onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
     onSetPlayerTaxRate: (Double) -> Unit
 ) {
+    var govSection by remember { mutableStateOf(GovernmentWidgetSection.HUB) }
+
+    LaunchedEffect(module) {
+        if (module != HudCommandModule.GOVERNO) {
+            govSection = GovernmentWidgetSection.HUB
+        }
+    }
+
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = OrbeColors.PanelSurface.copy(alpha = 0.95f),
-        border = BorderStroke(1.1.dp, OrbeColors.AccentGold.copy(alpha = 0.72f)),
-        shadowElevation = 16.dp,
+        shape = RoundedCornerShape(24.dp),
+        color = OrbeColors.IosGlassSurface,
+        border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.65f)),
+        shadowElevation = 18.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("tactical_command_drawer")
@@ -274,6 +283,14 @@ private fun TacticalCommandDrawer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            OrbeColors.AccentGold.copy(alpha = 0.07f),
+                            Color.Transparent
+                        )
+                    )
+                )
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -292,8 +309,8 @@ private fun TacticalCommandDrawer(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(OrbeColors.AccentGold.copy(alpha = 0.18f))
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(OrbeColors.AccentGold.copy(alpha = 0.20f))
                     ) {
                         Icon(
                             imageVector = moduleIcon(module),
@@ -315,7 +332,7 @@ private fun TacticalCommandDrawer(
                         Text(
                             text = "${playerSim.displayName} · ${EconomyConfig.formatOrbes(playerSim.economy.treasury)}",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                            color = OrbeColors.AccentGold.copy(alpha = 0.9f),
+                            color = OrbeColors.AccentGold.copy(alpha = 0.92f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -343,7 +360,7 @@ private fun TacticalCommandDrawer(
                 }
             }
 
-            // Fluid AnimatedContent switching across the 5 organized modules
+            // Fluid AnimatedContent switching across the 5 organized zero-scroll modules
             AnimatedContent(
                 targetState = module,
                 transitionSpec = {
@@ -353,9 +370,11 @@ private fun TacticalCommandDrawer(
             ) { current ->
                 when (current) {
                     HudCommandModule.GOVERNO -> {
-                        PlayerGovernmentOrganizedPanel(
+                        GovernmentWidgetsPanel(
                             playerSim = playerSim,
                             gameState = gameState,
+                            section = govSection,
+                            onSelectSection = { govSection = it },
                             onSelectCountryOnMap = onSelectCountryOnMap,
                             onExecutePresidentialDecision = onExecutePresidentialDecision
                         )
@@ -392,52 +411,6 @@ private fun TacticalCommandDrawer(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun PlayerGovernmentOrganizedPanel(
-    playerSim: CountrySimState,
-    gameState: GameState,
-    onSelectCountryOnMap: (String) -> Unit,
-    onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit
-) {
-    var subTabIndex by remember { mutableIntStateOf(0) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("hud_panel_governo"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        TacticalSubTabStrip(
-            tabs = listOf(
-                stringResource(R.string.hud_gov_subtab_cabinet) to "gov_mod_cabinet",
-                stringResource(R.string.tab_country_society) to "gov_mod_society",
-                stringResource(R.string.tab_country_diplomacy) to "gov_mod_diplomacy"
-            ),
-            selectedIndex = subTabIndex,
-            onSelect = { subTabIndex = it }
-        )
-
-        when (subTabIndex) {
-            0 -> CountryGovernmentTab(
-                countrySim = playerSim,
-                onExecuteDecision = onExecutePresidentialDecision
-            )
-            1 -> CountrySocietyTab(
-                countrySim = playerSim
-            )
-            else -> CountryDiplomacyTab(
-                countrySim = playerSim,
-                playerCountry = playerSim,
-                diplomacy = gameState.diplomacy,
-                countriesById = gameState.countries,
-                currentDate = gameState.calendar,
-                onExecuteDecision = onExecutePresidentialDecision,
-                onSelectCountryOnMap = onSelectCountryOnMap
-            )
         }
     }
 }
