@@ -47,7 +47,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.BuildConfig
 import com.example.geo.Country
 import com.example.geo.GeoMath
 import com.example.geo.WorldMapDocument
@@ -792,49 +791,6 @@ fun WorldMapCanvas(
         target.restore()
     }
 
-    // Fase 0: overlay de medição de densidade de texels (só em builds de debug)
-    val debugTextPaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
-            typeface = Typeface.MONOSPACE
-        }
-    }
-    val debugBgPaint = remember {
-        Paint().apply { color = 0xB0000000.toInt() }
-    }
-    fun drawTexelDebug(
-        native: AndroidCanvas,
-        w: Float,
-        h: Float,
-        zoomRel: Float,
-        doc: WorldMapDocument,
-        tier: Int,
-        terrainTexelsWide: Int?,
-        sdfTexelsWide: Int?
-    ) {
-        val tileActive = tier >= WorldTextureBaker.TIER_MEDIUM &&
-            zoomRel >= (if (tier >= WorldTextureBaker.TIER_ULTRA) 3.20f else 2.20f)
-        val lines = TexelDensityReport.build(
-            zoomPxPerUnit = camZoom,
-            worldWidth = doc.width,
-            terrainTexelsWide = terrainTexelsWide,
-            sdfTexelsWide = sdfTexelsWide,
-            tileTexelsWide = if (tileActive) WorldTextureBaker.tileSizeFor(tier) else null,
-            tileWorldWidth = doc.width / WorldTextureBaker.TILE_GRID_COLS
-        )
-        val lineH = 16f * density
-        val pad = 8f * density
-        debugTextPaint.textSize = 12f * density
-        var maxTextW = 0f
-        for (line in lines) maxTextW = max(maxTextW, debugTextPaint.measureText(line))
-        val boxBottom = h - pad
-        val boxTop = boxBottom - (lines.size * lineH + pad * 2f)
-        native.drawRect(pad, boxTop, pad * 2f + maxTextW + pad, boxBottom, debugBgPaint)
-        for (i in lines.indices) {
-            native.drawText(lines[i], pad * 2f, boxTop + pad + (i + 1) * lineH - 4f * density, debugTextPaint)
-        }
-    }
-
     Canvas(
         modifier = modifier
             .fillMaxSize()
@@ -1317,21 +1273,6 @@ fun WorldMapCanvas(
                 labelFillPaint.typeface = boldTypeface
                 labelFillPaint.color = selectedLabelColor
                 native.drawText(selectedSlot.text, selectedSlot.sx, selectedSlot.baselineY, labelFillPaint)
-            }
-        }
-
-        if (BuildConfig.DEBUG) {
-            drawIntoCanvas { canvas ->
-                drawTexelDebug(
-                    native = canvas.nativeCanvas,
-                    w = w,
-                    h = h,
-                    zoomRel = zoomRel,
-                    doc = doc,
-                    tier = oceanShaderQuality,
-                    terrainTexelsWide = bakedTextures?.terrainRelief?.width,
-                    sdfTexelsWide = coastSdfBitmap?.width
-                )
             }
         }
     }

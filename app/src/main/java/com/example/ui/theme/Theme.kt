@@ -12,27 +12,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-// Refined iOS dark frosted-glass strategy atlas palette for ORBE
+// Refined Midnight Sapphire, Soft Champagne Gold & Luminous Cyan strategy HUD palette for ORBE
 object OrbeColors {
-    val OceanClear = Color(0xFF071A2B)
-    val PanelSurface = Color(0xDB0B1624)     // Frosted iOS dark glass (~86% alpha)
-    val PanelSurfaceSubtle = Color(0xB8091522)
-    val PanelSurfaceSolid = Color(0xFF0D1B2A)
-    val PanelBorder = Color(0x9932556E)
-    val InputSurface = Color(0xCC07121E)
-    val TextPrimary = Color(0xFFF1F5F4)
-    val TextSecondary = Color(0xFF9EB3BE)
-    val TextMeta = Color(0xFFCDE0E8)
-    val AccentGold = Color(0xFFE5BA66)
-    val AccentEmerald = Color(0xFF34D399)
-    val ButtonSurface = Color(0xD912293C)
+    val OceanClear = Color(0xFF050F1E)
+    val PanelSurface = Color(0xE3081326)       // Deep midnight sapphire frosted glass
+    val PanelSurfaceSubtle = Color(0xBF0A172D)
+    val PanelSurfaceSolid = Color(0xFF0A162B)
+    val PanelBorder = Color(0x7A38BDF8)        // Luminous midnight-cyan hairline border
+    val InputSurface = Color(0xD9061020)
+    val TextPrimary = Color(0xFFF3F8FF)
+    val TextSecondary = Color(0xFF93AFC8)
+    val TextMeta = Color(0xFFC8E0F4)
+    val AccentGold = Color(0xFFECC474)         // Soft Champagne Gold
+    val AccentCyan = Color(0xFF38BDF8)         // Luminous Sky Cyan
+    val AccentCyanBright = Color(0xFF5CE1E6)   // Crisp Electric Cyan Highlight
+    val AccentEmerald = Color(0xFF34D399)      // Emerald Harmony
+    val ButtonSurface = Color(0xE00F223D)
 
-    // Dedicated iOS presidential vibrancy tokens
-    val IosGlassSurface = Color(0xE00A1523)
-    val IosGlassHairline = Color(0x33FFFFFF)
-    val IosWidgetTile = Color(0xCC102235)
-    val IosWidgetTileActive = Color(0x33E5BA66)
-    val IosCoral = Color(0xFFF07178)
+    // Dedicated midnight-glass HUD vibrancy tokens
+    val IosGlassSurface = Color(0xE8081427)
+    val IosGlassHairline = Color(0x475CE1E6)
+    val IosWidgetTile = Color(0xD60E203A)
+    val IosWidgetTileActive = Color(0x3338BDF8)
+    val IosCoral = Color(0xFFF46A7A)
 }
 
 val SpaceGroteskFont = FontFamily(
@@ -55,8 +57,10 @@ val JetBrainsMonoFont = FontFamily(
 private val OrbeDarkColorScheme = darkColorScheme(
     primary = OrbeColors.AccentGold,
     onPrimary = Color(0xFF1A1407),
-    secondary = OrbeColors.AccentEmerald,
-    onSecondary = Color(0xFF0C1A08),
+    secondary = OrbeColors.AccentCyan,
+    onSecondary = Color(0xFF041422),
+    tertiary = OrbeColors.AccentEmerald,
+    onTertiary = Color(0xFF061A12),
     background = OrbeColors.OceanClear,
     onBackground = OrbeColors.TextPrimary,
     surface = OrbeColors.PanelSurfaceSolid,

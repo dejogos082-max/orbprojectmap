@@ -1,61 +1,45 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -67,49 +51,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.geo.Country
 import com.example.geo.CountryReliefProfile
 import com.example.geo.GeoMath
 import com.example.simulation.AutosaveBadgeState
-import com.example.simulation.CountrySimState
-import com.example.simulation.DiplomacyConfig
-import com.example.simulation.DiplomacySystem
-import com.example.simulation.DiplomaticStatus
-import com.example.simulation.EconomyConfig
 import com.example.simulation.GameState
-import com.example.simulation.GovernmentConfig
 import com.example.simulation.PresidentialDecisionFeedback
 import com.example.simulation.PresidentialDecisionRequest
 import com.example.simulation.SaveRecoveryNotice
 import com.example.simulation.SaveSlotSummary
 import com.example.simulation.SimSpeed
-import com.example.simulation.TreatyType
 import com.example.ui.theme.OrbeColors
 import kotlinx.coroutines.flow.StateFlow
-import java.util.Locale
-import java.util.UUID
-import kotlin.math.abs
-import kotlin.math.roundToInt
-
-enum class CountryCardTab {
-    GENERAL,
-    ECONOMY,
-    DIPLOMACY,
-    RELIEF
-}
 
 /**
- * Floating iOS-style frosted dark-glass Presidential Simulator HUD for ORBE (v1.8):
- * - Onboarding (playerCountryId == null): Mandatory 2-step Nation + Presidential Portrait & Name flow
- *   over the live interactive world map, with discreet top-right Settings & Saves access.
- * - Active Campaign (playerCountryId != null):
- *   - Top-Left / Top: Unified iOS PresidentialHeaderBar (Portrait, Name, Approval, Treasury, Date, Pause/1x/2x).
- *     No side Government button — all government controls are cleanly organized inside the 5 bottom buttons.
- *   - Top-Right: Discreet circular Settings button (5 Save Slots + Graphics & System).
- *   - Bottom-Center: 5-button floating iOS command dock (Governo, Recursos, Segurança, Finanças, Defesa Nacional)
- *     with zero-scroll widget panels and horizontal pagination.
- *   - Bottom-Left (above dock): Geo coordinates + circular Zoom (+ / −) & World Reset (🌐) controls.
- *   - Bottom-Right (above dock): Compact zero-scroll Foreign Nation Dossier card when tapping a nation on the map.
+ * Adaptive Midnight-Sapphire, Soft-Gold & Luminous-Cyan Presidential HUD for ORBE (v1.12):
+ * - Responsive across narrow phones (320dp–400dp), standard handsets, foldables, and tablets.
+ * - Top-Left / Top: Responsive PresidentialHeaderBar (Portrait, Name, Approval, Treasury, Date, Time).
+ * - Top-Right: Discreet circular Settings button opening the full-screen Settings Hub.
+ * - Bottom-Center: 5 separated 3D metallic circular command medallions with floating drawers.
+ * - Bottom-Left (above medallions): Geo coordinates + circular Zoom (+ / −) & World Reset controls
+ *   (automatically hidden on compact screens while the Country Quick Panel is open to eliminate overlap).
+ * - Country Quick Panel: Compact 4-page horizontally swipeable widget card floating cleanly above
+ *   the circular medallions on compact screens (or bottom-right on wide screens) while keeping the
+ *   interactive world map open and visible above.
  */
 @Composable
 fun MapHudOverlay(
@@ -169,231 +133,254 @@ fun MapHudOverlay(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-        // TOP-LEFT / TOP: Ultra-compact Presidential Header Bar when playing (or compact ORBE brand badge during onboarding)
-        Column(
+        val isCompactScreen = maxWidth < 600.dp
+        val isVeryNarrow = maxWidth < 360.dp
+        val outerHorizontalPad = if (isVeryNarrow) 6.dp else 10.dp
+        val headerEndClearance = if (isVeryNarrow) 46.dp else 50.dp
+
+        Box(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(end = 50.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+                .fillMaxSize()
+                .padding(horizontal = outerHorizontalPad, vertical = 8.dp)
         ) {
-            if (!isOnboardingActive && gameState.playerCountryId != null) {
-                PresidentialHeaderBar(
-                    gameStateFlow = gameStateFlow,
-                    autosaveBadgeFlow = autosaveBadgeFlow,
-                    document = uiState.document,
-                    onProfileClick = onOpenPresidentProfileEditor,
-                    onSetPlayMode = onSetPlayMode
-                )
-            } else {
-                Surface(
-                    onClick = onWorldReset,
-                    shape = RoundedCornerShape(22.dp),
-                    color = OrbeColors.IosGlassSurface,
-                    border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
-                    shadowElevation = 6.dp,
-                    modifier = Modifier
-                        .heightIn(min = 46.dp)
-                        .testTag("world_reset_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Public,
-                            contentDescription = stringResource(R.string.cd_world_reset),
-                            tint = OrbeColors.AccentGold,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontSize = 15.sp,
-                                letterSpacing = 1.8.sp
-                            ),
-                            color = OrbeColors.TextPrimary,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = uiState.isLoadingFullMap,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = OrbeColors.IosGlassSurface,
-                    border = BorderStroke(1.dp, OrbeColors.IosGlassHairline)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(11.dp),
-                            strokeWidth = 1.6.dp,
-                            color = OrbeColors.AccentGold
-                        )
-                        Text(
-                            text = stringResource(R.string.status_loading_natural_earth),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                            color = OrbeColors.TextSecondary
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = uiState.isSwitchingQuality,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = OrbeColors.IosGlassSurface,
-                    border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.55f)),
-                    modifier = Modifier.testTag("quality_switch_chip")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(11.dp),
-                            strokeWidth = 1.6.dp,
-                            color = OrbeColors.AccentGold
-                        )
-                        Text(
-                            text = uiState.qualitySwitchNote.ifEmpty { stringResource(R.string.status_baking_ultra_4k) },
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                            color = OrbeColors.TextPrimary
-                        )
-                    }
-                }
-            }
-
-            SaveRecoveryBanner(
-                noticeFlow = saveRecoveryNoticeFlow,
-                onDismiss = onDismissSaveNotice,
-                onStartFresh = onStartFreshPreservingCorruptSave
-            )
-
-            DecisionFeedbackSlot(
-                feedbackFlow = decisionFeedbackFlow,
-                onDismiss = onDismissDecisionFeedback
-            )
-        }
-
-        // TOP-RIGHT: Ultra-compact circular Settings button (opens dedicated full-screen Settings Hub)
-        SettingsCornerButton(
-            isOpen = uiState.isSettingsOpen,
-            onClick = { onOpenSettings(SettingsSection.HUB) },
-            modifier = Modifier.align(Alignment.TopEnd)
-        )
-
-        if (isOnboardingActive) {
-            // MANDATORY 2-STEP NATION & PRESIDENTIAL PROFILE ONBOARDING
-            NationOnboardingOverlay(
-                document = uiState.document,
-                gameState = gameState,
-                candidateCountry = uiState.onboardingCandidateCountry,
-                presidentName = uiState.onboardingPresidentName,
-                selectedAvatarId = uiState.onboardingAvatarId,
-                activeSaveSlot = uiState.activeSaveSlot,
-                hasOtherOccupiedSlots = hasOtherOccupiedSlots,
-                searchQuery = uiState.searchQuery,
-                searchResults = uiState.searchResults,
-                onSearchQueryChanged = onOnboardingSearchChanged,
-                onPickCountry = onOnboardingPickCountry,
-                onPresidentNameChanged = onOnboardingPresidentNameChanged,
-                onAvatarSelected = onOnboardingAvatarSelected,
-                onBackToPick = onOnboardingBackToPick,
-                onConfirmAssume = onOnboardingConfirmAssume,
-                onOpenLoadSaves = { onOpenSettings(SettingsSection.SAVES) }
-            )
-        } else if (gameState.playerCountryId != null) {
-            // BOTTOM-LEFT (tucked cleanly above separated medallions): Geo Coordinates + compact Zoom & World Reset
-            AnimatedVisibility(
-                visible = uiState.activeHudModule == null,
-                enter = fadeIn(),
-                exit = fadeOut(),
+            // TOP-LEFT / TOP: Responsive Presidential Header Bar when playing (or compact ORBE brand badge during onboarding)
+            Column(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(bottom = 54.dp)
+                    .align(Alignment.TopStart)
+                    .padding(end = headerEndClearance),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    GeoCoordsPill(geoFlow = geoFlow)
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        MapCircleControlButton(
-                            icon = Icons.Filled.Add,
-                            contentDescription = stringResource(R.string.action_zoom_in),
-                            onClick = onZoomIn,
-                            testTag = "zoom_in_button"
-                        )
-                        MapCircleControlButton(
-                            icon = Icons.Filled.Remove,
-                            contentDescription = stringResource(R.string.action_zoom_out),
-                            onClick = onZoomOut,
-                            testTag = "zoom_out_button"
-                        )
-                        MapCircleControlButton(
-                            icon = Icons.Filled.Public,
-                            contentDescription = stringResource(R.string.cd_world_reset),
-                            tint = OrbeColors.AccentGold,
-                            onClick = onWorldReset,
-                            testTag = "world_reset_button"
-                        )
-                    }
-                }
-            }
-
-            // BOTTOM-RIGHT (tucked above separated medallions): Lean Zero-scroll Foreign Nation Dossier Card
-            AnimatedVisibility(
-                visible = uiState.selectedCountry != null && uiState.activeHudModule == null,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(bottom = 54.dp)
-                    .widthIn(min = 264.dp, max = 360.dp)
-            ) {
-                uiState.selectedCountry?.let { country ->
-                    ForeignCountryDossierCard(
-                        country = country,
+                if (!isOnboardingActive && gameState.playerCountryId != null) {
+                    PresidentialHeaderBar(
                         gameStateFlow = gameStateFlow,
-                        reliefAtlasRevisionFlow = reliefAtlasRevisionFlow,
-                        getReliefProfile = getReliefProfile,
-                        onAssumeGovernment = { onAssumeGovernment(country.id) },
-                        onSelectCountry = onSelectCountry,
-                        onExecutePresidentialDecision = onExecutePresidentialDecision,
-                        onClose = onCloseCard
+                        autosaveBadgeFlow = autosaveBadgeFlow,
+                        document = uiState.document,
+                        onProfileClick = onOpenPresidentProfileEditor,
+                        onSetPlayMode = onSetPlayMode
                     )
+                } else {
+                    Surface(
+                        onClick = onWorldReset,
+                        shape = RoundedCornerShape(22.dp),
+                        color = OrbeColors.IosGlassSurface,
+                        border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .heightIn(min = 46.dp)
+                            .testTag("world_reset_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Public,
+                                contentDescription = stringResource(R.string.cd_world_reset),
+                                tint = OrbeColors.AccentGold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 15.sp,
+                                    letterSpacing = 1.8.sp
+                                ),
+                                color = OrbeColors.TextPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
+
+                AnimatedVisibility(
+                    visible = uiState.isLoadingFullMap,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = OrbeColors.IosGlassSurface,
+                        border = BorderStroke(1.dp, OrbeColors.IosGlassHairline)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(11.dp),
+                                strokeWidth = 1.6.dp,
+                                color = OrbeColors.AccentCyanBright
+                            )
+                            Text(
+                                text = stringResource(R.string.status_loading_natural_earth),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                color = OrbeColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = uiState.isSwitchingQuality,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = OrbeColors.IosGlassSurface,
+                        border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.6f)),
+                        modifier = Modifier.testTag("quality_switch_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(11.dp),
+                                strokeWidth = 1.6.dp,
+                                color = OrbeColors.AccentGold
+                            )
+                            Text(
+                                text = uiState.qualitySwitchNote.ifEmpty { stringResource(R.string.status_baking_ultra_4k) },
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                color = OrbeColors.TextPrimary
+                            )
+                        }
+                    }
+                }
+
+                SaveRecoveryBanner(
+                    noticeFlow = saveRecoveryNoticeFlow,
+                    onDismiss = onDismissSaveNotice,
+                    onStartFresh = onStartFreshPreservingCorruptSave
+                )
+
+                DecisionFeedbackSlot(
+                    feedbackFlow = decisionFeedbackFlow,
+                    onDismiss = onDismissDecisionFeedback
+                )
             }
 
-            // BOTTOM-CENTER: 5 Separated Circular 3D Metallic Medallion Buttons + Compact Floating Drawer
-            TacticalBottomHudDock(
-                gameState = gameState,
-                activeModule = uiState.activeHudModule,
-                onSelectModule = onSelectHudModule,
-                onSelectCountryOnMap = onSelectCountry,
-                onExecutePresidentialDecision = onExecutePresidentialDecision,
-                onSetPlayerTaxRate = onSetPlayerTaxRate,
-                modifier = Modifier.align(Alignment.BottomCenter)
+            // TOP-RIGHT: Ultra-compact circular Settings button (opens dedicated full-screen Settings Hub)
+            SettingsCornerButton(
+                isOpen = uiState.isSettingsOpen,
+                onClick = { onOpenSettings(SettingsSection.HUB) },
+                modifier = Modifier.align(Alignment.TopEnd)
             )
+
+            if (isOnboardingActive) {
+                // MANDATORY 2-STEP NATION & PRESIDENTIAL PROFILE ONBOARDING
+                NationOnboardingOverlay(
+                    document = uiState.document,
+                    gameState = gameState,
+                    candidateCountry = uiState.onboardingCandidateCountry,
+                    presidentName = uiState.onboardingPresidentName,
+                    selectedAvatarId = uiState.onboardingAvatarId,
+                    activeSaveSlot = uiState.activeSaveSlot,
+                    hasOtherOccupiedSlots = hasOtherOccupiedSlots,
+                    searchQuery = uiState.searchQuery,
+                    searchResults = uiState.searchResults,
+                    onSearchQueryChanged = onOnboardingSearchChanged,
+                    onPickCountry = onOnboardingPickCountry,
+                    onPresidentNameChanged = onOnboardingPresidentNameChanged,
+                    onAvatarSelected = onOnboardingAvatarSelected,
+                    onBackToPick = onOnboardingBackToPick,
+                    onConfirmAssume = onOnboardingConfirmAssume,
+                    onOpenLoadSaves = { onOpenSettings(SettingsSection.SAVES) }
+                )
+            } else if (gameState.playerCountryId != null) {
+                // BOTTOM-LEFT (tucked above separated medallions): Geo Coordinates + Zoom & World Reset.
+                // On compact phones (< 600.dp), automatically hides while a Country Card is open to prevent overlap.
+                AnimatedVisibility(
+                    visible = uiState.activeHudModule == null && (!isCompactScreen || uiState.selectedCountry == null),
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(bottom = 58.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        GeoCoordsPill(geoFlow = geoFlow)
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            MapCircleControlButton(
+                                icon = Icons.Filled.Add,
+                                contentDescription = stringResource(R.string.action_zoom_in),
+                                onClick = onZoomIn,
+                                testTag = "zoom_in_button"
+                            )
+                            MapCircleControlButton(
+                                icon = Icons.Filled.Remove,
+                                contentDescription = stringResource(R.string.action_zoom_out),
+                                onClick = onZoomOut,
+                                testTag = "zoom_out_button"
+                            )
+                            MapCircleControlButton(
+                                icon = Icons.Filled.Public,
+                                contentDescription = stringResource(R.string.cd_world_reset),
+                                tint = OrbeColors.AccentGold,
+                                onClick = onWorldReset,
+                                testTag = "world_reset_button"
+                            )
+                        }
+                    }
+                }
+
+                // COUNTRY QUICK SWIPE PANEL:
+                // - Compact screens (< 600.dp): Compact floating card centered cleanly above the 5 bottom medallions
+                //   while keeping the interactive world map open and visible above.
+                // - Wide screens (>= 600.dp): Docked cleanly at BottomEnd beside the bottom-left map controls.
+                val countryCardModifier = if (isCompactScreen) {
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 58.dp)
+                        .fillMaxWidth()
+                        .widthIn(max = 430.dp)
+                } else {
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(bottom = 58.dp)
+                        .widthIn(min = 310.dp, max = 390.dp)
+                }
+
+                AnimatedVisibility(
+                    visible = uiState.selectedCountry != null && uiState.activeHudModule == null,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    modifier = countryCardModifier
+                ) {
+                    uiState.selectedCountry?.let { country ->
+                        CountryQuickSwipePanel(
+                            country = country,
+                            gameStateFlow = gameStateFlow,
+                            reliefAtlasRevisionFlow = reliefAtlasRevisionFlow,
+                            getReliefProfile = getReliefProfile,
+                            onAssumeGovernment = { onAssumeGovernment(country.id) },
+                            onExecutePresidentialDecision = onExecutePresidentialDecision,
+                            onClose = onCloseCard
+                        )
+                    }
+                }
+
+                // BOTTOM-CENTER: 5 Separated Circular 3D Metallic Medallion Buttons + Compact Floating Drawer
+                TacticalBottomHudDock(
+                    gameState = gameState,
+                    activeModule = uiState.activeHudModule,
+                    onSelectModule = onSelectHudModule,
+                    onSelectCountryOnMap = onSelectCountry,
+                    onExecutePresidentialDecision = onExecutePresidentialDecision,
+                    onSetPlayerTaxRate = onSetPlayerTaxRate,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
         }
     }
 
@@ -427,11 +414,11 @@ private fun SettingsCornerButton(
             shape = CircleShape,
             color = if (isOpen) OrbeColors.PanelSurfaceSolid else OrbeColors.IosGlassSurface,
             border = BorderStroke(
-                0.95.dp,
-                if (isOpen) OrbeColors.AccentGold.copy(alpha = 0.85f)
-                else OrbeColors.IosGlassHairline
+                1.dp,
+                if (isOpen) OrbeColors.AccentGold.copy(alpha = 0.88f)
+                else OrbeColors.AccentCyan.copy(alpha = 0.45f)
             ),
-            shadowElevation = if (isOpen) 10.dp else 5.dp,
+            shadowElevation = if (isOpen) 10.dp else 6.dp,
             modifier = Modifier
                 .size(40.dp)
                 .testTag("settings_button")
@@ -440,7 +427,7 @@ private fun SettingsCornerButton(
                 Icon(
                     imageVector = Icons.Outlined.Settings,
                     contentDescription = stringResource(R.string.cd_open_settings),
-                    tint = if (isOpen) OrbeColors.AccentGold else OrbeColors.TextMeta,
+                    tint = if (isOpen) OrbeColors.AccentGold else OrbeColors.AccentCyanBright,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -483,12 +470,12 @@ private fun GeoCoordsPill(geoFlow: StateFlow<GeoReadout>) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = OrbeColors.IosGlassSurface,
-        border = BorderStroke(0.8.dp, OrbeColors.IosGlassHairline)
+        border = BorderStroke(0.85.dp, OrbeColors.AccentCyan.copy(alpha = 0.36f))
     ) {
         Text(
             text = geoText,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-            color = OrbeColors.TextSecondary,
+            color = OrbeColors.TextMeta,
             modifier = Modifier
                 .padding(horizontal = 9.dp, vertical = 4.dp)
                 .testTag("geo_coords_label")
@@ -506,14 +493,14 @@ private fun MapCircleControlButton(
 ) {
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(44.dp)
+        modifier = Modifier.size(48.dp)
     ) {
         Surface(
             onClick = onClick,
             shape = CircleShape,
             color = OrbeColors.IosGlassSurface,
-            border = BorderStroke(0.9.dp, OrbeColors.IosGlassHairline),
-            shadowElevation = 4.dp,
+            border = BorderStroke(0.95.dp, OrbeColors.AccentCyan.copy(alpha = 0.42f)),
+            shadowElevation = 5.dp,
             modifier = Modifier
                 .size(38.dp)
                 .testTag(testTag)
@@ -530,664 +517,6 @@ private fun MapCircleControlButton(
     }
 }
 
-/**
- * Compact ZERO-SCROLL iOS frosted-glass Nation Dossier Card displayed when tapping any country
- * on the live world map. Uses 4 evenly spaced tabs (Geral | Economia | Diplomacia | Relevo)
- * and horizontal pagination inside Diplomacia so the user never scrolls vertically.
- */
-@Composable
-private fun ForeignCountryDossierCard(
-    country: Country,
-    gameStateFlow: StateFlow<GameState>,
-    reliefAtlasRevisionFlow: StateFlow<Int>,
-    getReliefProfile: (String) -> CountryReliefProfile?,
-    onAssumeGovernment: () -> Unit,
-    onSelectCountry: (String) -> Unit,
-    onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
-    onClose: () -> Unit
-) {
-    val gameState by gameStateFlow.collectAsStateWithLifecycle()
-    val reliefRevision by reliefAtlasRevisionFlow.collectAsStateWithLifecycle()
-    val countrySim = gameState.countries[country.id]
-    val isPlayer = countrySim?.isPlayerCountry == true
-    var activeTab by remember(country.id) { mutableStateOf(CountryCardTab.GENERAL) }
-    var showSwitchGovConfirm by remember(country.id) { mutableStateOf(false) }
-    val reliefProfile = remember(country.id, reliefRevision) { getReliefProfile(country.id) }
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = OrbeColors.IosGlassSurface,
-        border = BorderStroke(
-            0.95.dp,
-            if (isPlayer) OrbeColors.AccentGold.copy(alpha = 0.78f) else OrbeColors.IosGlassHairline
-        ),
-        shadowElevation = 12.dp,
-        modifier = Modifier.testTag("country_info_card")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            OrbeColors.AccentGold.copy(alpha = 0.06f),
-                            Color.Transparent
-                        )
-                    )
-                )
-                .padding(horizontal = 11.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    val code = country.iso2.ifEmpty { country.id }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(OrbeColors.AccentGold.copy(alpha = 0.20f))
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = code,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = OrbeColors.AccentGold
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = country.name,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = OrbeColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (country.capital.isNotEmpty()) {
-                            Text(
-                                text = "${country.capital} · ${country.continent}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = OrbeColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                TextButton(
-                    onClick = onClose,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.textButtonColors(contentColor = OrbeColors.TextSecondary),
-                    modifier = Modifier
-                        .heightIn(min = 44.dp)
-                        .testTag("close_country_card_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.action_close),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-
-            // 4-Tab iOS Segmented Strip (fits cleanly without horizontal or vertical scroll)
-            TacticalSubTabStrip(
-                tabs = listOf(
-                    stringResource(R.string.tab_country_general) to "tab_country_general",
-                    stringResource(R.string.tab_country_economy) to "tab_country_economy",
-                    stringResource(R.string.tab_country_diplomacy) to "tab_country_diplomacy",
-                    stringResource(R.string.tab_country_relief) to "tab_country_relief"
-                ),
-                selectedIndex = activeTab.ordinal,
-                onSelect = { idx -> activeTab = CountryCardTab.entries[idx] }
-            )
-
-            AnimatedContent(
-                targetState = activeTab,
-                transitionSpec = { fadeIn(tween(150)).togetherWith(fadeOut(tween(120))) },
-                label = "foreign_card_tab"
-            ) { tab ->
-                when (tab) {
-                    CountryCardTab.GENERAL -> ForeignGeneralZeroScrollView(
-                        country = country,
-                        countrySim = countrySim,
-                        isPlayer = isPlayer,
-                        onAssumeClick = {
-                            if (gameState.playerCountryId != null || gameState.tickCount > 0L) {
-                                showSwitchGovConfirm = true
-                            } else {
-                                onAssumeGovernment()
-                            }
-                        }
-                    )
-                    CountryCardTab.ECONOMY -> ForeignEconomyZeroScrollView(countrySim = countrySim)
-                    CountryCardTab.DIPLOMACY -> ForeignDiplomacyZeroScrollView(
-                        countrySim = countrySim,
-                        gameState = gameState,
-                        onExecuteDecision = onExecutePresidentialDecision,
-                        onSelectCountry = onSelectCountry
-                    )
-                    CountryCardTab.RELIEF -> ForeignReliefZeroScrollView(profile = reliefProfile)
-                }
-            }
-        }
-    }
-
-    if (showSwitchGovConfirm) {
-        SwitchGovernmentConfirmDialog(
-            targetCountryName = country.name,
-            currentCountryName = gameState.playerCountry?.displayName,
-            onDismiss = { showSwitchGovConfirm = false },
-            onConfirm = {
-                showSwitchGovConfirm = false
-                onAssumeGovernment()
-            }
-        )
-    }
-}
-
-@Composable
-private fun ForeignGeneralZeroScrollView(
-    country: Country,
-    countrySim: CountrySimState?,
-    isPlayer: Boolean,
-    onAssumeClick: () -> Unit
-) {
-    val livePop = countrySim?.populationState?.totalPopulation ?: country.pop
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            IosCompactKpiTile(
-                label = stringResource(R.string.label_population),
-                value = GeoMath.formatPopulation(livePop),
-                accent = OrbeColors.TextPrimary,
-                modifier = Modifier.weight(1f)
-            )
-            IosCompactKpiTile(
-                label = stringResource(R.string.label_area),
-                value = if (country.areaKm > 0L) "${GeoMath.formatAreaKm(country.areaKm)} km²" else "—",
-                accent = OrbeColors.TextMeta,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        if (countrySim != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                IosCompactKpiTile(
-                    label = stringResource(R.string.onboarding_metric_regime),
-                    value = countrySim.government.governmentType.labelPt,
-                    accent = OrbeColors.AccentGold,
-                    modifier = Modifier.weight(1.3f)
-                )
-                IosCompactKpiTile(
-                    label = stringResource(R.string.gov_approval),
-                    value = GovernmentConfig.formatIndex(countrySim.government.approvalRating),
-                    accent = OrbeColors.AccentEmerald,
-                    modifier = Modifier.weight(0.7f)
-                )
-            }
-        }
-
-        if (isPlayer) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = OrbeColors.AccentEmerald.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, OrbeColors.AccentEmerald.copy(alpha = 0.65f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("player_government_badge")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Verified,
-                        contentDescription = null,
-                        tint = OrbeColors.AccentEmerald,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.badge_your_government),
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                        color = OrbeColors.AccentEmerald
-                    )
-                }
-            }
-        } else {
-            Surface(
-                onClick = onAssumeClick,
-                shape = RoundedCornerShape(12.dp),
-                color = OrbeColors.ButtonSurface,
-                border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.7f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 46.dp)
-                    .testTag("assume_government_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.AccountBalance,
-                        contentDescription = null,
-                        tint = OrbeColors.AccentGold,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.action_assume_government),
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                        color = OrbeColors.TextPrimary
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ForeignEconomyZeroScrollView(countrySim: CountrySimState?) {
-    if (countrySim == null) return
-    val econ = countrySim.economy
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            IosCompactKpiTile(
-                label = stringResource(R.string.econ_gdp),
-                value = EconomyConfig.formatOrbes(econ.gdp),
-                subValue = EconomyConfig.formatPercent(econ.economicGrowthRate, signed = true),
-                accent = if (econ.economicGrowthRate >= 0.0) OrbeColors.AccentEmerald else OrbeColors.IosCoral,
-                modifier = Modifier.weight(1f)
-            )
-            IosCompactKpiTile(
-                label = stringResource(R.string.econ_treasury),
-                value = EconomyConfig.formatOrbes(econ.treasury),
-                subValue = "${EconomyConfig.formatOrbes(econ.budgetBalance, signed = true)}/m",
-                accent = OrbeColors.AccentGold,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            IosCompactKpiTile(
-                label = stringResource(R.string.econ_public_debt),
-                value = EconomyConfig.formatOrbes(econ.publicDebt),
-                subValue = String.format(Locale.US, "%.0f%% PIB", econ.debtToGdpRatio * 100.0),
-                accent = if (econ.debtToGdpRatio <= 0.85) OrbeColors.TextPrimary else OrbeColors.IosCoral,
-                modifier = Modifier.weight(1f)
-            )
-            IosCompactKpiTile(
-                label = stringResource(R.string.econ_inflation),
-                value = EconomyConfig.formatPercent(econ.inflationRate),
-                subValue = "Imp. ${EconomyConfig.formatPercent(econ.taxRate)}",
-                accent = if (econ.inflationRate <= 0.06) OrbeColors.TextPrimary else OrbeColors.IosCoral,
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun ForeignDiplomacyZeroScrollView(
-    countrySim: CountrySimState?,
-    gameState: GameState,
-    onExecuteDecision: (PresidentialDecisionRequest) -> Unit,
-    onSelectCountry: (String) -> Unit
-) {
-    if (countrySim == null) return
-    val player = gameState.playerCountry
-    val isBilateral = player != null && player.countryId != countrySim.countryId
-
-    if (!isBilateral) {
-        val treatiesCount = gameState.diplomacy.activeTreatiesFor(countrySim.countryId).size
-        val embassiesCount = gameState.diplomacy.relations.values.count {
-            it.involves(countrySim.countryId) && it.embassyEstablished
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                IosCompactKpiTile(
-                    label = "Embaixadas",
-                    value = "$embassiesCount",
-                    accent = OrbeColors.AccentGold,
-                    modifier = Modifier.weight(1f)
-                )
-                IosCompactKpiTile(
-                    label = stringResource(R.string.diplo_active_treaties_title),
-                    value = "$treatiesCount",
-                    accent = OrbeColors.AccentEmerald,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Text(
-                text = stringResource(R.string.diplo_tap_foreign_hint),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                color = OrbeColors.TextSecondary
-            )
-        }
-        return
-    }
-
-    var page by remember(countrySim.countryId) { mutableIntStateOf(0) }
-    val rel = DiplomacySystem.getRelation(gameState.diplomacy, player!!.countryId, countrySim.countryId)
-    val quotes = DiplomacySystem.computeActionQuotes(player, rel, gameState.calendar)
-    val activeTreaties = gameState.diplomacy.activeTreatiesBetween(player.countryId, countrySim.countryId)
-    val openProposals = gameState.diplomacy.openProposalsBetween(player.countryId, countrySim.countryId)
-    val treatyOptions = remember { TreatyType.entries.toList() }
-    val totalPages = 1 + ((treatyOptions.size + 1) / 2)
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (page == 0) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                IosCompactKpiTile(
-                    label = "Status",
-                    value = rel.status.labelPt,
-                    subValue = if (rel.embassyEstablished) "Embaixada ativa" else "Sem embaixada",
-                    accent = when (rel.status) {
-                        DiplomaticStatus.ALLY, DiplomaticStatus.CORDIAL -> OrbeColors.AccentEmerald
-                        DiplomaticStatus.HOSTILE, DiplomaticStatus.TENSE -> OrbeColors.IosCoral
-                        else -> OrbeColors.AccentGold
-                    },
-                    modifier = Modifier.weight(1.2f)
-                )
-                IosCompactKpiTile(
-                    label = stringResource(R.string.diplo_their_view),
-                    value = DiplomacyConfig.formatOpinion(rel.opinionToward(player.countryId)),
-                    subValue = "Tensão ${rel.tension.roundToInt()}",
-                    accent = OrbeColors.TextPrimary,
-                    modifier = Modifier.weight(0.8f)
-                )
-            }
-
-            if (!rel.embassyEstablished) {
-                val canAfford = player.economy.treasury >= quotes.embassyCostMillions && rel.tension <= 85.0
-                Surface(
-                    onClick = {
-                        if (canAfford) {
-                            onExecuteDecision(
-                                PresidentialDecisionRequest.BuildEmbassy(
-                                    targetCountryId = countrySim.countryId,
-                                    decisionKey = "emb_${player.countryId}_${countrySim.countryId}_${UUID.randomUUID().toString().take(6)}"
-                                )
-                            )
-                        }
-                    },
-                    enabled = canAfford,
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (canAfford) OrbeColors.AccentGold.copy(alpha = 0.22f) else OrbeColors.IosWidgetTile,
-                    border = BorderStroke(
-                        1.dp,
-                        if (canAfford) OrbeColors.AccentGold else OrbeColors.IosGlassHairline
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 42.dp)
-                        .testTag("diplo_build_embassy_button")
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                        Text(
-                            text = "${stringResource(R.string.diplo_build_embassy)} · ${EconomyConfig.formatOrbes(quotes.embassyCostMillions)}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp),
-                            color = if (canAfford) OrbeColors.AccentGold else OrbeColors.TextSecondary,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val canImprove = quotes.cooldownRemainingDays == 0 && player.economy.treasury >= quotes.improveRelationsCostMillions
-                val canEase = quotes.cooldownRemainingDays == 0 && rel.tension > 1.0 && player.economy.treasury >= quotes.reduceTensionCostMillions
-                Surface(
-                    onClick = {
-                        if (canImprove) {
-                            onExecuteDecision(
-                                PresidentialDecisionRequest.ImproveRelations(
-                                    targetCountryId = countrySim.countryId,
-                                    decisionKey = "imp_${player.countryId}_${countrySim.countryId}_${UUID.randomUUID().toString().take(6)}"
-                                )
-                            )
-                        }
-                    },
-                    enabled = canImprove,
-                    shape = RoundedCornerShape(10.dp),
-                    color = OrbeColors.IosWidgetTile,
-                    border = BorderStroke(1.dp, if (canImprove) OrbeColors.AccentEmerald.copy(alpha = 0.6f) else OrbeColors.IosGlassHairline),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 42.dp)
-                        .testTag("diplo_improve_relations_button")
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)) {
-                        Text(
-                            text = stringResource(R.string.diplo_improve_relations),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                            color = if (canImprove) OrbeColors.AccentEmerald else OrbeColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Surface(
-                    onClick = {
-                        if (canEase) {
-                            onExecuteDecision(
-                                PresidentialDecisionRequest.ReduceTension(
-                                    targetCountryId = countrySim.countryId,
-                                    decisionKey = "ten_${player.countryId}_${countrySim.countryId}_${UUID.randomUUID().toString().take(6)}"
-                                )
-                            )
-                        }
-                    },
-                    enabled = canEase,
-                    shape = RoundedCornerShape(10.dp),
-                    color = OrbeColors.IosWidgetTile,
-                    border = BorderStroke(1.dp, if (canEase) OrbeColors.AccentGold.copy(alpha = 0.6f) else OrbeColors.IosGlassHairline),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 42.dp)
-                        .testTag("diplo_reduce_tension_button")
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)) {
-                        Text(
-                            text = stringResource(R.string.diplo_reduce_tension),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                            color = if (canEase) OrbeColors.AccentGold else OrbeColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        } else {
-            val startIdx = (page - 1) * 2
-            val pageTreaties = treatyOptions.drop(startIdx).take(2)
-            pageTreaties.forEach { type ->
-                val isActive = activeTreaties.any { it.type == type }
-                val isOpen = openProposals.any { it.treatyType == type }
-                val canPropose = rel.embassyEstablished && !isActive && !isOpen && rel.status != DiplomaticStatus.HOSTILE
-                Surface(
-                    shape = RoundedCornerShape(11.dp),
-                    color = OrbeColors.IosWidgetTile,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isActive) OrbeColors.AccentEmerald.copy(alpha = 0.65f) else OrbeColors.IosGlassHairline
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = type.labelPt,
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp),
-                                color = if (isActive) OrbeColors.AccentEmerald else OrbeColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (!rel.embassyEstablished) "Requer embaixada" else "${type.defaultDurationMonths} meses",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                color = OrbeColors.TextSecondary
-                            )
-                        }
-                        Surface(
-                            onClick = {
-                                if (canPropose) {
-                                    onExecuteDecision(
-                                        PresidentialDecisionRequest.ProposeTreaty(
-                                            targetCountryId = countrySim.countryId,
-                                            treatyType = type,
-                                            durationMonths = type.defaultDurationMonths,
-                                            proposedPaymentMillions = 0.0,
-                                            decisionKey = "prop_${player.countryId}_${countrySim.countryId}_${type.name}_${UUID.randomUUID().toString().take(6)}"
-                                        )
-                                    )
-                                }
-                            },
-                            enabled = canPropose,
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (canPropose) OrbeColors.AccentGold.copy(alpha = 0.22f) else Color.Transparent,
-                            border = BorderStroke(
-                                1.dp,
-                                if (canPropose) OrbeColors.AccentGold else OrbeColors.PanelBorder.copy(alpha = 0.4f)
-                            ),
-                            modifier = Modifier.heightIn(min = 34.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)) {
-                                Text(
-                                    text = when {
-                                        isActive -> "Ativo"
-                                        isOpen -> "Pendente"
-                                        else -> "Propor"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                                    color = when {
-                                        isActive -> OrbeColors.AccentEmerald
-                                        canPropose -> OrbeColors.AccentGold
-                                        else -> OrbeColors.TextSecondary
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        IosPagerBar(
-            currentPage = page,
-            totalPages = totalPages,
-            onPageChange = { page = it },
-            testTagPrefix = "foreign_diplo"
-        )
-    }
-}
-
-@Composable
-private fun ForeignReliefZeroScrollView(profile: CountryReliefProfile?) {
-    if (profile == null) {
-        Text(
-            text = stringResource(R.string.relief_loading),
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp),
-            color = OrbeColors.TextSecondary
-        )
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            IosCompactKpiTile(
-                label = stringResource(R.string.relief_min_alt),
-                value = formatElevationCompact(profile.minElevationMeters),
-                accent = OrbeColors.TextMeta,
-                modifier = Modifier.weight(1f)
-            )
-            IosCompactKpiTile(
-                label = stringResource(R.string.relief_mean_alt),
-                value = formatElevationCompact(profile.meanElevationMeters),
-                accent = OrbeColors.AccentGold,
-                modifier = Modifier.weight(1f)
-            )
-            IosCompactKpiTile(
-                label = stringResource(R.string.relief_max_alt),
-                value = formatElevationCompact(profile.maxElevationMeters),
-                accent = OrbeColors.AccentEmerald,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            IosCompactKpiTile(
-                label = stringResource(R.string.relief_plains),
-                value = "${profile.plainsPct}%",
-                accent = OrbeColors.TextPrimary,
-                modifier = Modifier.weight(1f)
-            )
-            IosCompactKpiTile(
-                label = stringResource(R.string.relief_plateaus),
-                value = "${profile.plateausPct}%",
-                accent = OrbeColors.AccentGold,
-                modifier = Modifier.weight(1f)
-            )
-            IosCompactKpiTile(
-                label = stringResource(R.string.relief_mountains),
-                value = "${profile.mountainsPct}%",
-                accent = OrbeColors.TextMeta,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        profile.highestPointLabel?.let { peak ->
-            Text(
-                text = "${stringResource(R.string.relief_highest_point)}: $peak",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                color = OrbeColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
 @Composable
 internal fun IosCompactKpiTile(
     label: String,
@@ -1199,16 +528,24 @@ internal fun IosCompactKpiTile(
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = OrbeColors.IosWidgetTile,
-        border = BorderStroke(0.8.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f)),
+        border = BorderStroke(
+            width = 0.8.dp,
+            brush = Brush.linearGradient(
+                listOf(
+                    OrbeColors.AccentCyan.copy(alpha = 0.34f),
+                    OrbeColors.IosGlassHairline.copy(alpha = 0.32f)
+                )
+            )
+        ),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.2.sp),
                 color = OrbeColors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1216,7 +553,7 @@ internal fun IosCompactKpiTile(
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 color = accent,
@@ -1226,7 +563,7 @@ internal fun IosCompactKpiTile(
             if (subValue != null) {
                 Text(
                     text = subValue,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                     color = OrbeColors.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1234,14 +571,4 @@ internal fun IosCompactKpiTile(
             }
         }
     }
-}
-
-private fun formatElevationCompact(meters: Int): String {
-    val absM = abs(meters)
-    val base = if (absM >= 1000) {
-        "${absM / 1000}.${(absM % 1000).toString().padStart(3, '0')}m"
-    } else {
-        "${absM}m"
-    }
-    return if (meters < 0) "-$base" else base
 }

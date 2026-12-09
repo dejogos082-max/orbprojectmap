@@ -123,15 +123,16 @@ fun PresidentialHeaderBar(
     val is2x = !gameState.isPaused && gameState.speed == SimSpeed.X2
 
     BoxWithConstraints(modifier = modifier) {
-        val isWide = maxWidth >= 600.dp
+        val isWide = maxWidth >= 560.dp
+        val isUltraCompact = maxWidth < 330.dp
 
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(if (isUltraCompact) 16.dp else 18.dp),
             color = OrbeColors.IosGlassSurface,
             border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
-            shadowElevation = 12.dp,
+            shadowElevation = 14.dp,
             modifier = Modifier
-                .widthIn(max = if (isWide) 720.dp else 420.dp)
+                .widthIn(max = if (isWide) 740.dp else 440.dp)
                 .testTag("presidential_header_bar")
         ) {
             Box(
@@ -139,17 +140,18 @@ fun PresidentialHeaderBar(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                OrbeColors.AccentGold.copy(alpha = 0.08f),
+                                OrbeColors.AccentCyan.copy(alpha = 0.11f),
+                                OrbeColors.AccentGold.copy(alpha = 0.04f),
                                 Color.Transparent
                             )
                         )
                     )
             ) {
                 if (isWide) {
-                    // Ultra-compact single-row iOS Presidential Header for tablets & landscape
+                    // Fluid single-row Midnight-Glass Presidential Header for tablets & landscape
                     Row(
                         modifier = Modifier
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
@@ -157,8 +159,9 @@ fun PresidentialHeaderBar(
                             avatarRes = avatarDrawable,
                             presidentName = presidentName,
                             countryLabel = "$countryCode · ${playerSim.displayName}",
+                            compact = false,
                             onClick = onProfileClick,
-                            modifier = Modifier.widthIn(max = 185.dp)
+                            modifier = Modifier.widthIn(max = 195.dp)
                         )
 
                         HeaderVerticalHairline()
@@ -168,6 +171,7 @@ fun PresidentialHeaderBar(
                             label = stringResource(R.string.header_approval_short),
                             value = "${approval.roundToInt()}%",
                             accent = approvalColor,
+                            compact = false,
                             testTag = "header_approval_badge"
                         )
 
@@ -176,6 +180,7 @@ fun PresidentialHeaderBar(
                             label = stringResource(R.string.econ_treasury),
                             value = treasuryFormatted,
                             accent = OrbeColors.AccentGold,
+                            compact = false,
                             testTag = "header_treasury_badge"
                         )
 
@@ -183,45 +188,52 @@ fun PresidentialHeaderBar(
 
                         HeaderDateChip(
                             dateText = dateFormatted,
-                            autosaveBadge = autosaveBadge
+                            autosaveBadge = autosaveBadge,
+                            compact = false
                         )
 
                         HeaderTimeSegmentedControl(
                             isPaused = isPaused,
                             is1x = is1x,
                             is2x = is2x,
+                            compact = false,
                             onPause = { onSetPlayMode(true, null) },
                             onPlay1x = { onSetPlayMode(false, SimSpeed.X1) },
                             onPlay2x = { onSetPlayMode(false, SimSpeed.X2) }
                         )
                     }
                 } else {
-                    // Ultra-compact 2-row iOS Presidential Header for handheld portrait screens
+                    // Adaptive 2-row Presidential Header for handheld portrait & ultra-compact phones
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 7.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(
+                                horizontal = if (isUltraCompact) 6.dp else 8.dp,
+                                vertical = if (isUltraCompact) 4.dp else 5.dp
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(if (isUltraCompact) 3.5.dp else 4.5.dp)
                     ) {
-                        // Row 1: President Profile + Approval + Treasury
+                        // Row 1: President Profile + Approval + Treasury (zero clipping on 320-360dp widths)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (isUltraCompact) 4.dp else 6.dp)
                         ) {
                             PresidentProfileChip(
                                 avatarRes = avatarDrawable,
                                 presidentName = presidentName,
-                                countryLabel = "$countryCode · ${playerSim.displayName}",
+                                countryLabel = if (isUltraCompact) countryCode else "$countryCode · ${playerSim.displayName}",
+                                compact = isUltraCompact,
                                 onClick = onProfileClick,
-                                modifier = Modifier.weight(1.3f)
+                                modifier = Modifier.weight(1f)
                             )
 
                             HeaderMetricPill(
                                 icon = Icons.Filled.ThumbUp,
-                                label = stringResource(R.string.header_approval_short),
+                                label = if (isUltraCompact) null else stringResource(R.string.header_approval_short),
                                 value = "${approval.roundToInt()}%",
                                 accent = approvalColor,
+                                compact = isUltraCompact,
                                 testTag = "header_approval_badge"
                             )
 
@@ -230,13 +242,14 @@ fun PresidentialHeaderBar(
                                 label = null,
                                 value = treasuryFormatted,
                                 accent = OrbeColors.AccentGold,
+                                compact = isUltraCompact,
                                 testTag = "header_treasury_badge"
                             )
                         }
 
                         HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = OrbeColors.IosGlassHairline.copy(alpha = 0.26f)
+                            thickness = 0.6.dp,
+                            color = OrbeColors.IosGlassHairline.copy(alpha = 0.35f)
                         )
 
                         // Row 2: Live Date + Autosave Dot + Pause / 1x / 2x Segmented Pill
@@ -247,13 +260,15 @@ fun PresidentialHeaderBar(
                         ) {
                             HeaderDateChip(
                                 dateText = dateFormatted,
-                                autosaveBadge = autosaveBadge
+                                autosaveBadge = autosaveBadge,
+                                compact = isUltraCompact
                             )
 
                             HeaderTimeSegmentedControl(
                                 isPaused = isPaused,
                                 is1x = is1x,
                                 is2x = is2x,
+                                compact = isUltraCompact,
                                 onPause = { onSetPlayMode(true, null) },
                                 onPlay1x = { onSetPlayMode(false, SimSpeed.X1) },
                                 onPlay2x = { onSetPlayMode(false, SimSpeed.X2) }
@@ -271,38 +286,42 @@ private fun PresidentProfileChip(
     avatarRes: Int,
     presidentName: String,
     countryLabel: String,
+    compact: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cdText = stringResource(R.string.cd_edit_president_profile)
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(13.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(
                 role = Role.Button,
                 onClickLabel = cdText,
                 onClick = onClick
             )
             .semantics { contentDescription = cdText }
-            .padding(horizontal = 3.dp, vertical = 1.dp)
+            .padding(horizontal = 2.dp, vertical = 1.dp)
             .testTag("presidential_profile_button"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp)
     ) {
         Image(
             painter = painterResource(id = avatarRes),
             contentDescription = presidentName,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(30.dp)
+                .size(if (compact) 26.dp else 30.dp)
                 .clip(CircleShape)
-                .border(1.2.dp, OrbeColors.AccentGold, CircleShape)
+                .border(1.3.dp, OrbeColors.AccentGold, CircleShape)
         )
-        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        Column(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
             Text(
                 text = presidentName,
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 11.5.sp,
+                    fontSize = if (compact) 11.sp else 11.8.sp,
                     lineHeight = 13.sp,
                     fontWeight = FontWeight.Bold
                 ),
@@ -313,11 +332,11 @@ private fun PresidentProfileChip(
             Text(
                 text = countryLabel,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.sp,
-                    lineHeight = 10.sp,
+                    fontSize = if (compact) 8.8.sp else 9.2.sp,
+                    lineHeight = 10.5.sp,
                     fontWeight = FontWeight.Medium
                 ),
-                color = OrbeColors.AccentGold.copy(alpha = 0.92f),
+                color = OrbeColors.AccentCyanBright.copy(alpha = 0.92f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -331,30 +350,34 @@ private fun HeaderMetricPill(
     label: String?,
     value: String,
     accent: Color,
+    compact: Boolean,
     testTag: String
 ) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(if (compact) 9.dp else 10.dp),
         color = OrbeColors.IosWidgetTile,
-        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.36f)),
+        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.42f)),
         modifier = Modifier.testTag(testTag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            modifier = Modifier.padding(
+                horizontal = if (compact) 5.dp else 6.dp,
+                vertical = if (compact) 2.5.dp else 3.dp
+            ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = accent,
-                modifier = Modifier.size(12.dp)
+                modifier = Modifier.size(if (compact) 11.dp else 12.dp)
             )
             Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 if (label != null) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 8.5.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.8.sp, lineHeight = 8.5.sp),
                         color = OrbeColors.TextSecondary,
                         maxLines = 1
                     )
@@ -362,12 +385,13 @@ private fun HeaderMetricPill(
                 Text(
                     text = value,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.8.sp,
+                        fontSize = if (compact) 10.sp else 10.8.sp,
                         fontWeight = FontWeight.Bold,
                         lineHeight = 12.sp
                     ),
                     color = accent,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -377,28 +401,30 @@ private fun HeaderMetricPill(
 @Composable
 private fun HeaderDateChip(
     dateText: String,
-    autosaveBadge: AutosaveBadgeState
+    autosaveBadge: AutosaveBadgeState,
+    compact: Boolean
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
         modifier = Modifier.padding(start = 2.dp)
     ) {
         Icon(
             imageVector = Icons.Outlined.CalendarMonth,
             contentDescription = null,
-            tint = OrbeColors.AccentGold.copy(alpha = 0.88f),
-            modifier = Modifier.size(12.5.dp)
+            tint = OrbeColors.AccentCyan.copy(alpha = 0.92f),
+            modifier = Modifier.size(if (compact) 11.5.dp else 12.5.dp)
         )
         Text(
             text = dateText,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
+                fontSize = if (compact) 10.sp else 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.3.sp
+                letterSpacing = 0.2.sp
             ),
             color = OrbeColors.TextPrimary,
             maxLines = 1,
+            softWrap = false,
             modifier = Modifier.testTag("sim_date_label")
         )
         val dotColor = when (autosaveBadge) {
@@ -422,14 +448,15 @@ private fun HeaderTimeSegmentedControl(
     isPaused: Boolean,
     is1x: Boolean,
     is2x: Boolean,
+    compact: Boolean,
     onPause: () -> Unit,
     onPlay1x: () -> Unit,
     onPlay2x: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(11.dp),
+        shape = RoundedCornerShape(10.dp),
         color = OrbeColors.InputSurface,
-        border = BorderStroke(0.75.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f))
+        border = BorderStroke(0.75.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.50f))
     ) {
         Row(
             modifier = Modifier.padding(2.dp),
@@ -442,6 +469,7 @@ private fun HeaderTimeSegmentedControl(
                 contentDescription = stringResource(R.string.cd_sim_pause),
                 selected = isPaused,
                 activeColor = OrbeColors.AccentGold,
+                compact = compact,
                 onClick = onPause,
                 testTag = "header_btn_pause"
             )
@@ -450,7 +478,8 @@ private fun HeaderTimeSegmentedControl(
                 label = "1x",
                 contentDescription = stringResource(R.string.cd_sim_speed_1x),
                 selected = is1x,
-                activeColor = OrbeColors.AccentEmerald,
+                activeColor = OrbeColors.AccentCyanBright,
+                compact = compact,
                 onClick = onPlay1x,
                 testTag = "header_btn_play_1x"
             )
@@ -460,6 +489,7 @@ private fun HeaderTimeSegmentedControl(
                 contentDescription = stringResource(R.string.cd_sim_speed_2x),
                 selected = is2x,
                 activeColor = OrbeColors.AccentEmerald,
+                compact = compact,
                 onClick = onPlay2x,
                 testTag = "header_btn_play_2x"
             )
@@ -474,21 +504,25 @@ private fun TimeSegmentButton(
     contentDescription: String,
     selected: Boolean,
     activeColor: Color,
+    compact: Boolean,
     onClick: () -> Unit,
     testTag: String
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(9.dp),
-        color = if (selected) activeColor.copy(alpha = 0.24f) else Color.Transparent,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) activeColor.copy(alpha = 0.22f) else Color.Transparent,
         border = if (selected) BorderStroke(0.9.dp, activeColor.copy(alpha = 0.85f)) else null,
         modifier = Modifier
-            .heightIn(min = 28.dp)
-            .widthIn(min = 32.dp)
+            .heightIn(min = if (compact) 26.dp else 28.dp)
+            .widthIn(min = if (compact) 28.dp else 32.dp)
             .testTag(testTag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            modifier = Modifier.padding(
+                horizontal = if (compact) 4.5.dp else 6.dp,
+                vertical = 2.5.dp
+            ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -496,17 +530,19 @@ private fun TimeSegmentButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = if (selected) activeColor else OrbeColors.TextSecondary,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(if (compact) 13.dp else 14.dp)
             )
             if (label != null) {
-                Spacer(Modifier.width(1.5.dp))
+                Spacer(Modifier.width(1.dp))
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.5.sp,
+                        fontSize = if (compact) 9.sp else 9.5.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                     ),
-                    color = if (selected) activeColor else OrbeColors.TextSecondary
+                    color = if (selected) activeColor else OrbeColors.TextSecondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -518,7 +554,7 @@ private fun HeaderVerticalHairline() {
     Box(
         modifier = Modifier
             .size(width = 1.dp, height = 20.dp)
-            .background(OrbeColors.IosGlassHairline.copy(alpha = 0.35f))
+            .background(OrbeColors.IosGlassHairline.copy(alpha = 0.42f))
     )
 }
 

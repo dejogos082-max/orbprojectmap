@@ -129,15 +129,42 @@ object GeoJsonParser {
                 GeoMath.invert(GeoMath.DEFAULT_K, GeoMath.DEFAULT_DX, GeoMath.DEFAULT_DY, focusBbox.centerX, focusBbox.centerY).second
             }
 
-            val (lx, ly) = if (!labelLon.isNaN() && !labelLat.isNaN()) {
-                val (px, py) = GeoMath.project(labelLon, labelLat, k, dx, dy)
-                if (focusBbox.contains(px, py)) px to py else focusBbox.centerX to focusBbox.centerY
-            } else {
-                focusBbox.centerX to focusBbox.centerY
+            var labelPart = mainPart
+            val (lx, ly) = run {
+                val candidate = if (!labelLon.isNaN() && !labelLat.isNaN()) {
+                    val (px, py) = GeoMath.project(labelLon, labelLat, k, dx, dy)
+                    if (focusBbox.contains(px, py) && GeoMath.pointInPart(px, py, rings, mainPart.ringIndices)) {
+                        px to py
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+                when {
+                    candidate != null -> candidate
+                    GeoMath.pointInPart(focusBbox.centerX, focusBbox.centerY, rings, mainPart.ringIndices) ->
+                        focusBbox.centerX to focusBbox.centerY
+                    else -> {
+                        GeoMath.findInteriorPoint(rings, mainPart)
+                            ?: run {
+                                var found: Pair<Float, Float>? = null
+                                for (part in parts.sortedByDescending { it.area }) {
+                                    val pt = GeoMath.findInteriorPoint(rings, part)
+                                    if (pt != null) {
+                                        labelPart = part
+                                        found = pt
+                                        break
+                                    }
+                                }
+                                found ?: (focusBbox.centerX to focusBbox.centerY)
+                            }
+                    }
+                }
             }
 
-            val chord = GeoMath.horizontalChordAt(lx, ly, rings, mainPart.ringIndices)
-            val fitw = if (chord > 4f) chord else focusBbox.width * 0.72f
+            val chord = GeoMath.horizontalChordAt(lx, ly, rings, labelPart.ringIndices)
+            val fitw = if (chord > 4f) chord else labelPart.bbox.width * 0.72f
             val unitWidth = (measurePaint.measureText(namePt) / 100f).coerceAtLeast(0.1f)
 
             val verifiedCapital = CapitalCoordinatesCatalog.lookupCapital(id, capital)?.let { entry ->

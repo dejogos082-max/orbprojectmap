@@ -320,4 +320,33 @@
     <string name="settings_profile_pick_country_hint">Retorne ao mapa e assuma o governo de um país para editar o perfil presidencial desta partida.</string>
     <string name="settings_center_short">Centralizar</string>
     <string name="settings_save_profile">Salvar Perfil</string>
+
+    <!-- v1.12: HUD Responsivo Azul Meia-Noite & Painel Rápido Deslizável do País -->
+    <string name="country_page_quick">Rápido</string>
+    <string name="country_page_treaties">Tratados</string>
+    <string name="country_page_relations">Relações</string>
+    <string name="country_page_overview">Resumo</string>
+    <string name="country_swipe_hint">Arraste para o lado</string>
+    <string name="country_action_embassy">Embaixada</string>
+    <string name="country_action_embassy_active">Embaixada Ativa</string>
+    <string name="country_action_def_alliance">Aliança Defensiva</string>
+    <string name="country_action_off_alliance">Aliança Ofensiva</string>
+    <string name="country_action_trade_contract">Contrato Comercial</string>
+    <string name="country_action_give_support">Dar Suporte</string>
+    <string name="country_action_request_aid">Pedir Ajuda</string>
+    <string name="country_action_fiscal_adjust">Ajuste Fiscal</string>
+    <string name="country_action_attack">Atacar</string>
+    <string name="country_action_spies">Enviar Espiões</string>
+    <string name="country_action_sanctions">Aplicar Sanções</string>
+    <string name="country_action_lift_sanctions">Remover Sanções</string>
+    <string name="country_action_non_aggression">Não Agressão</string>
+    <string name="country_action_improve_short">Aproximar</string>
+    <string name="country_action_ease_short">Aliviar Tensão</string>
+    <string name="country_badge_at_war">EM GUERRA</string>
+    <string name="country_badge_sanctioned">SANCIONADO</string>
+    <string name="country_badge_fiscal_active">FISCAL ATIVO</string>
+    <string name="country_attack_confirm_title">Declarar Ofensiva Militar?</string>
+    <string name="country_attack_confirm_body">Atacar %1$s encerrará embaixada e tratados ativos, elevará a tensão ao máximo (100) e custará %2$s do tesouro.</string>
+    <string name="country_attack_confirm_action">Lançar Ataque</string>
+    <string name="country_intel_prefix">Inteligência:</string>
 </resources>

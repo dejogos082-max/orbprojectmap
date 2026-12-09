@@ -381,6 +381,36 @@ sealed class PresidentialDecisionRequest {
         val treatyId: String,
         override val decisionKey: String
     ) : PresidentialDecisionRequest()
+
+    data class SendSupport(
+        val targetCountryId: String,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class RequestAid(
+        val targetCountryId: String,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class BilateralFiscalAdjustment(
+        val targetCountryId: String,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class LaunchMilitaryAttack(
+        val targetCountryId: String,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class SendSpies(
+        val targetCountryId: String,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class ToggleSanctions(
+        val targetCountryId: String,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
 }
 
 data class PresidentialDecisionFeedback(

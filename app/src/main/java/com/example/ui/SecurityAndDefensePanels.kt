@@ -3,6 +3,7 @@ package com.example.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -876,44 +877,50 @@ internal fun TacticalSubTabStrip(
     selectedIndex: Int,
     onSelect: (Int) -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(11.dp),
-        color = OrbeColors.InputSurface,
-        border = BorderStroke(0.75.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val isCompact = maxWidth < 320.dp
+        Surface(
+            shape = RoundedCornerShape(11.dp),
+            color = OrbeColors.InputSurface,
+            border = BorderStroke(0.8.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            tabs.forEachIndexed { idx, (label, tag) ->
-                val selected = idx == selectedIndex
-                Surface(
-                    onClick = { onSelect(idx) },
-                    shape = RoundedCornerShape(9.dp),
-                    color = if (selected) OrbeColors.AccentGold.copy(alpha = 0.24f) else Color.Transparent,
-                    border = if (selected) BorderStroke(0.85.dp, OrbeColors.AccentGold.copy(alpha = 0.8f)) else null,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 31.dp)
-                        .testTag(tag)
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                        contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                tabs.forEachIndexed { idx, (label, tag) ->
+                    val selected = idx == selectedIndex
+                    Surface(
+                        onClick = { onSelect(idx) },
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (selected) OrbeColors.AccentCyan.copy(alpha = 0.22f) else Color.Transparent,
+                        border = if (selected) BorderStroke(0.9.dp, OrbeColors.AccentCyanBright.copy(alpha = 0.85f)) else null,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = if (isCompact) 29.dp else 32.dp)
+                            .testTag(tag)
                     ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontSize = 10.5.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        Box(
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompact) 2.dp else 4.dp,
+                                vertical = 4.dp
                             ),
-                            color = if (selected) OrbeColors.AccentGold else OrbeColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = if (isCompact) 9.5.sp else 10.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (selected) OrbeColors.AccentCyanBright else OrbeColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

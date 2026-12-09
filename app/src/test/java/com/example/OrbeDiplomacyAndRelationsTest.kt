@@ -507,4 +507,112 @@ class OrbeDiplomacyAndRelationsTest {
         assertEquals(1, cleanDiplo.treaties.size)
         assertEquals(DiplomaticStatus.ALLY, cleanRel.status)
     }
+
+    @Test
+    fun `v112 bilateral panel actions (support, aid, fiscal adjustment, spies, sanctions, attack) and save round-trip work accurately`() = runBlocking {
+        val repo = SaveGameRepository(context)
+        val engine = SimulationEngine()
+        engine.initializeNewMatch(doc)
+        engine.assumeGovernment("BRA")
+
+        // 1) SendSupport transfers funds to FRA and boosts opinion & trust
+        val braBeforeSup = engine.gameState.value.countries["BRA"]!!.economy.treasury
+        val fraBeforeSup = engine.gameState.value.countries["FRA"]!!.economy.treasury
+        val supFb = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.SendSupport("FRA", "k_v112_sup")
+        )
+        assertTrue(supFb.success)
+        assertTrue(engine.gameState.value.countries["BRA"]!!.economy.treasury < braBeforeSup)
+        assertTrue(engine.gameState.value.countries["FRA"]!!.economy.treasury > fraBeforeSup)
+        val relAfterSup = DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "FRA")
+        assertTrue(relAfterSup.opinionToward("BRA") > DiplomacyConfig.DEFAULT_NEUTRAL_OPINION)
+        assertTrue(relAfterSup.trust > DiplomacyConfig.DEFAULT_NEUTRAL_TRUST)
+
+        // 2) BilateralFiscalAdjustment on USA activates fiscalAccordActive and yields net liquidity gain
+        val braBeforeFisc = engine.gameState.value.countries["BRA"]!!.economy.treasury
+        val fiscFb = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.BilateralFiscalAdjustment("USA", "k_v112_fisc")
+        )
+        assertTrue(fiscFb.success)
+        assertTrue(engine.gameState.value.countries["BRA"]!!.economy.treasury > braBeforeFisc)
+        val usaRel = DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "USA")
+        assertTrue(usaRel.fiscalAccordActive)
+
+        // 3) RequestAid from favorable partner (seeded friendly GER) succeeds and credits BRA treasury
+        val sFriendly = engine.gameState.value
+        val gerKey = DiplomacyConfig.canonicalKey("BRA", "DEU")
+        val friendlyGerRel = DiplomacySystem.getRelation(sFriendly.diplomacy, "BRA", "DEU").copy(
+            opinionAtoB = 45.0,
+            opinionBtoA = 45.0,
+            trust = 72.0,
+            tension = 8.0,
+            embassyEstablished = true,
+            status = DiplomaticStatus.CORDIAL
+        )
+        engine.restoreSavedMatch(
+            sFriendly.copy(
+                diplomacy = sFriendly.diplomacy.copy(
+                    relations = sFriendly.diplomacy.relations + (gerKey to friendlyGerRel)
+                )
+            ),
+            doc
+        )
+        val braBeforeAid = engine.gameState.value.countries["BRA"]!!.economy.treasury
+        val aidFb = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.RequestAid("DEU", "k_v112_aid")
+        )
+        assertTrue("Friendly partner with healthy treasury must approve aid: ${aidFb.message}", aidFb.success)
+        assertTrue(engine.gameState.value.countries["BRA"]!!.economy.treasury > braBeforeAid)
+
+        // 4) SendSpies on CHN produces structured intelligence dossier
+        val spyFb = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.SendSpies("CHN", "k_v112_spy")
+        )
+        assertTrue(spyFb.success)
+        val chnRelAfterSpy = DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "CHN")
+        assertNotNull(chnRelAfterSpy.lastIntelReportPt)
+        assertTrue(chnRelAfterSpy.lastIntelReportPt!!.contains("Tesouro"))
+
+        // 5) ToggleSanctions activates then lifts sanctions cleanly on JPN
+        val sancOn = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.ToggleSanctions("JPN", "k_v112_sanc_on")
+        )
+        assertTrue(sancOn.success)
+        assertTrue(DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "JPN").sanctionsActive)
+
+        val sancOff = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.ToggleSanctions("JPN", "k_v112_sanc_off")
+        )
+        assertTrue(sancOff.success)
+        assertFalse(DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "JPN").sanctionsActive)
+
+        // 6) LaunchMilitaryAttack declares war, breaks embassy & treaties, sets tension=100 & sanctionsActive=true
+        engine.executePresidentialDecision(PresidentialDecisionRequest.BuildEmbassy("RUS", "k_v112_rus_emb"))
+        assertTrue(DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "RUS").embassyEstablished)
+        val atkFb = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.LaunchMilitaryAttack("RUS", "k_v112_atk_rus")
+        )
+        assertTrue(atkFb.success)
+        val rusRelAfterAtk = DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "RUS")
+        assertTrue(rusRelAfterAtk.atWar)
+        assertTrue(rusRelAfterAtk.sanctionsActive)
+        assertFalse(rusRelAfterAtk.embassyEstablished)
+        assertEquals(DiplomaticStatus.HOSTILE, rusRelAfterAtk.status)
+        assertEquals(100.0, rusRelAfterAtk.tension, 1e-6)
+
+        // 7) Save & Reload preserves fiscalAccordActive, lastIntelReportPt, sanctionsActive, and atWar
+        assertTrue(repo.saveAtomically(engine.gameState.value).isSuccess)
+        val reloaded = repo.loadLatest(doc)
+        assertTrue(reloaded is SaveLoadResult.Loaded)
+        val restoredDiplo = (reloaded as SaveLoadResult.Loaded).state.diplomacy
+        assertTrue(DiplomacySystem.getRelation(restoredDiplo, "BRA", "USA").fiscalAccordActive)
+        assertEquals(
+            chnRelAfterSpy.lastIntelReportPt,
+            DiplomacySystem.getRelation(restoredDiplo, "BRA", "CHN").lastIntelReportPt
+        )
+        val restoredRus = DiplomacySystem.getRelation(restoredDiplo, "BRA", "RUS")
+        assertTrue(restoredRus.atWar)
+        assertTrue(restoredRus.sanctionsActive)
+        assertEquals(DiplomaticStatus.HOSTILE, restoredRus.status)
+    }
 }

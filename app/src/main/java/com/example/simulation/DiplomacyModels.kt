@@ -29,6 +29,18 @@ object DiplomacyConfig {
     const val REDUCE_TENSION_GDP_MONTH_SHARE = 0.030
     const val REDUCE_TENSION_FLOOR_MILLIONS = 5.0
 
+    const val SUPPORT_AID_GDP_MONTH_SHARE = 0.055
+    const val SUPPORT_AID_FLOOR_MILLIONS = 12.0
+
+    const val FISCAL_ADJUSTMENT_GDP_MONTH_SHARE = 0.035
+    const val FISCAL_ADJUSTMENT_FLOOR_MILLIONS = 6.0
+
+    const val ESPIONAGE_GDP_MONTH_SHARE = 0.045
+    const val ESPIONAGE_FLOOR_MILLIONS = 9.0
+
+    const val WAR_STRIKE_GDP_MONTH_SHARE = 0.14
+    const val WAR_STRIKE_FLOOR_MILLIONS = 25.0
+
     const val ACTION_COOLDOWN_DAYS = 8
     const val PROPOSAL_MIN_RESPONSE_DAYS = 3
     const val PROPOSAL_MAX_RESPONSE_DAYS = 7
@@ -210,7 +222,11 @@ data class BilateralRelation(
     val embassyBuiltDate: SimCalendarDate? = null,
     val status: DiplomaticStatus = DiplomaticStatus.NEUTRAL,
     val lastActionDate: SimCalendarDate? = null,
-    val recentFactors: List<String> = emptyList()
+    val recentFactors: List<String> = emptyList(),
+    val sanctionsActive: Boolean = false,
+    val atWar: Boolean = false,
+    val fiscalAccordActive: Boolean = false,
+    val lastIntelReportPt: String? = null
 ) {
     val pairKey: String
         get() = DiplomacyConfig.canonicalKey(countryA, countryB)
@@ -308,7 +324,11 @@ data class DiplomacyActionQuotes(
     val improveRelationsCostMillions: Double,
     val reduceTensionCostMillions: Double,
     val foreignAffairsFactor: Double,
-    val cooldownRemainingDays: Int
+    val cooldownRemainingDays: Int,
+    val supportCostMillions: Double = 0.0,
+    val fiscalAdjustmentCostMillions: Double = 0.0,
+    val espionageCostMillions: Double = 0.0,
+    val attackCostMillions: Double = 0.0
 )
 
 /**

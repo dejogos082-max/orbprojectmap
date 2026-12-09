@@ -32,6 +32,10 @@ internal object DiplomacySaveCodec {
                     fArr.put(f)
                 }
                 put("fac", fArr)
+                if (rel.sanctionsActive) put("sanc", true)
+                if (rel.atWar) put("war", true)
+                if (rel.fiscalAccordActive) put("fisc", true)
+                rel.lastIntelReportPt?.takeIf { it.isNotBlank() }?.let { put("intel", it) }
             })
         }
         put("relations", relArr)
@@ -123,7 +127,11 @@ internal object DiplomacySaveCodec {
                     embassyBuiltDate = r.optJSONObject("ed")?.let { deserializeDate(it) },
                     status = DiplomaticStatus.fromNameOrDefault(r.optString("st", "")),
                     lastActionDate = r.optJSONObject("lad")?.let { deserializeDate(it) },
-                    recentFactors = factors
+                    recentFactors = factors,
+                    sanctionsActive = r.optBoolean("sanc", false),
+                    atWar = r.optBoolean("war", false),
+                    fiscalAccordActive = r.optBoolean("fisc", false),
+                    lastIntelReportPt = r.optString("intel", "").ifBlank { null }
                 )
                 relationsMap[rel.pairKey] = rel
             }

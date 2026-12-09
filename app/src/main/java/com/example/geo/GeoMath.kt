@@ -164,6 +164,138 @@ object GeoMath {
         return bestSpan
     }
 
+    /**
+     * Finds a guaranteed interior point (x, y) inside [part] by sampling scanlines across its
+     * bounding box and returning the midpoint of the widest land chord strictly inside [part].
+     * Prevents crescent/concave/archipelago landmasses (such as Luzon in PHL) from placing labels
+     * or integrity probes over enclosed bays or ocean water.
+     */
+    fun findInteriorPoint(rings: List<FloatArray>, part: CountryPart): Pair<Float, Float>? {
+        val box = part.bbox
+        if (!box.left.isFinite() || !box.right.isFinite() || !box.top.isFinite() || !box.bottom.isFinite()) {
+            return null
+        }
+        val width = box.right - box.left
+        val height = box.bottom - box.top
+        if (width <= 0f || height <= 0f) return null
+
+        findWidestHorizontalMidpoint(rings, part, box, sampleCount = 16)?.let { return it }
+        findWidestHorizontalMidpoint(rings, part, box, sampleCount = 64)?.let { return it }
+        return findWidestVerticalMidpoint(rings, part, box, sampleCount = 32)
+    }
+
+    private fun findWidestHorizontalMidpoint(
+        rings: List<FloatArray>,
+        part: CountryPart,
+        box: WorldRect,
+        sampleCount: Int
+    ): Pair<Float, Float>? {
+        val height = box.bottom - box.top
+        var bestX = Float.NaN
+        var bestY = Float.NaN
+        var bestSpan = -1f
+        val xs = ArrayList<Float>(16)
+
+        for (step in 0..sampleCount) {
+            val y = if (step == 0) {
+                box.centerY
+            } else {
+                box.top + height * (step.toFloat() / (sampleCount + 1).toFloat())
+            }
+            xs.clear()
+            for (idx in part.ringIndices) {
+                val ring = rings[idx]
+                val count = ring.size / 2
+                if (count < 3) continue
+                var j = count - 1
+                for (i in 0 until count) {
+                    val xi = ring[i * 2]
+                    val yi = ring[i * 2 + 1]
+                    val xj = ring[j * 2]
+                    val yj = ring[j * 2 + 1]
+                    if ((yi > y) != (yj > y)) {
+                        xs.add((xj - xi) * (y - yi) / (yj - yi) + xi)
+                    }
+                    j = i
+                }
+            }
+            if (xs.size < 2) continue
+            xs.sort()
+            var k = 0
+            while (k + 1 < xs.size) {
+                val left = xs[k]
+                val right = xs[k + 1]
+                val span = right - left
+                if (span > bestSpan) {
+                    val mid = (left + right) * 0.5f
+                    if (pointInPart(mid, y, rings, part.ringIndices)) {
+                        bestSpan = span
+                        bestX = mid
+                        bestY = y
+                    }
+                }
+                k += 2
+            }
+        }
+        return if (bestSpan > 0f && bestX.isFinite() && bestY.isFinite()) bestX to bestY else null
+    }
+
+    private fun findWidestVerticalMidpoint(
+        rings: List<FloatArray>,
+        part: CountryPart,
+        box: WorldRect,
+        sampleCount: Int
+    ): Pair<Float, Float>? {
+        val width = box.right - box.left
+        var bestX = Float.NaN
+        var bestY = Float.NaN
+        var bestSpan = -1f
+        val ys = ArrayList<Float>(16)
+
+        for (step in 0..sampleCount) {
+            val x = if (step == 0) {
+                box.centerX
+            } else {
+                box.left + width * (step.toFloat() / (sampleCount + 1).toFloat())
+            }
+            ys.clear()
+            for (idx in part.ringIndices) {
+                val ring = rings[idx]
+                val count = ring.size / 2
+                if (count < 3) continue
+                var j = count - 1
+                for (i in 0 until count) {
+                    val xi = ring[i * 2]
+                    val yi = ring[i * 2 + 1]
+                    val xj = ring[j * 2]
+                    val yj = ring[j * 2 + 1]
+                    if ((xi > x) != (xj > x)) {
+                        ys.add((yj - yi) * (x - xi) / (xj - xi) + yi)
+                    }
+                    j = i
+                }
+            }
+            if (ys.size < 2) continue
+            ys.sort()
+            var k = 0
+            while (k + 1 < ys.size) {
+                val top = ys[k]
+                val bottom = ys[k + 1]
+                val span = bottom - top
+                if (span > bestSpan) {
+                    val mid = (top + bottom) * 0.5f
+                    if (pointInPart(x, mid, rings, part.ringIndices)) {
+                        bestSpan = span
+                        bestX = x
+                        bestY = mid
+                    }
+                }
+                k += 2
+            }
+        }
+        return if (bestSpan > 0f && bestX.isFinite() && bestY.isFinite()) bestX to bestY else null
+    }
+
     fun shade(id: String): Int {
         var h = 0
         for (ch in id) {

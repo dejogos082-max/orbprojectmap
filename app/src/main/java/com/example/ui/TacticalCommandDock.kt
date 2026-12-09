@@ -21,6 +21,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -72,7 +74,7 @@ import com.example.simulation.GameState
 import com.example.simulation.PresidentialDecisionRequest
 import com.example.ui.theme.OrbeColors
 
-private val MedallionSky = Color(0xFF7AB8F5)
+private val MedallionSky = OrbeColors.AccentCyan
 
 /**
  * Map-first ultra-compact bottom command layer (v1.9):
@@ -119,21 +121,31 @@ fun TacticalBottomHudDock(
             }
         }
 
-        // 5 Separated Floating Circular 3D Metallic Medallions (zero background dock, zero fixed text)
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 4.dp, vertical = 2.dp)
-                .testTag("tactical_bottom_hud_dock"),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically
+        // 5 Separated Floating Circular 3D Metallic Medallions (adaptive spacing for 320dp..tablet)
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
         ) {
-            HudCommandModule.entries.forEach { module ->
-                MedallionCommandButton(
-                    module = module,
-                    contentDescriptionText = moduleTitle(module),
-                    selected = activeModule == module,
-                    onClick = { onSelectModule(module) }
-                )
+            val isNarrow = maxWidth < 340.dp
+            val gap = if (isNarrow) 5.dp else if (maxWidth < 400.dp) 9.dp else 13.dp
+            val visualDiameter = if (isNarrow) 40.dp else 44.dp
+
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 2.dp, vertical = 2.dp)
+                    .testTag("tactical_bottom_hud_dock"),
+                horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HudCommandModule.entries.forEach { module ->
+                    MedallionCommandButton(
+                        module = module,
+                        contentDescriptionText = moduleTitle(module),
+                        selected = activeModule == module,
+                        visualSize = visualDiameter,
+                        onClick = { onSelectModule(module) }
+                    )
+                }
             }
         }
     }
@@ -144,6 +156,7 @@ private fun MedallionCommandButton(
     module: HudCommandModule,
     contentDescriptionText: String,
     selected: Boolean,
+    visualSize: Dp,
     onClick: () -> Unit
 ) {
     val accent = moduleAccentColor(module)
@@ -182,13 +195,13 @@ private fun MedallionCommandButton(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(44.dp)
+                .size(visualSize)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                 }
                 .shadow(
-                    elevation = if (selected) 12.dp else 7.dp,
+                    elevation = if (selected) 14.dp else 8.dp,
                     shape = CircleShape,
                     ambientColor = if (selected) accent else Color.Black,
                     spotColor = if (selected) accent else Color.Black
@@ -196,8 +209,8 @@ private fun MedallionCommandButton(
                 .clip(CircleShape)
                 .background(OrbeColors.PanelSurfaceSolid)
                 .border(
-                    width = if (selected) 2.dp else 1.1.dp,
-                    color = if (selected) accent else OrbeColors.AccentGold.copy(alpha = 0.58f),
+                    width = if (selected) 2.dp else 1.15.dp,
+                    color = if (selected) accent else OrbeColors.AccentCyan.copy(alpha = 0.55f),
                     shape = CircleShape
                 )
         ) {

@@ -9,9 +9,11 @@ import com.example.cache.OrbeCacheManager
 import com.example.geo.CapitalCoordinatesCatalog
 import com.example.geo.FallbackWorldData
 import com.example.geo.GeoJsonParser
+import com.example.geo.GeoMath
 import com.example.geo.WorldRect
 import com.example.graphics.AssetLoadProgress
 import com.example.graphics.AssetLoadStage
+import com.example.graphics.BakedWorldTextures
 import com.example.graphics.CapitalLandmarkId
 import com.example.graphics.CapitalLandmarkRepository
 import com.example.graphics.MapAssetCoordinator
@@ -755,5 +757,101 @@ class OrbeMapHdAndLoadingTest {
         val riverRgb = WorldTextureBaker.applyForestCanopyVisuals(flatBase, lushCrownTex, amazonRiverChannel, crownCluster = 0.5f)
         assertTrue("Amazon rainforest canopy must stay rich green (G > R and G > B)", Color.green(lushRgb) > Color.red(lushRgb) + 20)
         assertTrue("Amazon river channel must shift toward deeper blue-teal vs canopy", Color.blue(riverRgb) > Color.blue(lushRgb) + 10)
+    }
+
+    @Test
+    fun `crescent archipelago like PHL places label inside land and passes terrain integrity validation`() = runBlocking {
+        // C-shaped main island (Luzon-like crescent where bbox center and LABEL_X/Y fall in ocean water)
+        // plus a secondary island (Mindanao-like).
+        val phlGeoJson = """
+            {
+              "type": "FeatureCollection",
+              "features": [
+                {
+                  "type": "Feature",
+                  "properties": {
+                    "ADM0_A3": "PHL",
+                    "ISO_A3": "PHL",
+                    "ISO_A2": "PH",
+                    "NAME_PT": "Filipinas",
+                    "NAME_EN": "Philippines",
+                    "CONTINENT": "Asia",
+                    "POP_EST": 115000000,
+                    "LABEL_X": 122.9,
+                    "LABEL_Y": 11.7,
+                    "LABELRANK": 2
+                  },
+                  "geometry": {
+                    "type": "MultiPolygon",
+                    "coordinates": [
+                      [[
+                        [119.8, 18.6], [122.3, 18.6], [122.3, 16.5],
+                        [121.0, 16.5], [121.0, 14.3], [124.0, 14.3],
+                        [124.0, 12.6], [119.8, 12.6], [119.8, 18.6]
+                      ]],
+                      [[
+                        [123.5, 9.8], [126.2, 9.8], [126.2, 6.2],
+                        [123.5, 6.2], [123.5, 9.8]
+                      ]]
+                    ]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val doc = GeoJsonParser.parseNaturalEarthGeoJson(phlGeoJson, isFullDataset = true)
+        assertEquals(1, doc.countries.size)
+        val phl = doc.countries.first()
+        val mainPart = phl.parts.maxByOrNull { it.area }!!
+
+        // Verify the test geometry genuinely had focusBbox center in water (reproducing the PHL bug)
+        assertFalse(
+            "Test precondition: C-shaped crescent center must lie outside land polygon",
+            GeoMath.pointInPart(phl.focusBbox.centerX, phl.focusBbox.centerY, phl.rings, mainPart.ringIndices)
+        )
+        assertTrue(
+            "Label anchor for crescent PHL must snap inside solid land polygon",
+            GeoMath.pointInPart(phl.labelX, phl.labelY, phl.rings, mainPart.ringIndices)
+        )
+
+        val cacheManager = OrbeCacheManager(context)
+        val coordinator = MapAssetCoordinator(context, cacheManager)
+        val budget = DeviceMemoryBudget(
+            totalRamMb = 6144L,
+            availRamMb = 3072L,
+            memoryClassMb = 512,
+            isLowRamDevice = false,
+            maxRegionalTilesInRam = 12,
+            maxRegionalTilesOnDisk = 24
+        )
+        val prepared = coordinator.prepareMapBundle(
+            doc = doc,
+            requestedQualityTier = WorldTextureBaker.TIER_HIGH,
+            memoryBudget = budget,
+            forceRebuild = true
+        )
+        assertTrue(
+            "PHL archipelago must pass integrity check with zero invalid countries (invalid=${prepared.integrityReport.invalidCountryIds})",
+            prepared.integrityReport.allCountriesValid
+        )
+        assertTrue(prepared.integrityReport.invalidCountryIds.isEmpty())
+
+        // Verify validateCountryIntegrity still flags a genuinely blank/unrendered terrain bitmap
+        val blankTerrain = Bitmap.createBitmap(2560, 1333, Bitmap.Config.ARGB_8888)
+        val blankReport = coordinator.validateCountryIntegrity(
+            doc = doc,
+            baked = BakedWorldTextures(
+                bathymetry = prepared.bakedTextures.bathymetry,
+                terrainRelief = blankTerrain,
+                qualityTier = WorldTextureBaker.TIER_HIGH,
+                isFullDataset = true,
+                datasetFingerprint = "blank"
+            )
+        )
+        assertFalse("Blank transparent terrain must still fail integrity validation", blankReport.allCountriesValid)
+        assertEquals(listOf("PHL"), blankReport.invalidCountryIds)
+        blankTerrain.recycle()
+        coordinator.releaseAll()
     }
 }

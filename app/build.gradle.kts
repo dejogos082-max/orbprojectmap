@@ -11,8 +11,8 @@ android {
         applicationId = "com.aistudio.orbemap.xkrpvn"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 13
+        versionName = "1.12"
     }
 
     buildTypes {

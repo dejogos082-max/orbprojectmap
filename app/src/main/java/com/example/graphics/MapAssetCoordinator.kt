@@ -11,6 +11,7 @@ import com.example.R
 import com.example.cache.DeviceMemoryBudget
 import com.example.cache.OrbeCacheManager
 import com.example.geo.Country
+import com.example.geo.GeoMath
 import com.example.geo.WorldMapDocument
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -586,7 +587,7 @@ class MapAssetCoordinator(
             }
 
             // Confirm the country's projected interior has opaque terrain pixels when large enough
-            // to occupy >= 2x2 pixels in the baked texture (tiny island micro-states remain valid via geometry)
+            // to occupy >= 3x3 pixels in the baked texture (tiny island micro-states remain valid via geometry)
             val spanPxX = c.focusBbox.width * scaleX
             val spanPxY = c.focusBbox.height * scaleY
             var pixelCoverageOk = true
@@ -595,13 +596,14 @@ class MapAssetCoordinator(
                 val py = (c.labelY * scaleY).toInt().coerceIn(0, terrain.height - 1)
                 val centerAlpha = (terrain.getPixel(px, py) ushr 24) and 0xFF
                 if (centerAlpha == 0) {
-                    // Check a compact 3x3 neighborhood + focusBbox center for concave/archipelago countries
+                    // Check neighborhood around label, focusBbox center, verified capital, and polygon interior points
                     pixelCoverageOk = hasNonZeroAlphaNearby(terrain, px, py) ||
                         hasNonZeroAlphaNearby(
                             terrain,
                             (c.focusBbox.centerX * scaleX).toInt().coerceIn(0, terrain.width - 1),
                             (c.focusBbox.centerY * scaleY).toInt().coerceIn(0, terrain.height - 1)
-                        )
+                        ) ||
+                        hasCountryInteriorAlpha(terrain, c, scaleX, scaleY)
                 }
             }
 
@@ -682,6 +684,31 @@ class MapAssetCoordinator(
         if (c.bbox.width <= 0f || c.bbox.height <= 0f) return false
         if (c.fillPath.isEmpty || c.strokePath.isEmpty) return false
         return true
+    }
+
+    private fun hasCountryInteriorAlpha(
+        terrain: Bitmap,
+        c: Country,
+        scaleX: Float,
+        scaleY: Float
+    ): Boolean {
+        c.capitalCoord?.let { cap ->
+            val capX = (cap.worldX * scaleX).toInt().coerceIn(0, terrain.width - 1)
+            val capY = (cap.worldY * scaleY).toInt().coerceIn(0, terrain.height - 1)
+            if (hasNonZeroAlphaNearby(terrain, capX, capY)) return true
+        }
+        val candidateParts = if (c.parts.size <= 1) {
+            c.parts
+        } else {
+            c.parts.sortedByDescending { it.area }.take(4)
+        }
+        for (part in candidateParts) {
+            val interior = GeoMath.findInteriorPoint(c.rings, part) ?: continue
+            val ix = (interior.first * scaleX).toInt().coerceIn(0, terrain.width - 1)
+            val iy = (interior.second * scaleY).toInt().coerceIn(0, terrain.height - 1)
+            if (hasNonZeroAlphaNearby(terrain, ix, iy)) return true
+        }
+        return false
     }
 
     private fun hasNonZeroAlphaNearby(bmp: Bitmap, cx: Int, cy: Int): Boolean {

@@ -776,6 +776,78 @@ class SimulationEngine(
                     }
                     rawFb.copy(id = fbId)
                 }
+
+                is PresidentialDecisionRequest.SendSupport -> {
+                    val (nextState, rawFb) = DiplomacySystem.executeSendSupport(current, playerId, request.targetCountryId)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.RequestAid -> {
+                    val (nextState, rawFb) = DiplomacySystem.executeRequestAid(current, playerId, request.targetCountryId)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.BilateralFiscalAdjustment -> {
+                    val (nextState, rawFb) = DiplomacySystem.executeBilateralFiscalAdjustment(current, playerId, request.targetCountryId)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.LaunchMilitaryAttack -> {
+                    val (nextState, rawFb) = DiplomacySystem.executeLaunchMilitaryAttack(current, playerId, request.targetCountryId)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.SendSpies -> {
+                    val (nextState, rawFb) = DiplomacySystem.executeSendSpies(current, playerId, request.targetCountryId)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.ToggleSanctions -> {
+                    val (nextState, rawFb) = DiplomacySystem.executeToggleSanctions(current, playerId, request.targetCountryId)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
             }
         }
 

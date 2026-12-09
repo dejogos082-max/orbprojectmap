@@ -103,12 +103,33 @@ class DiplomacySystem : SimTickSystem {
                 0
             }
 
+            val supportCost = max(
+                DiplomacyConfig.SUPPORT_AID_FLOOR_MILLIONS,
+                monthlyGdp * DiplomacyConfig.SUPPORT_AID_GDP_MONTH_SHARE
+            )
+            val fiscalCost = max(
+                DiplomacyConfig.FISCAL_ADJUSTMENT_FLOOR_MILLIONS,
+                monthlyGdp * DiplomacyConfig.FISCAL_ADJUSTMENT_GDP_MONTH_SHARE * costMult
+            )
+            val spyCost = max(
+                DiplomacyConfig.ESPIONAGE_FLOOR_MILLIONS,
+                monthlyGdp * DiplomacyConfig.ESPIONAGE_GDP_MONTH_SHARE * costMult
+            )
+            val attackCost = max(
+                DiplomacyConfig.WAR_STRIKE_FLOOR_MILLIONS,
+                monthlyGdp * DiplomacyConfig.WAR_STRIKE_GDP_MONTH_SHARE
+            )
+
             return DiplomacyActionQuotes(
                 embassyCostMillions = embassyCost,
                 improveRelationsCostMillions = improveCost,
                 reduceTensionCostMillions = tensionCost,
                 foreignAffairsFactor = effectFactor,
-                cooldownRemainingDays = cooldownLeft
+                cooldownRemainingDays = cooldownLeft,
+                supportCostMillions = supportCost,
+                fiscalAdjustmentCostMillions = fiscalCost,
+                espionageCostMillions = spyCost,
+                attackCostMillions = attackCost
             )
         }
 
@@ -1144,7 +1165,11 @@ class DiplomacySystem : SimTickSystem {
                 val nextBtoA = (rel.opinionBtoA + dOp).coerceIn(DiplomacyConfig.OPINION_MIN, DiplomacyConfig.OPINION_MAX)
                 val nextTrust = (rel.trust + dTrust).coerceIn(DiplomacyConfig.TRUST_MIN, DiplomacyConfig.TRUST_MAX)
                 val nextTension = (rel.tension + dTension).coerceIn(DiplomacyConfig.TENSION_MIN, DiplomacyConfig.TENSION_MAX)
-                val nextStatus = classifyStatus(nextAtoB, nextBtoA, nextTrust, nextTension, activeList)
+                val nextStatus = if (rel.atWar) {
+                    DiplomaticStatus.HOSTILE
+                } else {
+                    classifyStatus(nextAtoB, nextBtoA, nextTrust, nextTension, activeList)
+                }
                 val nextFactors = if (note != null) (listOf(note) + rel.recentFactors).take(DiplomacyConfig.MAX_FACTORS_PER_PAIR) else rel.recentFactors
 
                 nextRelations[key] = rel.copy(
@@ -1272,8 +1297,9 @@ class DiplomacySystem : SimTickSystem {
                     opinionBtoA = safeBtoA,
                     trust = safeTrust,
                     tension = safeTension,
-                    status = classifyStatus(safeAtoB, safeBtoA, safeTrust, safeTension, activePair),
-                    recentFactors = rel.recentFactors.filter { it.isNotBlank() }.take(DiplomacyConfig.MAX_FACTORS_PER_PAIR)
+                    status = if (rel.atWar) DiplomaticStatus.HOSTILE else classifyStatus(safeAtoB, safeBtoA, safeTrust, safeTension, activePair),
+                    recentFactors = rel.recentFactors.filter { it.isNotBlank() }.take(DiplomacyConfig.MAX_FACTORS_PER_PAIR),
+                    lastIntelReportPt = rel.lastIntelReportPt?.takeIf { it.isNotBlank() }?.take(180)
                 )
             }
 
@@ -1295,6 +1321,587 @@ class DiplomacySystem : SimTickSystem {
                 lastDiplomacyProcessedYearMonth = if (raw.lastDiplomacyProcessedYearMonth > 0) raw.lastDiplomacyProcessedYearMonth else fallbackYearMonth,
                 diplomacyVersion = DiplomacyConfig.DIPLOMACY_VERSION,
                 dataOrigin = raw.dataOrigin.ifBlank { DiplomacyConfig.DATA_ORIGIN }
+            )
+        }
+
+        /**
+         * Sends direct financial & diplomatic support from [actorId] to [targetId],
+         * boosting opinion, trust, and easing bilateral tension.
+         */
+        fun executeSendSupport(
+            state: GameState,
+            actorId: String,
+            targetId: String
+        ): Pair<GameState, PresidentialDecisionFeedback> {
+            val actor = state.countries[actorId]
+            val target = state.countries[targetId]
+            if (actor == null || target == null || actorId == targetId) {
+                return state to PresidentialDecisionFeedback(0L, false, "Suporte indisponível", "País alvo inválido.")
+            }
+            val curRel = getRelation(state.diplomacy, actorId, targetId)
+            if (curRel.atWar) {
+                return state to PresidentialDecisionFeedback(
+                    0L,
+                    false,
+                    "Em conflito armado",
+                    "Não é possível enviar suporte financeiro durante hostilidade militar ativa."
+                )
+            }
+            val quotes = computeActionQuotes(actor, curRel, state.calendar)
+            if (quotes.cooldownRemainingDays > 0) {
+                return state to PresidentialDecisionFeedback(
+                    0L,
+                    false,
+                    "Aguarde o intervalo",
+                    "Nova ação diplomática com ${target.displayName} disponível em ${quotes.cooldownRemainingDays} dia(s)."
+                )
+            }
+            val amount = quotes.supportCostMillions
+            if (actor.economy.treasury < amount) {
+                return state to PresidentialDecisionFeedback(
+                    0L,
+                    false,
+                    "Tesouro insuficiente",
+                    "São necessários ${EconomyConfig.formatOrbes(amount)} para enviar pacote de suporte."
+                )
+            }
+
+            val nextActor = actor.copy(
+                economy = actor.economy.copy(treasury = max(0.0, actor.economy.treasury - amount))
+            )
+            val nextTarget = target.copy(
+                economy = target.economy.copy(treasury = target.economy.treasury + amount)
+            )
+            val activePair = state.diplomacy.activeTreatiesBetween(actorId, targetId)
+            val updatedRel = updateDirectedMetrics(
+                rel = curRel,
+                actorId = actorId,
+                deltaActorToTarget = 6.0 * quotes.foreignAffairsFactor,
+                deltaTargetToActor = 14.0 * quotes.foreignAffairsFactor,
+                deltaTrust = 8.5 * quotes.foreignAffairsFactor,
+                deltaTension = -10.0,
+                factorNote = "${state.calendar.formatPtBr()}: Suporte financeiro enviado",
+                lastActionDate = state.calendar,
+                activeTreatiesBetweenOverride = activePair
+            ).copy(sanctionsActive = false)
+
+            val ev = DiplomaticEventRecord(
+                date = state.calendar,
+                actorId = actorId,
+                targetId = targetId,
+                titlePt = "Suporte enviado: ${target.displayName}",
+                detailPt = "Pacote bilateral de ${EconomyConfig.formatOrbes(amount)} fortaleceu confiança e opinião.",
+                isPositive = true
+            )
+            val nextState = applyPairDiplomacyUpdate(state, nextActor, nextTarget, updatedRel, ev)
+            return nextState to PresidentialDecisionFeedback(
+                0L,
+                true,
+                "Suporte · ${target.displayName}",
+                "Enviados ${EconomyConfig.formatOrbes(amount)}. Opinião e confiança bilaterais subiram."
+            )
+        }
+
+        /**
+         * Requests strategic financial aid from [targetId]. AI partner evaluates opinion, trust,
+         * tension, and its own liquid treasury before approving or declining.
+         */
+        fun executeRequestAid(
+            state: GameState,
+            actorId: String,
+            targetId: String
+        ): Pair<GameState, PresidentialDecisionFeedback> {
+            val actor = state.countries[actorId]
+            val target = state.countries[targetId]
+            if (actor == null || target == null || actorId == targetId) {
+                return state to PresidentialDecisionFeedback(0L, false, "Ajuda indisponível", "País alvo inválido.")
+            }
+            val curRel = getRelation(state.diplomacy, actorId, targetId)
+            if (curRel.atWar || curRel.sanctionsActive || curRel.status == DiplomaticStatus.HOSTILE) {
+                return state to PresidentialDecisionFeedback(
+                    0L,
+                    false,
+                    "Pedido recusado",
+                    "${target.displayName} recusa assistência devido ao clima hostil ou sanções."
+                )
+            }
+            val quotes = computeActionQuotes(actor, curRel, state.calendar)
+            if (quotes.cooldownRemainingDays > 0) {
+                return state to PresidentialDecisionFeedback(
+                    0L,
+                    false,
+                    "Aguarde o intervalo",
+                    "Aguarde ${quotes.cooldownRemainingDays} dia(s) para nova solicitação a ${target.displayName}."
+                )
+            }
+
+            val targetOpinion = curRel.opinionToward(actorId)
+            val activePair = state.diplomacy.activeTreatiesBetween(actorId, targetId)
+            val hasAlliance = activePair.any { it.type.isAllianceClass }
+            val minOpinion = if (hasAlliance) 5.0 else 18.0
+            val minTrust = if (hasAlliance) 40.0 else 48.0
+
+            val targetMonthlyGdp = max(target.economy.gdp, EconomyConfig.MIN_GDP_MILLIONS) / 12.0
+            val aidGrant = min(
+                max(DiplomacyConfig.SUPPORT_AID_FLOOR_MILLIONS, targetMonthlyGdp * 0.05),
+                target.economy.treasury * 0.20
+            )
+
+            if (targetOpinion < minOpinion || curRel.trust < minTrust || curRel.tension > 45.0) {
+                return state to PresidentialDecisionFeedback(
+                    0L,
+                    false,
+                    "Ajuda recusada · ${target.displayName}",
+                    "Requer melhor relação (opinião >= ${minOpinion.toInt()}, confiança >= ${minTrust.toInt()}) e baixa tensão."
+                )
+            }
+            if (aidGrant < 4.0 || target.economy.treasury < aidGrant * 1.4) {
+                return state to PresidentialDecisionFeedback(
+                    0L,
+                    false,
+                    "Caixa limitado · ${target.displayName}",
+                    "${target.displayName} não possui liquidez suficiente no tesouro no momento."
+                )
+            }
+
+            val nextActor = actor.copy(
+                economy = actor.economy.copy(treasury = actor.economy.treasury + aidGrant)
+            )
+            val nextTarget = target.copy(
+                economy = target.economy.copy(treasury = max(0.0, target.economy.treasury - aidGrant))
+            )
+            val updatedRel = updateDirectedMetrics(
+                rel = curRel,
+                actorId = actorId,
+                deltaActorToTarget = 4.0,
+                deltaTargetToActor = -4.5,
+                deltaTrust = -2.0,
+                deltaTension = 1.5,
+                factorNote = "${state.calendar.formatPtBr()}: Assistência financeira concedida",
+                lastActionDate = state.calendar,
+                activeTreatiesBetweenOverride = activePair
+            )
+            val ev = DiplomaticEventRecord(
+                date = state.calendar,
+                actorId = actorId,
+                targetId = targetId,
+                titlePt = "Ajuda recebida: ${target.displayName}",
+                detailPt = "Assistência estratégica de ${EconomyConfig.formatOrbes(aidGrant)} creditada ao tesouro.",
+                isPositive = true
+            )
+            val nextState = applyPairDiplomacyUpdate(state, nextActor, nextTarget, updatedRel, ev)
+            return nextState to PresidentialDecisionFeedback(
+                0L,
+                true,
+                "Ajuda Aprovada · ${target.displayName}",
+                "${target.displayName} transferiu ${EconomyConfig.formatOrbes(aidGrant)} para o seu tesouro."
+            )
+        }
+
+        /**
+         * Negotiates a bilateral fiscal/customs alignment accord with [targetId].
+         * Optimizes reciprocal trade efficiency, improves fiscal compliance, and strengthens ties.
+         */
+        fun executeBilateralFiscalAdjustment(
+            state: GameState,
+            actorId: String,
+            targetId: String
+        ): Pair<GameState, PresidentialDecisionFeedback> {
+            val actor = state.countries[actorId]
+            val target = state.countries[targetId]
+            if (actor == null || target == null || actorId == targetId) {
+                return state to PresidentialDecisionFeedback(0L, false, "Ajuste fiscal indisponível", "País alvo inválido.")
+            }
+            val curRel = getRelation(state.diplomacy, actorId, targetId)
+            if (curRel.atWar || curRel.sanctionsActive || curRel.status == DiplomaticStatus.HOSTILE) {
+                return state to PresidentialDecisionFeedback(
+                    0L,
+                    false,
+                    "Ajuste fiscal bloqueado",
+                    "Suspenda sanções e hostilidades antes de negociar ajuste fiscal bilateral."
+                )
+            }
+            val quotes = computeActionQuotes(actor, curRel, state.calendar)
+            if (quotes.cooldownRemainingDays > 0) {
+                return state to PresidentialDecisionFeedback(
+                    0L,
+                    false,
+                    "Aguarde o intervalo",
+                    "Nova negociação fiscal com ${target.displayName} disponível em ${quotes.cooldownRemainingDays} dia(s)."
+                )
+            }
+            val cost = quotes.fiscalAdjustmentCostMillions
+            if (actor.economy.treasury < cost) {
+                return state to PresidentialDecisionFeedback(
+                    0L,
+                    false,
+                    "Tesouro insuficiente",
+                    "São necessários ${EconomyConfig.formatOrbes(cost)} para estruturar o ajuste fiscal."
+                )
+            }
+
+            // Immediate bilateral fiscal harmonization dividend + modest growth stabilization
+            val dividend = cost * 1.35
+            val nextActor = actor.copy(
+                economy = actor.economy.copy(
+                    treasury = max(0.0, actor.economy.treasury - cost + dividend),
+                    economicGrowthRate = (actor.economy.economicGrowthRate + 0.0012).coerceIn(-0.08, 0.10)
+                )
+            )
+            val nextTarget = target.copy(
+                economy = target.economy.copy(
+                    economicGrowthRate = (target.economy.economicGrowthRate + 0.0008).coerceIn(-0.08, 0.10)
+                )
+            )
+            val activePair = state.diplomacy.activeTreatiesBetween(actorId, targetId)
+            val updatedRel = updateDirectedMetrics(
+                rel = curRel,
+                actorId = actorId,
+                deltaActorToTarget = 5.0 * quotes.foreignAffairsFactor,
+                deltaTargetToActor = 6.0 * quotes.foreignAffairsFactor,
+                deltaTrust = 5.0 * quotes.foreignAffairsFactor,
+                deltaTension = -4.0,
+                factorNote = "${state.calendar.formatPtBr()}: Ajuste fiscal bilateral firmado",
+                lastActionDate = state.calendar,
+                activeTreatiesBetweenOverride = activePair
+            ).copy(fiscalAccordActive = true)
+
+            val ev = DiplomaticEventRecord(
+                date = state.calendar,
+                actorId = actorId,
+                targetId = targetId,
+                titlePt = "Ajuste fiscal: ${target.displayName}",
+                detailPt = "Harmonização tributária e aduaneira elevou liquidez líquida em ${EconomyConfig.formatOrbes(dividend - cost)}.",
+                isPositive = true
+            )
+            val nextState = applyPairDiplomacyUpdate(state, nextActor, nextTarget, updatedRel, ev)
+            return nextState to PresidentialDecisionFeedback(
+                0L,
+                true,
+                "Ajuste Fiscal · ${target.displayName}",
+                "Acordo fiscal ativo! Ganho líquido de ${EconomyConfig.formatOrbes(dividend - cost)} e +confiança."
+            )
+        }
+
+        /**
+         * Launches an offensive military strike / declares state of war against [targetId].
+         * Breaks embassy and bilateral treaties, spikes tension to 100, and applies war impact.
+         */
+        fun executeLaunchMilitaryAttack(
+            state: GameState,
+            actorId: String,
+            targetId: String
+        ): Pair<GameState, PresidentialDecisionFeedback> {
+            val actor = state.countries[actorId]
+            val target = state.countries[targetId]
+            if (actor == null || target == null || actorId == targetId) {
+                return state to PresidentialDecisionFeedback(0L, false, "Ataque indisponível", "País alvo inválido.")
+            }
+            val curRel = getRelation(state.diplomacy, actorId, targetId)
+            val quotes = computeActionQuotes(actor, curRel, state.calendar)
+            val cost = quotes.attackCostMillions
+            if (actor.economy.treasury < cost) {
+                return state to PresidentialDecisionFeedback(
+                    0L,
+                    false,
+                    "Orçamento militar insuficiente",
+                    "Mobilização ofensiva exige ao menos ${EconomyConfig.formatOrbes(cost)} no tesouro."
+                )
+            }
+
+            val actorPower = computeNationalPowerAssessment(actor)
+            val targetPower = computeNationalPowerAssessment(target)
+            val ratio = (actorPower.militaryBudgetScore / max(1.0, targetPower.militaryBudgetScore)).coerceIn(0.45, 2.2)
+            val targetStabilityHit = (8.5 * ratio).coerceIn(4.0, 18.0)
+            val actorStabilityHit = (5.5 / ratio).coerceIn(2.5, 11.0)
+            val targetTreasuryDamage = target.economy.treasury * (0.06 * ratio).coerceIn(0.03, 0.14)
+
+            val nextActorStab = (actor.government.stability - actorStabilityHit).coerceIn(5.0, 100.0)
+            val nextActorApp = (actor.government.approvalRating - 3.5).coerceIn(5.0, 100.0)
+            val nextActor = actor.copy(
+                economy = actor.economy.copy(
+                    treasury = max(0.0, actor.economy.treasury - cost),
+                    economicGrowthRate = (actor.economy.economicGrowthRate - 0.004).coerceIn(-0.10, 0.10)
+                ),
+                government = actor.government.copy(
+                    stability = nextActorStab,
+                    approvalRating = nextActorApp,
+                    political = actor.government.political.copy(
+                        stability = nextActorStab,
+                        approvalRating = nextActorApp
+                    )
+                )
+            )
+            val nextTargetStab = (target.government.stability - targetStabilityHit).coerceIn(5.0, 100.0)
+            val nextTarget = target.copy(
+                economy = target.economy.copy(
+                    treasury = max(0.0, target.economy.treasury - targetTreasuryDamage),
+                    economicGrowthRate = (target.economy.economicGrowthRate - 0.008 * ratio).coerceIn(-0.12, 0.10)
+                ),
+                government = target.government.copy(
+                    stability = nextTargetStab,
+                    political = target.government.political.copy(stability = nextTargetStab)
+                )
+            )
+
+            // Cancel all active bilateral treaties and open proposals
+            val updatedTreaties = state.diplomacy.treaties.map { tr ->
+                if (tr.status == TreatyStatus.ACTIVE && tr.involvesPair(actorId, targetId)) {
+                    tr.copy(status = TreatyStatus.CANCELLED, cancellationReasonPt = "Rompido por ataque militar")
+                } else tr
+            }
+            val updatedProposals = state.diplomacy.proposals.map { pr ->
+                if (pr.status.isOpen &&
+                    ((pr.proposerId == actorId && pr.targetId == targetId) ||
+                        (pr.proposerId == targetId && pr.targetId == actorId))
+                ) {
+                    pr.copy(status = ProposalStatus.CANCELLED, decidedDate = state.calendar)
+                } else pr
+            }
+
+            val updatedRel = curRel.copy(
+                opinionAtoB = -100.0,
+                opinionBtoA = -100.0,
+                trust = 0.0,
+                tension = 100.0,
+                embassyEstablished = false,
+                embassyBuiltDate = null,
+                status = DiplomaticStatus.HOSTILE,
+                lastActionDate = state.calendar,
+                sanctionsActive = true,
+                atWar = true,
+                fiscalAccordActive = false,
+                recentFactors = (listOf("${state.calendar.formatPtBr()}: Ofensiva militar iniciada") + curRel.recentFactors)
+                    .take(DiplomacyConfig.MAX_FACTORS_PER_PAIR)
+            )
+
+            val ev = DiplomaticEventRecord(
+                date = state.calendar,
+                actorId = actorId,
+                targetId = targetId,
+                titlePt = "Ofensiva contra ${target.displayName}",
+                detailPt = "Ataque lançado (${EconomyConfig.formatOrbes(cost)}). Embaixada e tratados rompidos; estabilidade alvo -${targetStabilityHit.toInt()} pts.",
+                isPositive = false
+            )
+            val nextCountries = LinkedHashMap(state.countries).apply {
+                put(nextActor.countryId, nextActor)
+                put(nextTarget.countryId, nextTarget)
+            }
+            val nextRelations = LinkedHashMap(state.diplomacy.relations).apply {
+                put(updatedRel.pairKey, updatedRel)
+            }
+            val nextState = state.copy(
+                countries = nextCountries,
+                diplomacy = state.diplomacy.copy(
+                    relations = nextRelations,
+                    treaties = pruneTreaties(updatedTreaties),
+                    proposals = pruneProposals(updatedProposals),
+                    events = (listOf(ev) + state.diplomacy.events).take(DiplomacyConfig.MAX_RECENT_EVENTS)
+                )
+            )
+            return nextState to PresidentialDecisionFeedback(
+                0L,
+                true,
+                "Ofensiva · ${target.displayName}",
+                "Ataque executado (${EconomyConfig.formatOrbes(cost)}). Estado de hostilidade máxima declarado."
+            )
+        }
+
+        /**
+         * Dispatches covert intelligence agents into [targetId], producing a live strategic
+         * dossier (treasury, defense spend, stability) and subtle counter-intelligence risk.
+         */
+        fun executeSendSpies(
+            state: GameState,
+            actorId: String,
+            targetId: String
+        ): Pair<GameState, PresidentialDecisionFeedback> {
+            val actor = state.countries[actorId]
+            val target = state.countries[targetId]
+            if (actor == null || target == null || actorId == targetId) {
+                return state to PresidentialDecisionFeedback(0L, false, "Espionagem indisponível", "País alvo inválido.")
+            }
+            val curRel = getRelation(state.diplomacy, actorId, targetId)
+            val quotes = computeActionQuotes(actor, curRel, state.calendar)
+            if (quotes.cooldownRemainingDays > 0) {
+                return state to PresidentialDecisionFeedback(
+                    0L,
+                    false,
+                    "Rede em resfriamento",
+                    "Aguarde ${quotes.cooldownRemainingDays} dia(s) para nova infiltração em ${target.displayName}."
+                )
+            }
+            val cost = quotes.espionageCostMillions
+            if (actor.economy.treasury < cost) {
+                return state to PresidentialDecisionFeedback(
+                    0L,
+                    false,
+                    "Verba secreta insuficiente",
+                    "Operação de espionagem custa ${EconomyConfig.formatOrbes(cost)}."
+                )
+            }
+
+            val nextActor = actor.copy(
+                economy = actor.economy.copy(treasury = max(0.0, actor.economy.treasury - cost))
+            )
+            val targetDef = target.government.ministryState(MinistryId.DEFENSE)?.allocatedBudgetMonthly
+                ?: target.economy.expenses.defenseAggregate
+            val intelSummary = "Tesouro ${EconomyConfig.formatOrbes(target.economy.treasury)} · " +
+                "Defesa ${EconomyConfig.formatOrbes(targetDef)}/m · " +
+                "Estab. ${target.government.stability.toInt()}/100"
+
+            // Deterministic detection check driven by date + target internal security
+            val targetSecPrio = target.government.ministryState(MinistryId.INTERNAL_SECURITY)?.priority
+                ?: MinistryPriority.NORMAL
+            val detectThreshold = when (targetSecPrio) {
+                MinistryPriority.HIGH -> 42
+                MinistryPriority.NORMAL -> 28
+                MinistryPriority.LOW -> 16
+            }
+            val seed = abs((actorId.hashCode() * 31 + targetId.hashCode() * 17 + state.calendar.day * 13 + state.calendar.month * 7)) % 100
+            val detected = seed < detectThreshold
+
+            val nextTargetStab = (target.government.stability - 2.0).coerceIn(5.0, 100.0)
+            val nextTarget = target.copy(
+                government = target.government.copy(
+                    stability = nextTargetStab,
+                    political = target.government.political.copy(stability = nextTargetStab)
+                )
+            )
+            val activePair = state.diplomacy.activeTreatiesBetween(actorId, targetId)
+            val updatedRel = if (detected) {
+                updateDirectedMetrics(
+                    rel = curRel,
+                    actorId = actorId,
+                    deltaActorToTarget = -3.0,
+                    deltaTargetToActor = -14.0,
+                    deltaTrust = -11.0,
+                    deltaTension = 14.0,
+                    factorNote = "${state.calendar.formatPtBr()}: Célula de espionagem descoberta",
+                    lastActionDate = state.calendar,
+                    activeTreatiesBetweenOverride = activePair
+                )
+            } else {
+                curRel.copy(
+                    lastActionDate = state.calendar,
+                    recentFactors = (listOf("${state.calendar.formatPtBr()}: Inteligência coletada em sigilo") + curRel.recentFactors)
+                        .take(DiplomacyConfig.MAX_FACTORS_PER_PAIR)
+                )
+            }.copy(lastIntelReportPt = intelSummary)
+
+            val ev = DiplomaticEventRecord(
+                date = state.calendar,
+                actorId = actorId,
+                targetId = targetId,
+                titlePt = if (detected) "Espiões detectados: ${target.displayName}" else "Relatório secreto: ${target.displayName}",
+                detailPt = intelSummary,
+                isPositive = !detected
+            )
+            val nextState = applyPairDiplomacyUpdate(state, nextActor, nextTarget, updatedRel, ev)
+            return nextState to PresidentialDecisionFeedback(
+                0L,
+                true,
+                if (detected) "Espionagem Detectada · ${target.displayName}" else "Inteligência · ${target.displayName}",
+                if (detected) "$intelSummary (tensão +14)" else "Sigilo mantido · $intelSummary"
+            )
+        }
+
+        /**
+         * Imposes or lifts bilateral economic sanctions on [targetId].
+         */
+        fun executeToggleSanctions(
+            state: GameState,
+            actorId: String,
+            targetId: String
+        ): Pair<GameState, PresidentialDecisionFeedback> {
+            val actor = state.countries[actorId]
+            val target = state.countries[targetId]
+            if (actor == null || target == null || actorId == targetId) {
+                return state to PresidentialDecisionFeedback(0L, false, "Sanções indisponíveis", "País alvo inválido.")
+            }
+            val curRel = getRelation(state.diplomacy, actorId, targetId)
+            val activePair = state.diplomacy.activeTreatiesBetween(actorId, targetId)
+            val applying = !curRel.sanctionsActive
+
+            val nextTarget = if (applying) {
+                target.copy(
+                    economy = target.economy.copy(
+                        economicGrowthRate = (target.economy.economicGrowthRate - 0.0025).coerceIn(-0.10, 0.10),
+                        inflationRate = (target.economy.inflationRate + 0.004).coerceIn(0.0, 0.40)
+                    )
+                )
+            } else {
+                target
+            }
+
+            val updatedRel = if (applying) {
+                updateDirectedMetrics(
+                    rel = curRel,
+                    actorId = actorId,
+                    deltaActorToTarget = -8.0,
+                    deltaTargetToActor = -16.0,
+                    deltaTrust = -10.0,
+                    deltaTension = 18.0,
+                    factorNote = "${state.calendar.formatPtBr()}: Sanções econômicas aplicadas",
+                    lastActionDate = state.calendar,
+                    activeTreatiesBetweenOverride = activePair
+                ).copy(sanctionsActive = true, fiscalAccordActive = false)
+            } else {
+                updateDirectedMetrics(
+                    rel = curRel,
+                    actorId = actorId,
+                    deltaActorToTarget = 4.0,
+                    deltaTargetToActor = 7.0,
+                    deltaTrust = 4.0,
+                    deltaTension = -10.0,
+                    factorNote = "${state.calendar.formatPtBr()}: Sanções econômicas suspensas",
+                    lastActionDate = state.calendar,
+                    activeTreatiesBetweenOverride = activePair
+                ).copy(sanctionsActive = false)
+            }
+
+            val ev = DiplomaticEventRecord(
+                date = state.calendar,
+                actorId = actorId,
+                targetId = targetId,
+                titlePt = if (applying) "Sanções aplicadas: ${target.displayName}" else "Sanções suspensas: ${target.displayName}",
+                detailPt = if (applying) "Restrições comerciais e financeiras pressionam a economia alvo." else "Canais comerciais bilaterais reabertos.",
+                isPositive = !applying
+            )
+            val nextState = applyPairDiplomacyUpdate(state, actor, nextTarget, updatedRel, ev)
+            return nextState to PresidentialDecisionFeedback(
+                0L,
+                true,
+                if (applying) "Sanções Ativas · ${target.displayName}" else "Sanções Suspensas · ${target.displayName}",
+                if (applying) "Bloqueio financeiro e comercial imposto (+tensão)." else "Restrições removidas; tensão bilateral reduzida."
+            )
+        }
+
+        private fun applyPairDiplomacyUpdate(
+            state: GameState,
+            updatedActor: CountrySimState,
+            updatedTarget: CountrySimState,
+            updatedRelation: BilateralRelation,
+            newEvent: DiplomaticEventRecord? = null
+        ): GameState {
+            val nextCountries = LinkedHashMap(state.countries).apply {
+                put(updatedActor.countryId, updatedActor)
+                put(updatedTarget.countryId, updatedTarget)
+            }
+            val nextRelations = LinkedHashMap(state.diplomacy.relations).apply {
+                put(updatedRelation.pairKey, updatedRelation)
+            }
+            val nextEvents = if (newEvent != null) {
+                (listOf(newEvent) + state.diplomacy.events).take(DiplomacyConfig.MAX_RECENT_EVENTS)
+            } else {
+                state.diplomacy.events
+            }
+            return state.copy(
+                countries = nextCountries,
+                diplomacy = state.diplomacy.copy(
+                    relations = nextRelations,
+                    events = nextEvents
+                )
             )
         }
 
