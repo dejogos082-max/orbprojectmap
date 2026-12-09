@@ -1,0 +1,48 @@
+name: ORBE - Add generated president portraits
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/orbe-add-president-png.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  add-president-png:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Download five generic fictional leader portraits
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p presidentPNG
+          curl -fL --retry 3 "https://d2ol7oe51mr4n9.cloudfront.net/user_3NDP2rpubRrsgT0yWqK4Ga31vrJ/c7ab5fc5-7be8-4684-b2ad-71761e3378cd.png" -o presidentPNG/president_01.png
+          curl -fL --retry 3 "https://d2ol7oe51mr4n9.cloudfront.net/user_3NDP2rpubRrsgT0yWqK4Ga31vrJ/dacef781-739c-4054-90d2-d9ae90138693.png" -o presidentPNG/president_02.png
+          curl -fL --retry 3 "https://d2ol7oe51mr4n9.cloudfront.net/user_3NDP2rpubRrsgT0yWqK4Ga31vrJ/ef8aef27-3ea2-4f51-82e8-bba2538b4136.png" -o presidentPNG/president_03.png
+          curl -fL --retry 3 "https://d2ol7oe51mr4n9.cloudfront.net/user_3NDP2rpubRrsgT0yWqK4Ga31vrJ/09d04ba1-bf1d-4948-9e99-31c56a4b4175.png" -o presidentPNG/president_04.png
+          curl -fL --retry 3 "https://d2ol7oe51mr4n9.cloudfront.net/user_3NDP2rpubRrsgT0yWqK4Ga31vrJ/57232af4-9b9a-42b5-b047-cd0586e7f88b.png" -o presidentPNG/president_05.png
+          for file in presidentPNG/president_*.png; do
+            test -s "$file"
+            file "$file" | grep -q "PNG image data"
+          done
+          test "$(find presidentPNG -maxdepth 1 -name 'president_*.png' | wc -l)" -eq 5
+
+      - name: Commit and push portraits
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add presidentPNG/president_*.png
+          git commit -m "assets: add five generic president portraits"
+          git push origin HEAD:main
