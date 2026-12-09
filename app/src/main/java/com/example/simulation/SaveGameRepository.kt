@@ -22,27 +22,43 @@ sealed class SaveLoadResult {
 }
 
 /**
- * Atomic, versioned, CRC32-verified private save-game repository (Stage 1 + Stage 2).
+ * Lightweight preview metadata for each of ORBE's 5 independent save slots so the Settings
+ * save manager renders all 5 slots instantly without full simulation deserialization.
+ */
+data class SaveSlotSummary(
+    val slotIndex: Int,
+    val isOccupied: Boolean,
+    val isCorrupted: Boolean = false,
+    val countryId: String? = null,
+    val countryName: String? = null,
+    val countryIso2: String? = null,
+    val formattedDate: String? = null,
+    val treasuryMillions: Double? = null,
+    val gdpMillions: Double? = null,
+    val lastSavedAtEpochMs: Long = 0L
+)
+
+/**
+ * Atomic, versioned, CRC32-verified private 5-slot save-game repository.
  *
  * Storage location: context.filesDir/orbe_saves/ (strictly private, zero permissions,
  * completely separated from graphical texture cache in context.cacheDir/orbe_cache/).
  *
- * Safety guarantees:
- * - Writes to autosave.json.tmp -> fsync -> validates JSON & CRC32 -> copies prior valid
- *   autosave.json to autosave.json.bak -> atomically renames .tmp to autosave.json.
- * - Never overwrites a valid save on failure.
- * - Automatically migrates Stage 1 saves (save_version = 1) into Stage 2 (save_version = 2)
- *   by hydrating missing EconomyState cleanly from EconomySystem without losing match progress.
- * - Rejects unknown future versions safely without crashing or erasing user files.
+ * Slot mapping (100% lossless migration of legacy saves):
+ * - Slot 1 -> autosave.json / autosave.json.bak (preserves existing user saves automatically)
+ * - Slots 2..5 -> slot_2.json .. slot_5.json (each with isolated .bak and .tmp files)
  */
 class SaveGameRepository(private val context: Context) {
 
     companion object {
         private const val TAG = "SaveGameRepository"
+        const val SAVE_SLOT_COUNT = 5
         private const val SAVE_DIR = "orbe_saves"
         private const val PRIMARY_FILE = "autosave.json"
         private const val BACKUP_FILE = "autosave.json.bak"
         private const val TEMP_FILE = "autosave.json.tmp"
+
+        fun normalizeSlot(slotIndex: Int): Int = slotIndex.coerceIn(1, SAVE_SLOT_COUNT)
     }
 
     private val ioMutex = Mutex()
@@ -52,8 +68,31 @@ class SaveGameRepository(private val context: Context) {
     val backupFile: File = File(saveDir, BACKUP_FILE)
     private val tempFile: File = File(saveDir, TEMP_FILE)
 
-    suspend fun saveAtomically(state: GameState): Result<Long> = withContext(Dispatchers.IO) {
+    fun normalizeSlot(slotIndex: Int): Int = Companion.normalizeSlot(slotIndex)
+
+    fun slotPrimaryFile(slotIndex: Int): File = when (normalizeSlot(slotIndex)) {
+        1 -> primaryFile
+        else -> File(saveDir, "slot_${normalizeSlot(slotIndex)}.json")
+    }
+
+    fun slotBackupFile(slotIndex: Int): File = when (normalizeSlot(slotIndex)) {
+        1 -> backupFile
+        else -> File(saveDir, "slot_${normalizeSlot(slotIndex)}.json.bak")
+    }
+
+    private fun slotTempFile(slotIndex: Int): File = when (normalizeSlot(slotIndex)) {
+        1 -> tempFile
+        else -> File(saveDir, "slot_${normalizeSlot(slotIndex)}.json.tmp")
+    }
+
+    suspend fun saveAtomically(state: GameState): Result<Long> = saveToSlot(1, state)
+
+    suspend fun saveToSlot(slotIndex: Int, state: GameState): Result<Long> = withContext(Dispatchers.IO) {
         ioMutex.withLock {
+            val slot = normalizeSlot(slotIndex)
+            val targetPrimary = slotPrimaryFile(slot)
+            val targetBackup = slotBackupFile(slot)
+            val targetTemp = slotTempFile(slot)
             runCatching {
                 if (!saveDir.exists()) saveDir.mkdirs()
                 val savedAt = System.currentTimeMillis()
@@ -64,42 +103,48 @@ class SaveGameRepository(private val context: Context) {
                 val envelopeText = serializeEnvelope(stamped)
 
                 // 1) Write staged temp file and fsync
-                FileOutputStream(tempFile).use { fos ->
+                FileOutputStream(targetTemp).use { fos ->
                     fos.write(envelopeText.toByteArray(Charsets.UTF_8))
                     fos.flush()
                     runCatching { fos.fd.sync() }
                 }
 
                 // 2) Verify staged temp file integrity before touching active save
-                verifyEnvelopeIntegrity(tempFile.readText(Charsets.UTF_8))
+                verifyEnvelopeIntegrity(targetTemp.readText(Charsets.UTF_8))
 
                 // 3) Preserve previous valid primary save as backup .bak
-                if (primaryFile.exists() && primaryFile.length() > 0L) {
-                    val prevValid = runCatching { verifyEnvelopeIntegrity(primaryFile.readText(Charsets.UTF_8)) }.isSuccess
+                if (targetPrimary.exists() && targetPrimary.length() > 0L) {
+                    val prevValid = runCatching { verifyEnvelopeIntegrity(targetPrimary.readText(Charsets.UTF_8)) }.isSuccess
                     if (prevValid) {
-                        val bakTmp = File(saveDir, "$BACKUP_FILE.tmp")
-                        primaryFile.copyTo(bakTmp, overwrite = true)
-                        atomicReplace(bakTmp, backupFile)
+                        val bakTmp = File(saveDir, "${targetBackup.name}.tmp")
+                        targetPrimary.copyTo(bakTmp, overwrite = true)
+                        atomicReplace(bakTmp, targetBackup)
                     }
                 }
 
                 // 4) Atomically promote temp file to primary save
-                atomicReplace(tempFile, primaryFile)
+                atomicReplace(targetTemp, targetPrimary)
                 savedAt
             }.onFailure { err ->
-                Log.w(TAG, "Atomic save failed; existing valid save preserved", err)
-                runCatching { tempFile.delete() }
+                Log.w(TAG, "Atomic save failed for slot $slot; existing valid save preserved", err)
+                runCatching { targetTemp.delete() }
             }
         }
     }
 
-    suspend fun loadLatest(doc: WorldMapDocument): SaveLoadResult = withContext(Dispatchers.IO) {
-        ioMutex.withLock {
-            if (!saveDir.exists()) return@withContext SaveLoadResult.NotFound
-            runCatching { if (tempFile.exists()) tempFile.delete() }
+    suspend fun loadLatest(doc: WorldMapDocument): SaveLoadResult = loadFromSlot(1, doc)
 
-            val hasPrimary = primaryFile.exists() && primaryFile.length() > 0L
-            val hasBackup = backupFile.exists() && backupFile.length() > 0L
+    suspend fun loadFromSlot(slotIndex: Int, doc: WorldMapDocument): SaveLoadResult = withContext(Dispatchers.IO) {
+        ioMutex.withLock {
+            val slot = normalizeSlot(slotIndex)
+            val targetPrimary = slotPrimaryFile(slot)
+            val targetBackup = slotBackupFile(slot)
+            val targetTemp = slotTempFile(slot)
+            if (!saveDir.exists()) return@withContext SaveLoadResult.NotFound
+            runCatching { if (targetTemp.exists()) targetTemp.delete() }
+
+            val hasPrimary = targetPrimary.exists() && targetPrimary.length() > 0L
+            val hasBackup = targetBackup.exists() && targetBackup.length() > 0L
             if (!hasPrimary && !hasBackup) {
                 return@withContext SaveLoadResult.NotFound
             }
@@ -107,7 +152,7 @@ class SaveGameRepository(private val context: Context) {
             var primaryError: String? = null
             var primaryTooNew = false
             if (hasPrimary) {
-                val parsed = parseAndMigrateFile(primaryFile, doc)
+                val parsed = parseAndMigrateFile(targetPrimary, doc)
                 when (parsed) {
                     is ParsedAttempt.Success -> {
                         return@withContext SaveLoadResult.Loaded(parsed.state, parsed.migratedFrom)
@@ -120,33 +165,141 @@ class SaveGameRepository(private val context: Context) {
             }
 
             if (hasBackup && !primaryTooNew) {
-                val backupParsed = parseAndMigrateFile(backupFile, doc)
+                val backupParsed = parseAndMigrateFile(targetBackup, doc)
                 if (backupParsed is ParsedAttempt.Success) {
                     val reason = primaryError ?: "Save principal indisponível"
                     return@withContext SaveLoadResult.RecoveredFromBackup(
                         state = backupParsed.state,
-                        reason = "Backup restaurado automaticamente ($reason)."
+                        reason = "Backup do Slot $slot restaurado automaticamente ($reason)."
                     )
                 }
             }
 
             SaveLoadResult.CorruptedOrIncompatible(
-                reason = primaryError ?: "Arquivo de save corrompido ou incompleto.",
+                reason = primaryError ?: "Arquivo do Slot $slot corrompido ou incompleto.",
                 isVersionTooNew = primaryTooNew
             )
         }
+    }
+
+    suspend fun deleteSlot(slotIndex: Int): Boolean = withContext(Dispatchers.IO) {
+        ioMutex.withLock {
+            val slot = normalizeSlot(slotIndex)
+            val targetPrimary = slotPrimaryFile(slot)
+            val targetBackup = slotBackupFile(slot)
+            val targetTemp = slotTempFile(slot)
+            var deletedAny = false
+            if (targetPrimary.exists()) deletedAny = targetPrimary.delete() || deletedAny
+            if (targetBackup.exists()) deletedAny = targetBackup.delete() || deletedAny
+            if (targetTemp.exists()) targetTemp.delete()
+            deletedAny
+        }
+    }
+
+    /**
+     * Reads lightweight metadata headers from all 5 save slots (1..5) for the Settings UI.
+     */
+    suspend fun listSlotSummaries(doc: WorldMapDocument?): List<SaveSlotSummary> = withContext(Dispatchers.IO) {
+        ioMutex.withLock {
+            val geoById = doc?.countries?.associateBy { it.id }.orEmpty()
+            (1..SAVE_SLOT_COUNT).map { slot ->
+                inspectSlotSummaryLocked(slot, geoById)
+            }
+        }
+    }
+
+    private fun inspectSlotSummaryLocked(
+        slot: Int,
+        geoById: Map<String, com.example.geo.Country>
+    ): SaveSlotSummary {
+        val primary = slotPrimaryFile(slot)
+        val backup = slotBackupFile(slot)
+        val hasPrimary = primary.exists() && primary.length() > 0L
+        val hasBackup = backup.exists() && backup.length() > 0L
+        if (!hasPrimary && !hasBackup) {
+            return SaveSlotSummary(slotIndex = slot, isOccupied = false)
+        }
+
+        val candidates = listOfNotNull(
+            primary.takeIf { hasPrimary },
+            backup.takeIf { hasBackup }
+        )
+        for (file in candidates) {
+            val parsed = runCatching {
+                val envelope = verifyEnvelopeIntegrity(file.readText(Charsets.UTF_8))
+                val payload = envelope.getJSONObject("payload")
+                val year = payload.optInt("year", SimulationConfig.INITIAL_YEAR)
+                val month = payload.optInt("month", SimulationConfig.INITIAL_MONTH)
+                val day = payload.optInt("day", SimulationConfig.INITIAL_DAY)
+                val dateStr = if (SimCalendarDate.isValid(year, month, day)) {
+                    SimCalendarDate(year, month, day).formatPtBr()
+                } else {
+                    SimCalendarDate.INITIAL.formatPtBr()
+                }
+                val playerId = payload.optString("player_country_id", "")
+                    .takeIf { it.isNotBlank() && it != "null" }
+                val lastSaved = payload.optLong("last_saved_at_ms", file.lastModified())
+
+                var countryName: String? = playerId?.let { geoById[it]?.name }
+                val countryIso2: String? = playerId?.let { geoById[it]?.iso2?.takeIf { iso -> iso.isNotBlank() } ?: it }
+                var treasury: Double? = null
+                var gdp: Double? = null
+
+                if (playerId != null) {
+                    val countriesArr = payload.optJSONArray("countries")
+                    if (countriesArr != null) {
+                        for (i in 0 until countriesArr.length()) {
+                            val c = countriesArr.optJSONObject(i) ?: continue
+                            if (c.optString("id") == playerId) {
+                                if (countryName.isNullOrBlank()) {
+                                    countryName = c.optString("name", playerId)
+                                }
+                                val econ = c.optJSONObject("economy")
+                                if (econ != null) {
+                                    treasury = econ.optDouble("treasury", Double.NaN).takeIf { it.isFinite() }
+                                    gdp = econ.optDouble("gdp", Double.NaN).takeIf { it.isFinite() }
+                                }
+                                break
+                            }
+                        }
+                    }
+                }
+
+                SaveSlotSummary(
+                    slotIndex = slot,
+                    isOccupied = true,
+                    isCorrupted = false,
+                    countryId = playerId,
+                    countryName = countryName,
+                    countryIso2 = countryIso2,
+                    formattedDate = dateStr,
+                    treasuryMillions = treasury,
+                    gdpMillions = gdp,
+                    lastSavedAtEpochMs = lastSaved
+                )
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+
+        return SaveSlotSummary(
+            slotIndex = slot,
+            isOccupied = true,
+            isCorrupted = true,
+            lastSavedAtEpochMs = primary.lastModified().takeIf { it > 0L } ?: backup.lastModified()
+        )
     }
 
     /**
      * Explicit user-approved recovery: moves unreadable primary save to a timestamped
      * quarantine file instead of silently erasing it, so user data is never destroyed.
      */
-    suspend fun quarantineCorruptPrimary(): String? = withContext(Dispatchers.IO) {
+    suspend fun quarantineCorruptPrimary(slotIndex: Int = 1): String? = withContext(Dispatchers.IO) {
         ioMutex.withLock {
-            if (!primaryFile.exists()) return@withContext null
-            val quarantineName = "corrupted_${System.currentTimeMillis()}.json"
+            val targetPrimary = slotPrimaryFile(slotIndex)
+            if (!targetPrimary.exists()) return@withContext null
+            val quarantineName = "corrupted_slot${normalizeSlot(slotIndex)}_${System.currentTimeMillis()}.json"
             val quarantineFile = File(saveDir, quarantineName)
-            val moved = runCatching { primaryFile.renameTo(quarantineFile) }.getOrDefault(false)
+            val moved = runCatching { targetPrimary.renameTo(quarantineFile) }.getOrDefault(false)
             if (moved) quarantineName else null
         }
     }

@@ -236,9 +236,10 @@ object GeoJsonParser {
     }
 
     /**
-     * Groups all country polygon rings into a 4x2 spatial grid of merged Path objects
-     * based on each part's centroid so shared borders stay 100% intact with zero vertex
-     * simplification while cutting per-frame stroke draw calls from ~177 down to 1..8.
+     * Extracts ONLY inland international borders (segments shared with or adjacent to another
+     * country's boundary) into a 4x2 spatial grid of merged Path objects, excluding ocean
+     * coastlines/beaches so beaches blend seamlessly into turquoise shallow water without a
+     * dark outline. Active country selection still uses country.strokePath for full highlighting.
      */
     private fun buildSpatialBorderTiles(countries: List<Country>): List<BorderTile> {
         val cols = 4
@@ -246,24 +247,178 @@ object GeoJsonParser {
         val tileW = GeoMath.WORLD_W / cols
         val tileH = GeoMath.WORLD_H / rows
         val paths = Array(cols * rows) { Path() }
-        val bounds = Array(cols * rows) { floatArrayOf(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY) }
+        val bounds = Array(cols * rows) {
+            floatArrayOf(
+                Float.POSITIVE_INFINITY,
+                Float.POSITIVE_INFINITY,
+                Float.NEGATIVE_INFINITY,
+                Float.NEGATIVE_INFINITY
+            )
+        }
         val hasContent = BooleanArray(cols * rows)
 
-        for (country in countries) {
+        fun packVertex(x: Float, y: Float): Long {
+            val qx = (x * 4f + 0.5f).toInt().toLong() and 0xFFFFFFFFL
+            val qy = (y * 4f + 0.5f).toInt().toLong() and 0xFFFFFFFFL
+            return (qx shl 32) or qy
+        }
+
+        // Map undirected quantized segment -> first country index (-2 means shared by >= 2 countries)
+        val edgeOwner = HashMap<Long, Int>(16384)
+        fun edgeKey(a: Long, b: Long): Long {
+            val lo = if (a <= b) a else b
+            val hi = if (a <= b) b else a
+            return lo * 31L + hi * 1315423911L
+        }
+
+        for (cIdx in countries.indices) {
+            val rings = countries[cIdx].rings
+            for (rIdx in rings.indices) {
+                val ring = rings[rIdx]
+                val count = ring.size / 2
+                if (count < 3) continue
+                var prevV = packVertex(ring[(count - 1) * 2], ring[(count - 1) * 2 + 1])
+                for (i in 0 until count) {
+                    val curV = packVertex(ring[i * 2], ring[i * 2 + 1])
+                    if (curV != prevV) {
+                        val key = edgeKey(prevV, curV)
+                        val existing = edgeOwner[key]
+                        if (existing == null) {
+                            edgeOwner[key] = cIdx
+                        } else if (existing != cIdx) {
+                            edgeOwner[key] = -2
+                        }
+                    }
+                    prevV = curV
+                }
+            }
+        }
+
+        // Precompute neighbor candidates per country using slightly padded bounding boxes
+        val tolWorld = 1.65f
+        val tolSq = tolWorld * tolWorld
+        val neighborsByCountry = Array(countries.size) { cIdx ->
+            val a = countries[cIdx].bbox
+            val list = ArrayList<Int>(8)
+            for (oIdx in countries.indices) {
+                if (oIdx == cIdx) continue
+                val b = countries[oIdx].bbox
+                if (a.left - tolWorld <= b.right &&
+                    a.right + tolWorld >= b.left &&
+                    a.top - tolWorld <= b.bottom &&
+                    a.bottom + tolWorld >= b.top
+                ) {
+                    list.add(oIdx)
+                }
+            }
+            list
+        }
+
+        fun distPointToSegSq(px: Float, py: Float, x1: Float, y1: Float, x2: Float, y2: Float): Float {
+            val dx = x2 - x1
+            val dy = y2 - y1
+            val lenSq = dx * dx + dy * dy
+            if (lenSq <= 1e-6f) {
+                val ex = px - x1
+                val ey = py - y1
+                return ex * ex + ey * ey
+            }
+            val t = (((px - x1) * dx + (py - y1) * dy) / lenSq).coerceIn(0f, 1f)
+            val cx = x1 + t * dx
+            val cy = y1 + t * dy
+            val ex = px - cx
+            val ey = py - cy
+            return ex * ex + ey * ey
+        }
+
+        fun isNearNeighborBoundary(cIdx: Int, mx: Float, my: Float): Boolean {
+            val neighbors = neighborsByCountry[cIdx]
+            for (ni in neighbors.indices) {
+                val other = countries[neighbors[ni]]
+                for (part in other.parts) {
+                    val pb = part.bbox
+                    if (mx < pb.left - tolWorld || mx > pb.right + tolWorld ||
+                        my < pb.top - tolWorld || my > pb.bottom + tolWorld
+                    ) continue
+                    for (ri in part.ringIndices) {
+                        val ring = other.rings[ri]
+                        val count = ring.size / 2
+                        if (count < 3) continue
+                        var x1 = ring[(count - 1) * 2]
+                        var y1 = ring[(count - 1) * 2 + 1]
+                        for (i in 0 until count) {
+                            val x2 = ring[i * 2]
+                            val y2 = ring[i * 2 + 1]
+                            if (distPointToSegSq(mx, my, x1, y1, x2, y2) <= tolSq) {
+                                return true
+                            }
+                            x1 = x2
+                            y1 = y2
+                        }
+                    }
+                }
+            }
+            return false
+        }
+
+        val emittedExact = HashSet<Long>(8192)
+        for (cIdx in countries.indices) {
+            val country = countries[cIdx]
+            if (neighborsByCountry[cIdx].isEmpty()) continue
             for (part in country.parts) {
                 val col = (part.bbox.centerX / tileW).toInt().coerceIn(0, cols - 1)
                 val row = (part.bbox.centerY / tileH).toInt().coerceIn(0, rows - 1)
                 val idx = row * cols + col
                 val targetPath = paths[idx]
-                for (ringIndex in part.ringIndices) {
-                    appendRingToPath(targetPath, country.rings[ringIndex])
-                }
                 val b = bounds[idx]
-                if (part.bbox.left < b[0]) b[0] = part.bbox.left
-                if (part.bbox.top < b[1]) b[1] = part.bbox.top
-                if (part.bbox.right > b[2]) b[2] = part.bbox.right
-                if (part.bbox.bottom > b[3]) b[3] = part.bbox.bottom
-                hasContent[idx] = true
+
+                for (ringIndex in part.ringIndices) {
+                    val ring = country.rings[ringIndex]
+                    val count = ring.size / 2
+                    if (count < 3) continue
+
+                    var inRun = false
+                    var x1 = ring[(count - 1) * 2]
+                    var y1 = ring[(count - 1) * 2 + 1]
+                    var v1 = packVertex(x1, y1)
+                    for (i in 0 until count) {
+                        val x2 = ring[i * 2]
+                        val y2 = ring[i * 2 + 1]
+                        val v2 = packVertex(x2, y2)
+                        val key = edgeKey(v1, v2)
+                        val isExactShared = (v1 != v2) && (edgeOwner[key] == -2)
+                        val shouldEmit = if (isExactShared) {
+                            emittedExact.add(key)
+                        } else {
+                            val mx = (x1 + x2) * 0.5f
+                            val my = (y1 + y2) * 0.5f
+                            isNearNeighborBoundary(cIdx, mx, my)
+                        }
+
+                        if (shouldEmit) {
+                            if (!inRun) {
+                                targetPath.moveTo(x1, y1)
+                                inRun = true
+                            }
+                            targetPath.lineTo(x2, y2)
+                            if (x1 < b[0]) b[0] = x1
+                            if (y1 < b[1]) b[1] = y1
+                            if (x1 > b[2]) b[2] = x1
+                            if (y1 > b[3]) b[3] = y1
+                            if (x2 < b[0]) b[0] = x2
+                            if (y2 < b[1]) b[1] = y2
+                            if (x2 > b[2]) b[2] = x2
+                            if (y2 > b[3]) b[3] = y2
+                            hasContent[idx] = true
+                        } else {
+                            inRun = false
+                        }
+
+                        x1 = x2
+                        y1 = y2
+                        v1 = v2
+                    }
+                }
             }
         }
 

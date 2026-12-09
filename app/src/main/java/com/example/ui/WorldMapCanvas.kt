@@ -54,7 +54,7 @@ import com.example.geo.WorldMapDocument
 import com.example.geo.WorldRect
 import com.example.graphics.BakedWorldTextures
 import com.example.graphics.BaseMapTextures
-import com.example.graphics.CapitalSatelliteRepository
+import com.example.graphics.CapitalLandmarkRepository
 import com.example.graphics.MapShaders
 import com.example.graphics.RegionalTileManager
 import com.example.graphics.WorldTextureBaker
@@ -94,8 +94,8 @@ fun WorldMapCanvas(
     bakedTextures: BakedWorldTextures?,
     regionalTileManager: RegionalTileManager?,
     tileRevisionFlow: StateFlow<Int>,
-    capitalSatelliteRepository: CapitalSatelliteRepository? = null,
-    satelliteRevisionFlow: StateFlow<Int>? = null,
+    capitalLandmarkRepository: CapitalLandmarkRepository? = null,
+    landmarksLoadedFlow: StateFlow<Boolean>? = null,
     selectedCountryId: String?,
     qualityMode: QualityMode,
     displayRefreshHz: Float,
@@ -113,10 +113,10 @@ fun WorldMapCanvas(
     val density = LocalDensity.current.density
     val lifecycleOwner = LocalLifecycleOwner.current
     val tileRevision by tileRevisionFlow.collectAsStateWithLifecycle()
-    val satelliteRevision = if (satelliteRevisionFlow != null) {
-        satelliteRevisionFlow.collectAsStateWithLifecycle().value
+    val landmarksLoaded = if (landmarksLoadedFlow != null) {
+        landmarksLoadedFlow.collectAsStateWithLifecycle().value
     } else {
-        0
+        false
     }
 
     val latestOnTap by rememberUpdatedState(onMapTapped)
@@ -259,7 +259,7 @@ fun WorldMapCanvas(
     val bitmapDrawPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     }
-    val capitalSatellitePaint = remember {
+    val landmarkPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     }
     val fallbackOceanOverlayPaint = remember {
@@ -271,7 +271,11 @@ fun WorldMapCanvas(
     val shaderMatrix = remember { Matrix() }
     val worldDestRect = remember { RectF(0f, 0f, GeoMath.WORLD_W, GeoMath.WORLD_H) }
     val tileDestRect = remember { RectF() }
-    val capitalSatDestRect = remember { RectF() }
+    val landmarkDestRect = remember { RectF() }
+    val placedLandmarkX = remember { FloatArray(192) }
+    val placedLandmarkY = remember { FloatArray(192) }
+    val placedLandmarkR = remember { FloatArray(192) }
+    val drawnLandmarkIds = remember { HashSet<String>(48) }
     val selectedPillRect = remember { RectF() }
 
     val fillPaint = remember {
@@ -469,7 +473,7 @@ fun WorldMapCanvas(
         if (isCameraMoving) return@LaunchedEffect
         val baseFit = fitZoom(viewSize, doc)
         val zoomRel = camZoom / max(baseFit, 0.0001f)
-        if (zoomRel >= 1.15f) {
+        if (zoomRel >= RegionalTileManager.MIN_STREAM_ZOOM_REL) {
             val invZ = 1f / max(camZoom, 0.00001f)
             val halfW = (viewSize.width * 0.5f) * invZ
             val halfH = (viewSize.height * 0.5f) * invZ
@@ -661,32 +665,7 @@ fun WorldMapCanvas(
                 }
             }
 
-            // 1c) Biome-harmonized real satellite textures at each verified national capital (larger organic footprint, clipped to country land)
-            if (capitalSatelliteRepository != null && zoomRel >= 1.20f) {
-                val satAlpha = (((zoomRel - 1.20f) / 1.15f).coerceIn(0f, 1f) * 224f).roundToInt()
-                if (satAlpha > 6) {
-                    capitalSatellitePaint.alpha = satAlpha
-                    val countries = doc.countries
-                    for (i in countries.indices) {
-                        val country = countries[i]
-                        val cap = country.capitalCoord ?: continue
-                        if (!visibleWorld.contains(cap.worldX, cap.worldY) && !country.bbox.intersects(visibleWorld)) continue
-                        val satBmp = capitalSatelliteRepository.getLoadedCapitalSatellite(country.id) ?: continue
-                        if (satBmp.isRecycled) continue
-                        val halfSpan = cap.radiusWorld * 2.08f
-                        capitalSatDestRect.set(
-                            cap.worldX - halfSpan,
-                            cap.worldY - halfSpan,
-                            cap.worldX + halfSpan,
-                            cap.worldY + halfSpan
-                        )
-                        target.save()
-                        target.clipPath(country.fillPath)
-                        target.drawBitmap(satBmp, null, capitalSatDestRect, capitalSatellitePaint)
-                        target.restore()
-                    }
-                }
-            }
+            // (Capital satellite overlay removed — replaced by pre-generated 3D architectural miniatures in screen pass)
 
             // Fase 2: fronteiras e costa em vetor, sempre nítidas (1 dp de espessura, independente do zoom)
             vectorBorderPaint.strokeWidth = (1.0f * density) * invZoom
@@ -710,8 +689,89 @@ fun WorldMapCanvas(
                     }
                 }
             }
+
+            // 3) Pre-generated 3D miniature landmarks fixed physically in world-space terrain coordinates
+            //    (strictly anchored to ground scale — NEVER tracks/inflates with camera zoom)
+            drawnLandmarkIds.clear()
+            if (capitalLandmarkRepository != null) {
+                var placedCount = 0
+                val maxPlace = placedLandmarkX.size
+
+                fun tryDrawWorldLandmark(country: Country, isSel: Boolean) {
+                    if (placedCount >= maxPlace) return
+                    val cap = country.capitalCoord ?: return
+                    val minSpan = min(country.bbox.width, country.bbox.height)
+                    val worldSize = CapitalLandmarkRepository.computeLandmarkWorldSize(minSpan)
+                    val halfW = worldSize * 0.5f
+
+                    // Cull outside visible world bounds
+                    if (cap.worldX + halfW < visibleWorld.left ||
+                        cap.worldX - halfW > visibleWorld.right ||
+                        cap.worldY + worldSize * 0.25f < visibleWorld.top ||
+                        cap.worldY - worldSize > visibleWorld.bottom
+                    ) return
+
+                    // Purely physical screen projection of the fixed world-space footprint:
+                    // stays completely invisible at distant global views, then reveals smoothly
+                    // as the ground itself approaches legible scale.
+                    val projectedDp = (worldSize * camZoom) / max(density, 0.5f)
+                    val alphaF = ((projectedDp - 4.5f) / 6.5f).coerceIn(0f, 1f)
+                    if (alphaF <= 0.03f) return
+
+                    // Prevent twin-capital overlap in world coordinates (selected country always wins)
+                    if (!isSel) {
+                        for (j in 0 until placedCount) {
+                            val minWorldDist = (halfW + placedLandmarkR[j]) * 0.65f
+                            val ddx = cap.worldX - placedLandmarkX[j]
+                            val ddy = cap.worldY - placedLandmarkY[j]
+                            if (ddx * ddx + ddy * ddy < minWorldDist * minWorldDist) return
+                        }
+                    }
+
+                    val bmp = capitalLandmarkRepository.getLandmarkBitmap(country.id, cap.lon, cap.lat) ?: return
+                    if (bmp.isRecycled) return
+
+                    // Plant building base & soft NW->SE ground contact shadow directly on (cap.worldX, cap.worldY)
+                    val topY = cap.worldY - worldSize * 0.84f
+                    landmarkDestRect.set(
+                        cap.worldX - halfW,
+                        topY,
+                        cap.worldX + halfW,
+                        topY + worldSize
+                    )
+                    landmarkPaint.colorFilter = capitalLandmarkRepository.getLandmarkColorFilter(country.id)
+                    landmarkPaint.alpha = (alphaF * 255f).roundToInt().coerceIn(0, 255)
+                    target.drawBitmap(bmp, null, landmarkDestRect, landmarkPaint)
+
+                    placedLandmarkX[placedCount] = cap.worldX
+                    placedLandmarkY[placedCount] = cap.worldY
+                    placedLandmarkR[placedCount] = halfW
+                    placedCount++
+                    if (projectedDp >= 10.0f && alphaF >= 0.45f) {
+                        drawnLandmarkIds.add(country.id)
+                    }
+                }
+
+                // Draw selected country first so its landmark always takes priority in tight capital clusters
+                if (selectedCountryId != null) {
+                    val selCountry = doc.countries.firstOrNull { it.id == selectedCountryId }
+                    if (selCountry != null) {
+                        tryDrawWorldLandmark(selCountry, isSel = true)
+                    }
+                }
+                val countries = doc.countries
+                for (i in countries.indices) {
+                    val c = countries[i]
+                    if (c.id == selectedCountryId) continue
+                    val cap = c.capitalCoord ?: continue
+                    if (!visibleWorld.contains(cap.worldX, cap.worldY) && !c.bbox.intersects(visibleWorld)) continue
+                    tryDrawWorldLandmark(c, isSel = false)
+                }
+                landmarkPaint.colorFilter = null
+            }
         } else {
             // Brief startup fallback before baked terrain texture is ready
+            drawnLandmarkIds.clear()
             val countries = doc.countries
             for (i in countries.indices) {
                 val country = countries[i]
@@ -1121,11 +1181,11 @@ fun WorldMapCanvas(
         val baseFitZoom = fitZoom(IntSize(iw, ih), doc)
         val zoomRel = camZoom / max(baseFitZoom, 0.0001f)
 
-        // 2) Continents, Regional HD Tiles & Real Satellite Capital Overlays
+        // 2) Continents & Regional HD Tiles
         @Suppress("UNUSED_VARIABLE")
         val observedTileRev = tileRevision
         @Suppress("UNUSED_VARIABLE")
-        val observedSatRev = satelliteRevision
+        val observedLandmarks = landmarksLoaded
         drawIntoCanvas { canvas ->
             drawLandLayer(canvas.nativeCanvas, doc, w, h, zoomRel, visibleWorld)
         }
@@ -1173,7 +1233,7 @@ fun WorldMapCanvas(
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
 
-            // 4a) Discrete verified capital markers (hidden at global zoom; smooth fade-in on close zoom)
+            // 4a) Discrete verified capital markers & names (dots yield cleanly when world-anchored 3D structure is visible)
             val capTotal = labelEngine.capitalCount
             val caps = labelEngine.placedCapitals
             val capTextSize = ScreenSpaceLabelEngine.fixedCapitalLabelPx(density)
@@ -1182,18 +1242,21 @@ fun WorldMapCanvas(
                 val a255 = (cap.alpha * 255f).roundToInt().coerceIn(0, 255)
                 if (a255 <= 4) continue
 
-                val outerR = (if (cap.isSelectedCountry) 4.2f else 3.0f) * density
-                val coreR = (if (cap.isSelectedCountry) 1.8f else 1.3f) * density
+                val has3dLandmark = drawnLandmarkIds.contains(cap.countryId)
+                if (!has3dLandmark) {
+                    val outerR = (if (cap.isSelectedCountry) 4.2f else 3.0f) * density
+                    val coreR = (if (cap.isSelectedCountry) 1.8f else 1.3f) * density
 
-                capitalOuterPaint.color = ((a255 * 190 / 255) shl 24) or 0x00071722
-                native.drawCircle(cap.sx, cap.sy, outerR + 0.8f * density, capitalOuterPaint)
+                    capitalOuterPaint.color = ((a255 * 190 / 255) shl 24) or 0x00071722
+                    native.drawCircle(cap.sx, cap.sy, outerR + 0.8f * density, capitalOuterPaint)
 
-                capitalRingPaint.strokeWidth = (if (cap.isSelectedCountry) 1.25f else 0.95f) * density
-                capitalRingPaint.color = (a255 shl 24) or (if (cap.isSelectedCountry) 0x00F0C56E else 0x00DCE6DF)
-                native.drawCircle(cap.sx, cap.sy, outerR, capitalRingPaint)
+                    capitalRingPaint.strokeWidth = (if (cap.isSelectedCountry) 1.25f else 0.95f) * density
+                    capitalRingPaint.color = (a255 shl 24) or (if (cap.isSelectedCountry) 0x00F0C56E else 0x00DCE6DF)
+                    native.drawCircle(cap.sx, cap.sy, outerR, capitalRingPaint)
 
-                capitalCorePaint.color = (a255 shl 24) or (if (cap.isSelectedCountry) 0x00FFE8AA else 0x00F5F8F4)
-                native.drawCircle(cap.sx, cap.sy, coreR, capitalCorePaint)
+                    capitalCorePaint.color = (a255 shl 24) or (if (cap.isSelectedCountry) 0x00FFE8AA else 0x00F5F8F4)
+                    native.drawCircle(cap.sx, cap.sy, coreR, capitalCorePaint)
+                }
 
                 if (cap.showName) {
                     labelHaloPaint.textSize = capTextSize

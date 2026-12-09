@@ -39,12 +39,10 @@ import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LocationCity
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -69,7 +67,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.cache.CacheDiagnostics
 import com.example.geo.Country
 import com.example.geo.CountryReliefProfile
 import com.example.geo.GeoMath
@@ -78,10 +75,10 @@ import com.example.simulation.GameState
 import com.example.simulation.PresidentialDecisionFeedback
 import com.example.simulation.PresidentialDecisionRequest
 import com.example.simulation.SaveRecoveryNotice
+import com.example.simulation.SaveSlotSummary
 import com.example.simulation.SimSpeed
 import com.example.ui.theme.OrbeColors
 import kotlinx.coroutines.flow.StateFlow
-import java.util.Locale
 
 enum class CountryCardTab {
     GENERAL,
@@ -94,12 +91,17 @@ enum class CountryCardTab {
 }
 
 /**
- * Minimalist translucent HUD for ORBE (no country search bar):
- * - Top-Left: sleek floating ORBE · Mundo pill + subtle background loading chip
- * - Top-Center: floating SimulationClockBar (Play/Pause · Date · Normal | 2x)
- * - Top-Right: discreet circular diagnostics/quality trigger (collapsed by default)
- * - Bottom-Left: isolated geo coordinates pill + floating circular zoom buttons (+ / −)
- * - Bottom-Right: compact 3-tab country card (Geral | Economia | Relevo)
+ * Floating dark naval-glass & brushed-gold tactical HUD for ORBE:
+ * - Fresh launch / New Game (playerCountryId == null): Mandatory 2-step Nation Selection overlay
+ *   while keeping the interactive world map 100% live and top-right Settings accessible.
+ * - Active Campaign (playerCountryId != null):
+ *   - Top-Left: ORBE · Mundo reset pill + active nation quick-command badge
+ *   - Top-Center: SimulationClockBar + non-blocking recovery & decision feedback pills
+ *   - Top-Right: Discreet circular Settings trigger (5 Save Slots + Graphics & System)
+ *   - Bottom-Center: 5-button floating tactical command dock (Governo, Recursos, Segurança,
+ *     Finanças, Defesa Nacional) with fluid animated command drawers
+ *   - Bottom-Left (above dock): Geo coordinates & circular zoom controls (+ / −)
+ *   - Bottom-Right (above dock): Selected nation dossier card when tapping countries on the map
  */
 @Composable
 fun MapHudOverlay(
@@ -109,6 +111,7 @@ fun MapHudOverlay(
     gameStateFlow: StateFlow<GameState>,
     autosaveBadgeFlow: StateFlow<AutosaveBadgeState>,
     saveRecoveryNoticeFlow: StateFlow<SaveRecoveryNotice?>,
+    saveSlotsFlow: StateFlow<List<SaveSlotSummary>>,
     decisionFeedbackFlow: StateFlow<PresidentialDecisionFeedback?>,
     reliefAtlasRevisionFlow: StateFlow<Int>,
     getReliefProfile: (String) -> CountryReliefProfile?,
@@ -116,9 +119,20 @@ fun MapHudOverlay(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onCloseCard: () -> Unit,
+    onSelectHudModule: (HudCommandModule?) -> Unit,
+    onOpenSettings: (SettingsSheetTab) -> Unit,
+    onCloseSettings: () -> Unit,
+    onSelectSettingsTab: (SettingsSheetTab) -> Unit,
+    onSaveToSlot: (Int) -> Unit,
+    onLoadFromSlot: (Int) -> Unit,
+    onStartNewGameInSlot: (Int) -> Unit,
+    onDeleteSaveSlot: (Int) -> Unit,
+    onOnboardingSearchChanged: (String) -> Unit,
+    onOnboardingPickCountry: (String) -> Unit,
+    onOnboardingBackToPick: () -> Unit,
+    onOnboardingConfirmAssume: (String) -> Unit,
     onQualityModeSelected: (QualityMode) -> Unit,
     onRebuildCache: () -> Unit,
-    onDiagnosticsOpened: () -> Unit,
     onTogglePause: () -> Unit,
     onSetSpeed: (SimSpeed) -> Unit,
     onAssumeGovernment: (String) -> Unit,
@@ -131,11 +145,19 @@ fun MapHudOverlay(
     onStartFreshPreservingCorruptSave: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var diagnosticsExpanded by remember { mutableStateOf(false) }
+    val gameState by gameStateFlow.collectAsStateWithLifecycle()
+    val saveSlots by saveSlotsFlow.collectAsStateWithLifecycle()
+    val isOnboardingActive = gameState.playerCountryId == null && uiState.startupState.isReady
+    val hasOtherOccupiedSlots = remember(saveSlots) {
+        saveSlots.any { it.isOccupied && !it.isCorrupted }
+    }
 
-    BackHandler(enabled = uiState.selectedCountry != null || diagnosticsExpanded) {
+    BackHandler(
+        enabled = uiState.isSettingsOpen || uiState.activeHudModule != null || uiState.selectedCountry != null
+    ) {
         when {
-            diagnosticsExpanded -> diagnosticsExpanded = false
+            uiState.isSettingsOpen -> onCloseSettings()
+            uiState.activeHudModule != null -> onSelectHudModule(null)
             uiState.selectedCountry != null -> onCloseCard()
         }
     }
@@ -146,7 +168,7 @@ fun MapHudOverlay(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        // TOP-LEFT: Minimalist floating ORBE · Mundo pill (no search bar clutter)
+        // TOP-LEFT: Floating ORBE · Mundo pill + active player nation quick pill + subtle status chips
         Column(
             modifier = Modifier.align(Alignment.TopStart),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -195,11 +217,13 @@ fun MapHudOverlay(
                 }
             }
 
-            PlayerQuickGovernmentSlot(
-                gameStateFlow = gameStateFlow,
-                document = uiState.document,
-                onClick = onOpenPlayerGovernment
-            )
+            if (!isOnboardingActive) {
+                PlayerQuickGovernmentSlot(
+                    gameStateFlow = gameStateFlow,
+                    document = uiState.document,
+                    onClick = onOpenPlayerGovernment
+                )
+            }
 
             AnimatedVisibility(
                 visible = uiState.isLoadingFullMap,
@@ -261,18 +285,22 @@ fun MapHudOverlay(
             }
         }
 
-        // TOP-CENTER: Floating sleek clock pill (Normal | 2x) + optional save recovery / decision feedback
+        // TOP-CENTER: Simulation Clock (when playing) + Save Recovery / Decision Feedback notifications
         Column(
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = if (isOnboardingActive) 56.dp else 0.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            SimulationClockBar(
-                gameStateFlow = gameStateFlow,
-                autosaveBadgeFlow = autosaveBadgeFlow,
-                onTogglePause = onTogglePause,
-                onSetSpeed = onSetSpeed
-            )
+            if (!isOnboardingActive && gameState.playerCountryId != null) {
+                SimulationClockBar(
+                    gameStateFlow = gameStateFlow,
+                    autosaveBadgeFlow = autosaveBadgeFlow,
+                    onTogglePause = onTogglePause,
+                    onSetSpeed = onSetSpeed
+                )
+            }
             SaveRecoveryBanner(
                 noticeFlow = saveRecoveryNoticeFlow,
                 onDismiss = onDismissSaveNotice,
@@ -284,90 +312,146 @@ fun MapHudOverlay(
             )
         }
 
-        // TOP-RIGHT: Discreet circular diagnostics/quality button (expands on tap)
-        DiagnosticsControl(
-            telemetryFlow = telemetryFlow,
-            qualityMode = uiState.qualityMode,
-            cacheDiagnostics = uiState.cacheDiagnostics,
-            expanded = diagnosticsExpanded,
-            onToggleExpanded = {
-                val next = !diagnosticsExpanded
-                diagnosticsExpanded = next
-                if (next) onDiagnosticsOpened()
-            },
-            onQualityModeSelected = onQualityModeSelected,
-            onRebuildCache = onRebuildCache,
+        // TOP-RIGHT: Discreet circular Settings button (Saves 5 slots + Graphics/System)
+        SettingsCornerButton(
+            isOpen = uiState.isSettingsOpen,
+            onClick = { onOpenSettings(SettingsSheetTab.SAVES) },
             modifier = Modifier.align(Alignment.TopEnd)
         )
 
-        // BOTTOM-LEFT: Isolated Geo Coordinates + floating circular Zoom controls (+ / −)
-        Column(
-            modifier = Modifier.align(Alignment.BottomStart),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            GeoCoordsPill(geoFlow = geoFlow)
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ZoomControlButton(
-                    icon = Icons.Filled.Add,
-                    contentDescription = stringResource(R.string.action_zoom_in),
-                    onClick = onZoomIn,
-                    testTag = "zoom_in_button"
-                )
-                ZoomControlButton(
-                    icon = Icons.Filled.Remove,
-                    contentDescription = stringResource(R.string.action_zoom_out),
-                    onClick = onZoomOut,
-                    testTag = "zoom_out_button"
-                )
-            }
-        }
-
-        // BOTTOM-RIGHT: Selected Country Info Card (Geral | Economia | Governo | Sociedade | Relevo)
-        AnimatedVisibility(
-            visible = uiState.selectedCountry != null,
-            enter = fadeIn() + slideInVertically { it / 2 },
-            exit = fadeOut() + slideOutVertically { it / 2 },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .widthIn(min = 280.dp, max = 400.dp)
-        ) {
-            uiState.selectedCountry?.let { country ->
-                CountryInfoCard(
-                    country = country,
-                    gameStateFlow = gameStateFlow,
-                    reliefAtlasRevisionFlow = reliefAtlasRevisionFlow,
-                    openGovernmentTabToken = uiState.openGovernmentTabToken,
-                    getReliefProfile = getReliefProfile,
-                    onAssumeGovernment = { onAssumeGovernment(country.id) },
-                    onSelectCountry = onSelectCountry,
-                    onExecutePresidentialDecision = onExecutePresidentialDecision,
-                    onSetPlayerTaxRate = onSetPlayerTaxRate,
-                    onClose = onCloseCard
-                )
-            }
-        }
-
-        // BOTTOM CENTER HINT (ultra-subtle, visible only when card is closed)
-        AnimatedVisibility(
-            visible = uiState.selectedCountry == null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = OrbeColors.PanelSurfaceSubtle.copy(alpha = 0.55f)
+        if (isOnboardingActive) {
+            // MANDATORY 2-STEP NATION SELECTION FLOW (Full bottom HUD remains hidden until nation assumed)
+            NationOnboardingOverlay(
+                document = uiState.document,
+                gameState = gameState,
+                candidateCountry = uiState.onboardingCandidateCountry,
+                activeSaveSlot = uiState.activeSaveSlot,
+                hasOtherOccupiedSlots = hasOtherOccupiedSlots,
+                searchQuery = uiState.searchQuery,
+                searchResults = uiState.searchResults,
+                onSearchQueryChanged = onOnboardingSearchChanged,
+                onPickCountry = onOnboardingPickCountry,
+                onBackToPick = onOnboardingBackToPick,
+                onConfirmAssume = onOnboardingConfirmAssume,
+                onOpenLoadSaves = { onOpenSettings(SettingsSheetTab.SAVES) }
+            )
+        } else if (gameState.playerCountryId != null) {
+            // BOTTOM-LEFT (above bottom dock): Geo Coordinates + floating circular Zoom controls (+ / −)
+            AnimatedVisibility(
+                visible = uiState.activeHudModule == null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(bottom = 76.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.map_hint),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                    color = OrbeColors.TextSecondary.copy(alpha = 0.85f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GeoCoordsPill(geoFlow = geoFlow)
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ZoomControlButton(
+                            icon = Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.action_zoom_in),
+                            onClick = onZoomIn,
+                            testTag = "zoom_in_button"
+                        )
+                        ZoomControlButton(
+                            icon = Icons.Filled.Remove,
+                            contentDescription = stringResource(R.string.action_zoom_out),
+                            onClick = onZoomOut,
+                            testTag = "zoom_out_button"
+                        )
+                    }
+                }
             }
+
+            // BOTTOM-RIGHT (above bottom dock): Selected Country Info Card when inspecting countries on the map
+            AnimatedVisibility(
+                visible = uiState.selectedCountry != null && uiState.activeHudModule == null,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 76.dp)
+                    .widthIn(min = 280.dp, max = 400.dp)
+            ) {
+                uiState.selectedCountry?.let { country ->
+                    CountryInfoCard(
+                        country = country,
+                        gameStateFlow = gameStateFlow,
+                        reliefAtlasRevisionFlow = reliefAtlasRevisionFlow,
+                        openGovernmentTabToken = uiState.openGovernmentTabToken,
+                        getReliefProfile = getReliefProfile,
+                        onAssumeGovernment = { onAssumeGovernment(country.id) },
+                        onSelectCountry = onSelectCountry,
+                        onExecutePresidentialDecision = onExecutePresidentialDecision,
+                        onSetPlayerTaxRate = onSetPlayerTaxRate,
+                        onClose = onCloseCard
+                    )
+                }
+            }
+
+            // BOTTOM-CENTER: 5-Button Floating Tactical Command Dock + Animated Command Drawers
+            TacticalBottomHudDock(
+                gameState = gameState,
+                activeModule = uiState.activeHudModule,
+                onSelectModule = onSelectHudModule,
+                onSelectCountryOnMap = onSelectCountry,
+                onExecutePresidentialDecision = onExecutePresidentialDecision,
+                onSetPlayerTaxRate = onSetPlayerTaxRate,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+    }
+
+    if (uiState.isSettingsOpen) {
+        SettingsAndSavesDialog(
+            activeTab = uiState.settingsTab,
+            activeSaveSlot = uiState.activeSaveSlot,
+            hasActivePlayerCountry = gameState.playerCountryId != null,
+            qualityMode = uiState.qualityMode,
+            cacheDiagnostics = uiState.cacheDiagnostics,
+            telemetryFlow = telemetryFlow,
+            saveSlotsFlow = saveSlotsFlow,
+            onSelectTab = onSelectSettingsTab,
+            onSaveToSlot = onSaveToSlot,
+            onLoadFromSlot = onLoadFromSlot,
+            onStartNewGameInSlot = onStartNewGameInSlot,
+            onDeleteSaveSlot = onDeleteSaveSlot,
+            onQualityModeSelected = onQualityModeSelected,
+            onRebuildCache = onRebuildCache,
+            onDismiss = onCloseSettings
+        )
+    }
+}
+
+@Composable
+private fun SettingsCornerButton(
+    isOpen: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (isOpen) OrbeColors.PanelSurface else OrbeColors.PanelSurfaceSubtle,
+        border = BorderStroke(
+            1.dp,
+            if (isOpen) OrbeColors.AccentGold.copy(alpha = 0.85f)
+            else OrbeColors.PanelBorder.copy(alpha = 0.72f)
+        ),
+        shadowElevation = if (isOpen) 8.dp else 4.dp,
+        modifier = modifier
+            .size(48.dp)
+            .testTag("settings_button")
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Outlined.Settings,
+                contentDescription = stringResource(R.string.cd_open_settings),
+                tint = if (isOpen) OrbeColors.AccentGold else OrbeColors.TextMeta,
+                modifier = Modifier.size(21.dp)
+            )
         }
     }
 }
@@ -438,251 +522,6 @@ private fun GeoCoordsPill(geoFlow: StateFlow<GeoReadout>) {
                 .padding(horizontal = 10.dp, vertical = 5.dp)
                 .testTag("geo_coords_label")
         )
-    }
-}
-
-@Composable
-private fun DiagnosticsControl(
-    telemetryFlow: StateFlow<PerformanceTelemetry>,
-    qualityMode: QualityMode,
-    cacheDiagnostics: CacheDiagnostics,
-    expanded: Boolean,
-    onToggleExpanded: () -> Unit,
-    onQualityModeSelected: (QualityMode) -> Unit,
-    onRebuildCache: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Surface(
-            onClick = onToggleExpanded,
-            shape = CircleShape,
-            color = if (expanded) OrbeColors.PanelSurface else OrbeColors.PanelSurfaceSubtle,
-            border = BorderStroke(
-                1.dp,
-                if (expanded) OrbeColors.AccentGold.copy(alpha = 0.78f)
-                else OrbeColors.PanelBorder.copy(alpha = 0.72f)
-            ),
-            shadowElevation = if (expanded) 6.dp else 4.dp,
-            modifier = Modifier
-                .size(48.dp)
-                .testTag("fps_telemetry_pill")
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Outlined.Speed,
-                    contentDescription = stringResource(R.string.cd_toggle_fps),
-                    tint = if (expanded) OrbeColors.AccentGold else OrbeColors.TextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-
-        AnimatedVisibility(
-            visible = expanded,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
-        ) {
-            ExpandedDiagnosticsCard(
-                telemetryFlow = telemetryFlow,
-                qualityMode = qualityMode,
-                cacheDiagnostics = cacheDiagnostics,
-                onQualityModeSelected = onQualityModeSelected,
-                onRebuildCache = onRebuildCache
-            )
-        }
-    }
-}
-
-@Composable
-private fun ExpandedDiagnosticsCard(
-    telemetryFlow: StateFlow<PerformanceTelemetry>,
-    qualityMode: QualityMode,
-    cacheDiagnostics: CacheDiagnostics,
-    onQualityModeSelected: (QualityMode) -> Unit,
-    onRebuildCache: () -> Unit
-) {
-    val telemetry by telemetryFlow.collectAsStateWithLifecycle()
-    val ratio = telemetry.fps.toFloat() / telemetry.refreshHz.coerceAtLeast(60).toFloat()
-    val dotColor = when {
-        ratio >= 0.88f -> OrbeColors.AccentEmerald
-        ratio >= 0.60f -> OrbeColors.AccentGold
-        else -> Color(0xFFE57373)
-    }
-    val activeProfileTag = when (telemetry.activeQualityLevel) {
-        3 -> stringResource(R.string.quality_ultra)
-        2 -> stringResource(R.string.quality_high)
-        1 -> stringResource(R.string.quality_medium)
-        else -> stringResource(R.string.quality_low)
-    }
-    val msText = String.format(Locale.US, "%.1f ms", telemetry.frameMs).replace(".", ",")
-    val cacheMb = String.format(Locale.US, "%.1f MB", cacheDiagnostics.diskBytes / (1024f * 1024f)).replace(".", ",")
-    val cacheStateLabel = stringResource(
-        if (cacheDiagnostics.isWarmHit) R.string.cache_status_warm else R.string.cache_status_cold
-    )
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = OrbeColors.PanelSurface,
-        border = BorderStroke(1.dp, OrbeColors.PanelBorder),
-        shadowElevation = 8.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = Alignment.End
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                )
-                Text(
-                    text = "${telemetry.fps} FPS",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = OrbeColors.TextPrimary
-                )
-                Text(
-                    text = "· $msText · ${telemetry.refreshHz}Hz · $activeProfileTag",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = OrbeColors.TextSecondary
-                )
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                QualityChip(
-                    label = stringResource(R.string.quality_low),
-                    selected = qualityMode == QualityMode.LOW,
-                    onClick = { onQualityModeSelected(QualityMode.LOW) },
-                    testTag = "quality_mode_low"
-                )
-                QualityChip(
-                    label = stringResource(R.string.quality_medium),
-                    selected = qualityMode == QualityMode.MEDIUM,
-                    onClick = { onQualityModeSelected(QualityMode.MEDIUM) },
-                    testTag = "quality_mode_medium"
-                )
-                QualityChip(
-                    label = stringResource(R.string.quality_high),
-                    selected = qualityMode == QualityMode.HIGH,
-                    onClick = { onQualityModeSelected(QualityMode.HIGH) },
-                    testTag = "quality_mode_high"
-                )
-                QualityChip(
-                    label = stringResource(R.string.quality_ultra),
-                    selected = qualityMode == QualityMode.ULTRA,
-                    onClick = { onQualityModeSelected(QualityMode.ULTRA) },
-                    testTag = "quality_mode_ultra"
-                )
-            }
-
-            if (cacheDiagnostics.activeTextureResolution.isNotEmpty() || cacheDiagnostics.totalCountries > 0) {
-                val resPart = cacheDiagnostics.activeTextureResolution.ifEmpty { "—" }
-                val sdfPart = if (cacheDiagnostics.coastSdfWidth > 0) " · SDF ${cacheDiagnostics.coastSdfWidth}" else ""
-                val countriesPart = if (cacheDiagnostics.totalCountries > 0) {
-                    " · ${cacheDiagnostics.validatedCountries}/${cacheDiagnostics.totalCountries} países"
-                } else {
-                    ""
-                }
-                val satPart = if (cacheDiagnostics.cachedSatelliteCapitals > 0) {
-                    " · Satélite ${cacheDiagnostics.cachedSatelliteCapitals}"
-                } else {
-                    ""
-                }
-                val fallbackPart = if (cacheDiagnostics.fallbackActive) " · fallback" else ""
-                Text(
-                    text = "Textura $resPart$sdfPart$countriesPart$satPart$fallbackPart",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                    color = if (cacheDiagnostics.fallbackActive) OrbeColors.AccentGold else OrbeColors.TextSecondary
-                )
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.width(248.dp),
-                color = OrbeColors.PanelBorder.copy(alpha = 0.45f)
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "$cacheStateLabel · $cacheMb · HD ${cacheDiagnostics.ramTilesLoaded}/${cacheDiagnostics.ramTilesMax}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = OrbeColors.TextSecondary
-                )
-                Surface(
-                    onClick = onRebuildCache,
-                    shape = RoundedCornerShape(10.dp),
-                    color = OrbeColors.InputSurface,
-                    border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.7f)),
-                    modifier = Modifier
-                        .heightIn(min = 34.dp)
-                        .testTag("rebuild_cache_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = stringResource(R.string.action_rebuild_cache),
-                            tint = OrbeColors.AccentGold,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.action_rebuild_cache),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = OrbeColors.TextPrimary
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QualityChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) OrbeColors.AccentGold.copy(alpha = 0.22f) else OrbeColors.InputSurface,
-        border = BorderStroke(
-            1.dp,
-            if (selected) OrbeColors.AccentGold else OrbeColors.PanelBorder.copy(alpha = 0.65f)
-        ),
-        modifier = Modifier
-            .heightIn(min = 38.dp)
-            .testTag(testTag)
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                color = if (selected) OrbeColors.AccentGold else OrbeColors.TextPrimary
-            )
-        }
     }
 }
 

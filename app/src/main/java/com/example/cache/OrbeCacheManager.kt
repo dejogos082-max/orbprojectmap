@@ -52,7 +52,7 @@ data class CacheDiagnostics(
     val fallbackActive: Boolean = false,
     val fallbackReason: String? = null,
     val coastSdfWidth: Int = 0,
-    val cachedSatelliteCapitals: Int = 0
+    val loadedLandmarks: Int = 0
 )
 
 /**
@@ -80,7 +80,7 @@ class OrbeCacheManager(
 
     companion object {
         private const val TAG = "OrbeCacheManager"
-        const val CURRENT_SCHEMA_VERSION = 10
+        const val CURRENT_SCHEMA_VERSION = 11
         private const val MAGIC = 0x4F524242 // "ORBB"
         private const val FORMAT_VERSION: Short = 1
         private const val CONFIG_RGB_565: Short = 0

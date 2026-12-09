@@ -12,19 +12,15 @@ import com.example.geo.GeoJsonParser
 import com.example.geo.WorldRect
 import com.example.graphics.AssetLoadProgress
 import com.example.graphics.AssetLoadStage
-import com.example.graphics.CapitalSatelliteRepository
+import com.example.graphics.CapitalLandmarkId
+import com.example.graphics.CapitalLandmarkRepository
 import com.example.graphics.MapAssetCoordinator
 import com.example.graphics.WorldTextureBaker
 import com.example.ui.MapUiState
 import com.example.ui.QualityMode
 import com.example.ui.ScreenSpaceLabelEngine
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
-import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -82,7 +78,7 @@ class OrbeMapHdAndLoadingTest {
         assertEquals(3840, ultraConstrainedW)
         assertEquals(2000, ultraConstrainedH)
         assertTrue("Resolution strictly increases from Low -> Medium -> High -> Ultra", lowW < medW && medW < highW && highW < ultraW)
-        assertTrue("Cache schema bumped to >= 10", OrbeCacheManager.CURRENT_SCHEMA_VERSION >= 10)
+        assertTrue("Cache schema bumped to >= 11", OrbeCacheManager.CURRENT_SCHEMA_VERSION >= 11)
     }
 
     @Test
@@ -519,107 +515,189 @@ class OrbeMapHdAndLoadingTest {
     }
 
     @Test
-    fun `capital satellite repository maps WGS84 to Mercator tiles masks organically caches offline and degrades safely`() = runBlocking {
-        // 1) Deterministic Web Mercator slippy-map tile coordinate check (z = 12, n = 4096)
-        val brasiliaTile = CapitalSatelliteRepository.latLonToMercatorTile(lonDeg = -47.8825f, latDeg = -15.7942f, zoom = 12)
-        assertEquals(12, brasiliaTile.zoom)
-        assertEquals(1503, brasiliaTile.x)
-        assertEquals(2230, brasiliaTile.y)
-        assertEquals(
-            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/12/2230/1503",
-            CapitalSatelliteRepository.buildEsriWorldImageryUrl(brasiliaTile)
-        )
+    fun `pre-generated 3D capital landmarks slice cleanly enforce Alvorada exclusivity and stay anchored in world space`() = runBlocking {
+        // Seed a dummy legacy satellite cache folder to verify automatic cleanup
+        val legacySatDir = File(File(context.cacheDir, "orbe_cache"), "capitals")
+        legacySatDir.mkdirs()
+        File(legacySatDir, "BRA_z12_v2.png").writeBytes(byteArrayOf(1, 2, 3, 4))
+        assertTrue(legacySatDir.exists())
 
-        val tokyoTile = CapitalSatelliteRepository.latLonToMercatorTile(lonDeg = 139.6917f, latDeg = 35.6895f, zoom = 12)
-        assertEquals(3637, tokyoTile.x)
-        assertEquals(1612, tokyoTile.y)
+        val repo = CapitalLandmarkRepository(context)
+        val loadedCount = repo.ensureLoaded()
+        assertEquals("All 71 active pre-generated 3D miniature landmark textures must decode", 71, loadedCount)
+        assertEquals(71, repo.loadedCount())
+        assertTrue(repo.isLoaded.value)
+        assertFalse("Legacy capital satellite disk cache must be purged automatically", legacySatDir.exists())
 
-        // 2) Organic biome-harmonized satellite mask: 256x256, opaque core, transparent outer corners, biome color match
-        val rawSat = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
-        rawSat.eraseColor(Color.rgb(168, 154, 132))
-        val amazonGreenBiome = WorldTextureBaker.sampleCapitalBiomeRgb(-60.0f, -3.1f)
-        val arabianDesertBiome = WorldTextureBaker.sampleCapitalBiomeRgb(46.67f, 24.71f)
-        val maskedLush = CapitalSatelliteRepository.applyOrganicSatelliteMask(
-            src = rawSat,
-            seedHash = "BRA".hashCode(),
-            biomeRgb = amazonGreenBiome,
-            latDeg = -15.79f
-        )
-        val maskedArid = CapitalSatelliteRepository.applyOrganicSatelliteMask(
-            src = rawSat,
-            seedHash = "SAU".hashCode(),
-            biomeRgb = arabianDesertBiome,
-            latDeg = 24.71f
-        )
-        assertEquals(256, CapitalSatelliteRepository.MASKED_PATCH_SIZE)
-        assertEquals(CapitalSatelliteRepository.MASKED_PATCH_SIZE, maskedLush.width)
-        assertEquals(CapitalSatelliteRepository.MASKED_PATCH_SIZE, maskedLush.height)
-        val centerPxLush = maskedLush.getPixel(maskedLush.width / 2, maskedLush.height / 2)
-        val centerPxArid = maskedArid.getPixel(maskedArid.width / 2, maskedArid.height / 2)
-        val centerAlpha = Color.alpha(centerPxLush)
-        val cornerAlpha = Color.alpha(maskedLush.getPixel(0, 0))
-        val cornerBRAlpha = Color.alpha(maskedLush.getPixel(maskedLush.width - 1, maskedLush.height - 1))
-        val outerRingAlpha = Color.alpha(maskedLush.getPixel(maskedLush.width / 2, 16))
-        assertTrue("Satellite city core must be richly visible ($centerAlpha)", centerAlpha >= 215)
-        assertTrue("Outer sprawl ring must dissolve softly below core ($outerRingAlpha < $centerAlpha)", outerRingAlpha < centerAlpha / 2)
-        assertEquals("Top-left corner must be fully transparent (no square seam)", 0, cornerAlpha)
-        assertEquals("Bottom-right corner must be fully transparent (no square seam)", 0, cornerBRAlpha)
-        assertTrue(
-            "Arid capital harmonization must be noticeably warmer/sandier than lush tropical capital",
-            Color.red(centerPxArid) > Color.red(centerPxLush) + 25
-        )
-        maskedLush.recycle()
-        maskedArid.recycle()
+        // 1) Verify every single one of the 71 sliced sprites has transparent corners and an opaque architectural core
+        for (id in CapitalLandmarkId.entries) {
+            val bmp = repo.getLandmarkBitmap(id)
+            assertNotNull("Sprite for $id must be loaded", bmp)
+            assertEquals(CapitalLandmarkRepository.SPRITE_SIZE_PX, bmp!!.width)
+            assertEquals(CapitalLandmarkRepository.SPRITE_SIZE_PX, bmp.height)
+            assertEquals("Top-left corner of $id must be fully transparent", 0, Color.alpha(bmp.getPixel(0, 0)))
+            assertEquals("Top-right corner of $id must be fully transparent", 0, Color.alpha(bmp.getPixel(bmp.width - 1, 0)))
+            assertEquals("Bottom-left corner of $id must be fully transparent", 0, Color.alpha(bmp.getPixel(0, bmp.height - 1)))
+            assertEquals("Bottom-right corner of $id must be fully transparent", 0, Color.alpha(bmp.getPixel(bmp.width - 1, bmp.height - 1)))
 
-        // Encode synthetic PNG payload for injected fetcher
-        val pngBytes = ByteArrayOutputStream().use { baos ->
-            rawSat.compress(Bitmap.CompressFormat.PNG, 100, baos)
-            baos.toByteArray()
-        }
-        rawSat.recycle()
-
-        val doc = GeoJsonParser.parseNaturalEarthGeoJson(FallbackWorldData.buildGeoJsonString(), isFullDataset = false)
-        val braCap = doc.countries.first { it.id == "BRA" }.capitalCoord!!
-        val jpnCap = doc.countries.first { it.id == "JPN" }.capitalCoord!!
-
-        val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        try {
-            var fetchCalls = 0
-            val onlineRepo = CapitalSatelliteRepository(
-                context = context,
-                scope = repoScope,
-                tileFetcher = { _, _, _ ->
-                    fetchCalls++
-                    pngBytes
+            var opaquePixels = 0
+            for (y in 0 until bmp.height step 2) {
+                for (x in 0 until bmp.width step 2) {
+                    if (Color.alpha(bmp.getPixel(x, y)) >= 220) opaquePixels++
                 }
-            )
-
-            // Cold fetch -> masks, stores in RAM + private offline disk cache
-            val fetched = onlineRepo.loadOrFetchCapital(braCap)
-            assertNotNull("Online capital satellite fetch must succeed", fetched)
-            assertEquals(1, fetchCalls)
-            assertEquals(1, onlineRepo.cachedDiskCapitalCount())
-            assertNotNull("Sync draw lookup must immediately return RAM-cached bitmap", onlineRepo.getLoadedCapitalSatellite("BRA"))
-
-            // Evict RAM + instantiate strictly offline repo (fetcher returns null) -> must reload seamlessly from disk!
-            onlineRepo.clearRamCache()
-            assertNull(onlineRepo.getLoadedCapitalSatellite("BRA"))
-
-            val offlineRepo = CapitalSatelliteRepository(
-                context = context,
-                scope = repoScope,
-                tileFetcher = { _, _, _ -> null }
-            )
-            val fromDisk = offlineRepo.loadOrFetchCapital(braCap)
-            assertNotNull("Cached capital satellite must reload offline from disk", fromDisk)
-            assertEquals(0, Color.alpha(fromDisk!!.getPixel(0, 0)))
-
-            // Uncached capital while offline -> returns null cleanly without throwing so local HD urban fabric stays visible
-            val offlineUncached = offlineRepo.loadOrFetchCapital(jpnCap)
-            assertNull("Uncached capital while offline must return null gracefully", offlineUncached)
-        } finally {
-            repoScope.cancel()
+            }
+            assertTrue("Sprite $id must contain substantial opaque 3D building geometry ($opaquePixels px)", opaquePixels >= 360)
         }
+
+        // 2) Palácio da Alvorada MUST be 100% exclusive to Brasília ("BRA") across all sovereign & fallback codes
+        assertEquals(CapitalLandmarkId.PALACIO_ALVORADA, CapitalLandmarkRepository.resolveLandmarkId("BRA", -47.88f, -15.79f))
+        assertNull("Dedicated iconic BRA must keep authentic natural palette (no tint filter)", repo.getLandmarkColorFilter("BRA"))
+
+        val southAmericaChecks = listOf(
+            "BRA" to (-47.88f to -15.79f),
+            "ARG" to (-58.38f to -34.60f),
+            "CHL" to (-70.65f to -33.45f),
+            "COL" to (-74.07f to 4.71f),
+            "URY" to (-56.16f to -34.90f),
+            "VEN" to (-66.90f to 10.48f),
+            "ECU" to (-78.47f to -0.18f),
+            "BOL" to (-68.15f to -16.50f),
+            "PRY" to (-57.64f to -25.26f),
+            "PER" to (-77.04f to -12.05f),
+            "GUY" to (-58.16f to 6.80f),
+            "SUR" to (-55.20f to 5.85f)
+        )
+        val southAmericaIds = southAmericaChecks.map { (iso, coord) ->
+            val resolved = CapitalLandmarkRepository.resolveLandmarkId(iso, coord.first, coord.second)
+            if (iso != "BRA") {
+                assertFalse("Country $iso must NEVER resolve to PALACIO_ALVORADA", resolved == CapitalLandmarkId.PALACIO_ALVORADA)
+            }
+            resolved
+        }
+        assertEquals(
+            "Every single one of the 12 South American countries must resolve to a distinct 3D structure",
+            southAmericaChecks.size,
+            southAmericaIds.toSet().size
+        )
+
+        // Verify unknown/custom codes anywhere in South America or the globe NEVER resolve to PALACIO_ALVORADA
+        val syntheticCodes = listOf("ZZ1", "ZZ2", "ZZ3", "SA1", "SA2", "SA3", "EU1", "AF1", "AS1", "OC1")
+        for (code in syntheticCodes) {
+            assertFalse(
+                "Synthetic code $code must never receive PALACIO_ALVORADA",
+                CapitalLandmarkRepository.resolveLandmarkId(code, -55f, -15f) == CapitalLandmarkId.PALACIO_ALVORADA
+            )
+        }
+
+        // 3) Verify dedicated iconic capitals across all 8 atlases
+        assertEquals(CapitalLandmarkId.WHITE_HOUSE, CapitalLandmarkRepository.resolveLandmarkId("USA", -77.04f, 38.90f))
+        assertEquals(CapitalLandmarkId.LA_MONEDA, CapitalLandmarkRepository.resolveLandmarkId("CHL", -70.65f, -33.45f))
+        assertEquals(CapitalLandmarkId.CAPITOLIO_BOGOTA, CapitalLandmarkRepository.resolveLandmarkId("COL", -74.07f, 4.71f))
+        assertEquals(CapitalLandmarkId.PALACIO_LEGISLATIVO_URY, CapitalLandmarkRepository.resolveLandmarkId("URY", -56.16f, -34.90f))
+        assertEquals(CapitalLandmarkId.SCHONBRUNN_AUT, CapitalLandmarkRepository.resolveLandmarkId("AUT", 16.37f, 48.21f))
+        assertEquals(CapitalLandmarkId.BUNDESHAUS_CHE, CapitalLandmarkRepository.resolveLandmarkId("CHE", 7.45f, 46.95f))
+        assertEquals(CapitalLandmarkId.ROYAL_CASTLE_POL, CapitalLandmarkRepository.resolveLandmarkId("POL", 21.01f, 52.23f))
+        assertEquals(CapitalLandmarkId.OSLO_OPERA_NOR, CapitalLandmarkRepository.resolveLandmarkId("NOR", 10.75f, 59.91f))
+        assertEquals(CapitalLandmarkId.HASSAN_TOWER_MAR, CapitalLandmarkRepository.resolveLandmarkId("MAR", -6.84f, 34.02f))
+        assertEquals(CapitalLandmarkId.ABUJA_MOSQUE_NGA, CapitalLandmarkRepository.resolveLandmarkId("NGA", 7.49f, 9.06f))
+        assertEquals(CapitalLandmarkId.BEEHIVE_NZL, CapitalLandmarkRepository.resolveLandmarkId("NZL", 174.78f, -41.29f))
+        assertEquals(CapitalLandmarkId.MARINA_BAY_SGP, CapitalLandmarkRepository.resolveLandmarkId("SGP", 103.82f, 1.35f))
+
+        fun countBrightWhiteMarblePixels(bmp: Bitmap): Int {
+            var count = 0
+            for (y in 0 until bmp.height step 2) {
+                for (x in 0 until bmp.width step 2) {
+                    val c = bmp.getPixel(x, y)
+                    if (Color.alpha(c) >= 220 && Color.red(c) > 180 && Color.green(c) > 180 && Color.blue(c) > 175) {
+                        count++
+                    }
+                }
+            }
+            return count
+        }
+
+        val alvoradaBmp = repo.getLandmarkBitmap(CapitalLandmarkId.PALACIO_ALVORADA)!!
+        val whiteHouseBmp = repo.getLandmarkBitmap(CapitalLandmarkId.WHITE_HOUSE)!!
+        val elCapitolioBmp = repo.getLandmarkBitmap(CapitalLandmarkId.EL_CAPITOLIO_CUB)!!
+        assertTrue("Palácio da Alvorada white marble columns/roof must remain solid", countBrightWhiteMarblePixels(alvoradaBmp) >= 120)
+        assertTrue("White House neoclassical marble facade must remain solid", countBrightWhiteMarblePixels(whiteHouseBmp) >= 120)
+        assertTrue("El Capitolio Havana (Atlas 5) white marble must remain solid after caption stripping", countBrightWhiteMarblePixels(elCapitolioBmp) >= 100)
+
+        // 4) Verify fixed discrete world-space landmark sizing (strictly independent of camera zoom)
+        val tinyWorldSize = CapitalLandmarkRepository.computeLandmarkWorldSize(40f)
+        val medWorldSize = CapitalLandmarkRepository.computeLandmarkWorldSize(180f)
+        val largeWorldSize = CapitalLandmarkRepository.computeLandmarkWorldSize(1100f)
+        assertEquals(18f, tinyWorldSize, 0.001f)
+        assertTrue("Medium country scales proportionally inside [18..34]", medWorldSize in 24f..26f)
+        assertEquals(34f, largeWorldSize, 0.001f)
+
+        // 5) Verify 100% of verified capitals in document resolve cleanly and ONLY BRA gets Alvorada
+        val doc = GeoJsonParser.parseNaturalEarthGeoJson(FallbackWorldData.buildGeoJsonString(), isFullDataset = false)
+        var verifiedCapitalsChecked = 0
+        for (c in doc.countries) {
+            val cap = c.capitalCoord ?: continue
+            val id = CapitalLandmarkRepository.resolveLandmarkId(c.id, cap.lon, cap.lat)
+            if (c.id != "BRA") {
+                assertFalse("Country ${c.id} in document must NEVER use PALACIO_ALVORADA", id == CapitalLandmarkId.PALACIO_ALVORADA)
+            }
+            val bmp = repo.getLandmarkBitmap(id)
+            assertNotNull("Every verified capital (${c.id} / ${cap.namePt}) must resolve to a 3D landmark bitmap", bmp)
+            assertFalse(bmp!!.isRecycled)
+            verifiedCapitalsChecked++
+        }
+        assertTrue("At least 10 verified capitals tested in fallback doc", verifiedCapitalsChecked >= 10)
+
+        repo.release()
+        assertEquals(0, repo.loadedCount())
+    }
+
+    @Test
+    fun `inland border tiles exclude ocean beach coastlines while preserving shared borders between neighboring countries`() {
+        // Synthetic 3-country GeoJSON: two sharing a land border (AAA & BBB) + one isolated island (ISL)
+        val geoJson = """
+            {
+              "type": "FeatureCollection",
+              "features": [
+                {
+                  "type": "Feature",
+                  "properties": { "ADM0_A3": "AAA", "NAME": "LandA", "ISO_A2": "AA", "CONTINENT": "South America" },
+                  "geometry": { "type": "Polygon", "coordinates": [[[-60.0,-10.0],[-50.0,-10.0],[-50.0,-20.0],[-60.0,-20.0],[-60.0,-10.0]]] }
+                },
+                {
+                  "type": "Feature",
+                  "properties": { "ADM0_A3": "BBB", "NAME": "LandB", "ISO_A2": "BB", "CONTINENT": "South America" },
+                  "geometry": { "type": "Polygon", "coordinates": [[[-50.0,-10.0],[-40.0,-10.0],[-40.0,-20.0],[-50.0,-20.0],[-50.0,-10.0]]] }
+                },
+                {
+                  "type": "Feature",
+                  "properties": { "ADM0_A3": "ISL", "NAME": "IslandX", "ISO_A2": "IX", "CONTINENT": "Oceania" },
+                  "geometry": { "type": "Polygon", "coordinates": [[[140.0,-25.0],[150.0,-25.0],[150.0,-32.0],[140.0,-32.0],[140.0,-25.0]]] }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val doc = GeoJsonParser.parseNaturalEarthGeoJson(geoJson, isFullDataset = false)
+        assertEquals(3, doc.countries.size)
+        assertTrue("Shared land border between AAA and BBB must produce at least one BorderTile", doc.borderTiles.isNotEmpty())
+
+        val island = doc.countries.first { it.id == "ISL" }
+        val landA = doc.countries.first { it.id == "AAA" }
+        val landB = doc.countries.first { it.id == "BBB" }
+
+        // Isolated island must have ZERO coastline border tiles overlapping its bounding box
+        assertFalse(
+            "Ocean-facing island coastline/beaches must NOT have dark vector border tiles",
+            doc.borderTiles.any { it.bbox.intersects(island.bbox) }
+        )
+
+        // The shared border between AAA and BBB must be narrow (only the shared vertical seam, NOT their full outer beach bboxes!)
+        val sharedTile = doc.borderTiles.first { it.bbox.intersects(landA.bbox) && it.bbox.intersects(landB.bbox) }
+        val combinedSpanX = landB.bbox.right - landA.bbox.left
+        assertTrue(
+            "Inland border tile width (${sharedTile.bbox.width}) must cover only the shared seam, not outer beaches ($combinedSpanX)",
+            sharedTile.bbox.width < combinedSpanX * 0.25f
+        )
     }
 
     @Test

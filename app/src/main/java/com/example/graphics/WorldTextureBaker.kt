@@ -1384,23 +1384,7 @@ object WorldTextureBaker {
             }
         }
 
-        // Fase 2: fronteiras e contorno da costa NÃO são mais gravados no bitmap.
-        // São desenhados em vetor pelo WorldMapCanvas, com espessura fixa em pixels de tela.
-
-        // Grounded coastal contact shadow drawn strictly BEHIND land alpha (blends over animated ocean)
-        outCanvas.save()
-        outCanvas.translate(1.05f / sx, 1.20f / sy)
-        val coastShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-            strokeWidth = (1.85f / sx).coerceIn(1.9f, 9.5f)
-            color = 0x3E04101B
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER)
-        }
-        outCanvas.drawPath(doc.allLandPath, coastShadowPaint)
-        outCanvas.restore()
-
+        // Fase 2: fronteiras internas são desenhadas em vetor pelo WorldMapCanvas (sem contorno escuro de costa/praia).
         out.setHasMipMap(true)
         return TerrainBakeOutput(out, heightOut)
     }
@@ -2492,9 +2476,7 @@ object WorldTextureBaker {
     }
 
     /**
-     * Read-only fast biome color estimator at any WGS84 (lon, lat) coordinate — used by
-     * [CapitalSatelliteRepository] to harmonize every world capital's real satellite texture
-     * seamlessly into the exact surrounding map terrain colors (zero cutout look).
+     * Read-only fast biome color estimator at any WGS84 (lon, lat) coordinate.
      */
     fun sampleCapitalBiomeRgb(lon: Float, lat: Float): Int {
         if (lat < -60.5f) return Color.rgb(212, 224, 232)

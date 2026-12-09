@@ -127,9 +127,7 @@ object MapShaders {
             bathy = mix(bathy, shallowTint, shallowBand * mix(0.34, 0.72, warmBiome));
             bathy = mix(bathy, coralSandbar, reefBand * warmBiome * 0.52);
 
-            // Contato sutil na linha d'água (preserva nitidez sem escurecer a praia)
-            float rim = (1.0 - smoothstep(0.0, 1.8 * invZoom, nearW)) * isOcean;
-            bathy *= (1.0 - 0.14 * rim);
+            // Transição limpa da água rasa turquesa direto até a praia (sem contorno escuro na borda)
 
             // 3) Animação de água (inalterada): correntes amplas + ondulações
             float t = u_time;

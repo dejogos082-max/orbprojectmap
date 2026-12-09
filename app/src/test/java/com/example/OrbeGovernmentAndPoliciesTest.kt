@@ -66,8 +66,8 @@ class OrbeGovernmentAndPoliciesTest {
         // Verify unique stable IDs for all 9 ministries and 8 policies
         assertEquals(9, MinistryId.entries.size)
         assertEquals(9, MinistryId.entries.map { it.stableId }.toSet().size)
-        assertEquals(8, GovernmentCatalog.policies.size)
-        assertEquals(8, GovernmentCatalog.policies.map { it.policyId }.toSet().size)
+        assertEquals(12, GovernmentCatalog.policies.size)
+        assertEquals(12, GovernmentCatalog.policies.map { it.policyId }.toSet().size)
 
         // Verify base ministry category weights sum to exactly 1.00 per non-interest expense category
         for (cat in ExpenseCategory.entries) {

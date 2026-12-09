@@ -187,6 +187,90 @@ object GovernmentCatalog {
                 monthlyStabilityDelta = 0.30,
                 summaryPt = "-11% despesa adm. · -12% outras desp. · -0,55 aprov./mês"
             )
+        ),
+        PublicPolicyDefinition(
+            policyId = "policy_public_order_modernization",
+            namePt = "Modernização da Segurança Pública",
+            descriptionPt = "Integra inteligência policial, patrulhamento preventivo e resposta rápida urbana, elevando estabilidade e confiança social.",
+            ministryId = MinistryId.INTERNAL_SECURITY,
+            upfrontCostGdpMonthShare = 0.013,
+            upfrontCostFloorMillions = 1.5,
+            recurringCostGdpMonthShare = 0.0075,
+            durationMonths = 12,
+            cooldownMonths = 3,
+            requirements = PolicyRequirements(
+                minTreasuryRatioOfUpfront = 1.0,
+                maxDebtToGdpRatio = 2.20
+            ),
+            effects = PolicyEffectProfile(
+                monthlyApprovalDelta = 0.45,
+                monthlyStabilityDelta = 0.70,
+                summaryPt = "+0,70 estab./mês · +0,45 aprov./mês · reforço da ordem pública"
+            )
+        ),
+        PublicPolicyDefinition(
+            policyId = "policy_anticorruption_transparency",
+            namePt = "Integridade e Combate à Corrupção",
+            descriptionPt = "Amplia auditorias digitais, controle interno e transparência fiscal, reduzindo perdas administrativas e elevando legitimidade.",
+            ministryId = MinistryId.INTERNAL_SECURITY,
+            upfrontCostGdpMonthShare = 0.011,
+            upfrontCostFloorMillions = 1.2,
+            recurringCostGdpMonthShare = 0.0035,
+            durationMonths = 18,
+            cooldownMonths = 4,
+            requirements = PolicyRequirements(
+                minTreasuryRatioOfUpfront = 1.0,
+                minStability = 30.0
+            ),
+            effects = PolicyEffectProfile(
+                revenueComplianceDelta = 0.022,
+                adminExpenseReduction = 0.06,
+                monthlyApprovalDelta = 0.50,
+                monthlyStabilityDelta = 0.55,
+                summaryPt = "+0,55 estab./mês · +0,50 aprov./mês · +2,2% efic. arrecadação"
+            )
+        ),
+        PublicPolicyDefinition(
+            policyId = "policy_defense_modernization",
+            namePt = "Modernização das Forças Armadas",
+            descriptionPt = "Atualiza equipamentos, radares e doutrina conjunta, fortalecendo dissuasão estratégica e base industrial de defesa.",
+            ministryId = MinistryId.DEFENSE,
+            upfrontCostGdpMonthShare = 0.020,
+            upfrontCostFloorMillions = 2.5,
+            recurringCostGdpMonthShare = 0.0105,
+            durationMonths = 18,
+            cooldownMonths = 4,
+            requirements = PolicyRequirements(
+                minTreasuryRatioOfUpfront = 1.0,
+                maxDebtToGdpRatio = 2.05
+            ),
+            effects = PolicyEffectProfile(
+                annualRealGrowthDelta = 0.0020,
+                monthlyApprovalDelta = 0.25,
+                monthlyStabilityDelta = 0.65,
+                summaryPt = "+0,65 estab./mês · +0,25 aprov./mês · +0,20% PIB industrial/ano"
+            )
+        ),
+        PublicPolicyDefinition(
+            policyId = "policy_border_surveillance",
+            namePt = "Vigilância Integrada de Fronteiras",
+            descriptionPt = "Implanta monitoramento satelital e patrulha fronteiriça terrestre/marítima, reduzindo contrabando e elevando segurança soberana.",
+            ministryId = MinistryId.DEFENSE,
+            upfrontCostGdpMonthShare = 0.014,
+            upfrontCostFloorMillions = 1.8,
+            recurringCostGdpMonthShare = 0.0065,
+            durationMonths = 12,
+            cooldownMonths = 3,
+            requirements = PolicyRequirements(
+                minTreasuryRatioOfUpfront = 1.0,
+                maxDebtToGdpRatio = 2.20
+            ),
+            effects = PolicyEffectProfile(
+                revenueComplianceDelta = 0.015,
+                monthlyApprovalDelta = 0.20,
+                monthlyStabilityDelta = 0.55,
+                summaryPt = "+0,55 estab./mês · +1,5% arrecadação alfandegária · fronteiras seguras"
+            )
         )
     )
 

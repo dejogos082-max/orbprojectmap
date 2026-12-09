@@ -32,7 +32,7 @@
     <string name="startup_stage_bathymetry">Construindo batimetria costeira…</string>
     <string name="startup_stage_coast_sdf">Construindo praias, águas rasas e costa HD…</string>
     <string name="startup_stage_terrain">Gerando relevo leve, biomas, praias e áreas urbanas…</string>
-    <string name="startup_stage_capitals_sat">Sincronizando satélite das capitais…</string>
+    <string name="startup_stage_landmarks">Preparando mini estruturas 3D das capitais…</string>
     <string name="startup_stage_saving">Gravando cache persistente validado…</string>
     <string name="startup_stage_integrity">Validando integridade de todos os países…</string>
     <string name="startup_stage_ready">Finalizando camadas iniciais…</string>
@@ -214,4 +214,64 @@
     <string name="diplo_events_title">Eventos diplomáticos recentes</string>
     <string name="diplo_events_empty">Ações diplomáticas, propostas e tratados aparecerão aqui.</string>
     <string name="diplo_observer_hint">Assuma o governo de um país na aba Geral para conduzir diplomacia.</string>
+
+    <!-- v1.7: HUD Tático, Seleção Obrigatória de País e Configurações com 5 Slots -->
+    <string name="cd_open_settings">Configurações e saves</string>
+    <string name="hud_btn_governo">Governo</string>
+    <string name="hud_btn_recursos">Recursos</string>
+    <string name="hud_btn_seguranca">Segurança</string>
+    <string name="hud_btn_financas">Finanças</string>
+    <string name="hud_btn_defesa">Defesa Nacional</string>
+    <string name="hud_btn_defesa_short">Defesa</string>
+    <string name="hud_gov_subtab_cabinet">Gabinete</string>
+    <string name="hud_subtab_stocks_energy">Estoques &amp; Energia</string>
+    <string name="hud_subtab_trade_market">Comércio</string>
+    <string name="hud_subtab_treasury_taxes">Tesouro &amp; Impostos</string>
+    <string name="hud_subtab_fiscal_policies">Política Fiscal</string>
+    <string name="hud_res_strategic_stocks">Estoques estratégicos</string>
+    <string name="hud_res_policies_title">Políticas de energia e produção</string>
+    <string name="hud_sec_public_order">Ordem pública</string>
+    <string name="hud_sec_social_pressure">Pressão social</string>
+    <string name="hud_sec_policies_title">Políticas de segurança interna</string>
+    <string name="hud_def_readiness">Prontidão</string>
+    <string name="hud_def_budget_monthly">Orçamento/mês</string>
+    <string name="hud_def_gdp_share">% do PIB</string>
+    <string name="hud_def_alliances_count">Alianças</string>
+    <string name="hud_def_policies_title">Doutrina e defesa nacional</string>
+    <string name="hud_def_alliances_title">Alianças defensivas ativas</string>
+    <string name="hud_def_no_alliances">Nenhuma aliança militar ou defensiva assinada ainda.</string>
+    <string name="hud_def_tensions_title">Pontos de tensão externa</string>
+    <string name="hud_action_enact_policy">Aprovar</string>
+
+    <string name="onboarding_step1_short">Escolher Nação</string>
+    <string name="onboarding_step2_short">Assumir Governo</string>
+    <string name="onboarding_step1_title">Escolha o país que deseja governar</string>
+    <string name="onboarding_step1_subtitle">Toque em qualquer país no mapa interativo ou busque pelo nome.</string>
+    <string name="onboarding_search_hint">Pesquisar país (ex.: Brasil, Japão, EUA)…</string>
+    <string name="onboarding_quick_picks_label">SELEÇÃO RÁPIDA</string>
+    <string name="onboarding_metric_regime">Regime</string>
+    <string name="onboarding_target_slot">Destino: Slot %1$d</string>
+    <string name="onboarding_change_country">Trocar País</string>
+    <string name="onboarding_load_saved_campaign">Carregar campanha salva</string>
+
+    <string name="settings_title">Configurações</string>
+    <string name="settings_subtitle">Slot ativo: Slot %1$d</string>
+    <string name="settings_tab_saves">Saves (5 Slots)</string>
+    <string name="settings_tab_graphics">Gráficos &amp; Sistema</string>
+    <string name="settings_graphics_quality_title">Qualidade gráfica do mapa</string>
+    <string name="settings_ultra_note">O modo Ultra 4K limpa texturas anteriores da memória e renderiza o mapa completo em 4K.</string>
+    <string name="slot_badge_short">Slot %1$d</string>
+    <string name="slot_label_numbered">Slot %1$d</string>
+    <string name="slot_active_badge">ATIVO</string>
+    <string name="slot_empty_label">Slot vazio</string>
+    <string name="slot_corrupted_label">Arquivo corrompido</string>
+    <string name="slot_no_country_selected">Sem país definido</string>
+    <string name="slot_ready_to_load">Campanha pronta para carregar</string>
+    <string name="slot_action_save">Salvar</string>
+    <string name="slot_action_load">Carregar</string>
+    <string name="slot_action_new_game">Novo</string>
+    <string name="slot_action_delete">Apagar slot</string>
+    <string name="slot_confirm_overwrite">Sobrescrever o Slot %1$d com a campanha atual?</string>
+    <string name="slot_confirm_new_game">Iniciar novo jogo no Slot %1$d? Ao assumir um país, o save anterior será substituído.</string>
+    <string name="slot_confirm_delete">Apagar permanentemente o save do Slot %1$d?</string>
 </resources>

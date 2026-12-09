@@ -21,7 +21,7 @@ import com.example.geo.WorldMapRepository
 import com.example.geo.WorldRect
 import com.example.graphics.BakedWorldTextures
 import com.example.graphics.BaseMapTextures
-import com.example.graphics.CapitalSatelliteRepository
+import com.example.graphics.CapitalLandmarkRepository
 import com.example.graphics.CountryIntegrityReport
 import com.example.graphics.MapAssetCoordinator
 import com.example.graphics.RegionalTileManager
@@ -33,6 +33,7 @@ import com.example.simulation.PresidentialDecisionRequest
 import com.example.simulation.SaveGameRepository
 import com.example.simulation.SaveLoadResult
 import com.example.simulation.SaveRecoveryNotice
+import com.example.simulation.SaveSlotSummary
 import com.example.simulation.SimSpeed
 import com.example.simulation.SimulationEngine
 import kotlinx.coroutines.CancellationException
@@ -108,6 +109,11 @@ data class MapUiState(
     val baseTextures: BaseMapTextures? = null,
     val bakedTextures: BakedWorldTextures? = null,
     val selectedCountry: Country? = null,
+    val onboardingCandidateCountry: Country? = null,
+    val activeHudModule: HudCommandModule? = null,
+    val isSettingsOpen: Boolean = false,
+    val settingsTab: SettingsSheetTab = SettingsSheetTab.SAVES,
+    val activeSaveSlot: Int = 1,
     val searchQuery: String = "",
     val searchResults: List<CatalogRow> = emptyList(),
     val isLoadingFullMap: Boolean = false,
@@ -128,6 +134,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         private const val TAG = "MapViewModel"
         private const val GRAPHICS_PREFS = "orbe_graphics_prefs"
         private const val KEY_QUALITY_TIER = "quality_tier_v7"
+        private const val KEY_ACTIVE_SAVE_SLOT = "active_save_slot_v1"
     }
 
     private val appContext = application.applicationContext
@@ -137,13 +144,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     val assetCoordinator = MapAssetCoordinator(appContext, cacheManager)
     private var memoryBudget = cacheManager.estimateMemoryBudget()
     val regionalTileManager = RegionalTileManager(cacheManager, viewModelScope, memoryBudget)
-    val capitalSatelliteRepository = CapitalSatelliteRepository(
-        context = appContext,
-        scope = viewModelScope,
-        isLowRamDevice = memoryBudget.isLowRamDevice
-    )
+    val capitalLandmarkRepository = CapitalLandmarkRepository(appContext)
 
-    // Stage 1..6 + Diplomacy core subsystems (preserved untouched)
+    // Stage 1..7 core subsystems (preserved untouched)
     val saveGameRepository = SaveGameRepository(appContext)
     val reliefAtlasRepository = ReliefAtlasRepository()
     val simulationEngine = SimulationEngine(
@@ -158,6 +161,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val _saveRecoveryNotice = MutableStateFlow<SaveRecoveryNotice?>(null)
     val saveRecoveryNotice: StateFlow<SaveRecoveryNotice?> = _saveRecoveryNotice.asStateFlow()
 
+    private val _saveSlots = MutableStateFlow<List<SaveSlotSummary>>(emptyList())
+    val saveSlots: StateFlow<List<SaveSlotSummary>> = _saveSlots.asStateFlow()
+
     private val _reliefAtlasRevision = MutableStateFlow(0)
     val reliefAtlasRevision: StateFlow<Int> = _reliefAtlasRevision.asStateFlow()
 
@@ -165,8 +171,14 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     val decisionFeedback: StateFlow<PresidentialDecisionFeedback?> = _decisionFeedback.asStateFlow()
 
     private val initialSavedQuality = loadSavedQualityMode()
+    private val initialActiveSlot = loadActiveSaveSlot()
 
-    private val _uiState = MutableStateFlow(MapUiState(qualityMode = initialSavedQuality))
+    private val _uiState = MutableStateFlow(
+        MapUiState(
+            qualityMode = initialSavedQuality,
+            activeSaveSlot = initialActiveSlot
+        )
+    )
     val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
 
     private val _geoFlow = MutableStateFlow(GeoReadout())
@@ -178,6 +190,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     val telemetryFlow: StateFlow<PerformanceTelemetry> = _telemetryFlow.asStateFlow()
 
     private var requestCounter = 0L
+    private var uiFeedbackCounter = 1_000_000L
     private var initJob: Job? = null
     private var bakeJob: Job? = null
     private var autosaveJob: Job? = null
@@ -199,7 +212,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         feedbackClearJob?.cancel()
         simulationEngine.stopClock()
         regionalTileManager.clearRamCache()
-        capitalSatelliteRepository.clearRamCache()
+        capitalLandmarkRepository.release()
         assetCoordinator.releaseAll()
         super.onCleared()
     }
@@ -211,6 +224,17 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun persistQualityMode(mode: QualityMode) {
         graphicsPrefs.edit().putInt(KEY_QUALITY_TIER, mode.tier).apply()
+    }
+
+    private fun loadActiveSaveSlot(): Int {
+        val raw = graphicsPrefs.getInt(KEY_ACTIVE_SAVE_SLOT, 1)
+        return SaveGameRepository.normalizeSlot(raw)
+    }
+
+    private fun persistActiveSaveSlot(slotIndex: Int) {
+        graphicsPrefs.edit()
+            .putInt(KEY_ACTIVE_SAVE_SLOT, SaveGameRepository.normalizeSlot(slotIndex))
+            .apply()
     }
 
     fun initializeOrbe(forceRebuild: Boolean = false) {
@@ -275,7 +299,16 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 )
 
-                // Step 3: Bootstrap simulation + autosave restoration & relief atlas
+                // Step 3: Decode offline 3D miniature landmark textures (36 icons covering all world capitals)
+                updateStartup(
+                    showOverlay = true,
+                    progress = 0.97f,
+                    stageResId = R.string.startup_stage_landmarks,
+                    detailNote = "Recortando miniaturas 3D das capitais mundiais…"
+                )
+                capitalLandmarkRepository.ensureLoaded()
+
+                // Step 4: Bootstrap simulation + autosave restoration & relief atlas
                 bootstrapSimulationAndAtlas(activeDoc)
 
                 regionalTileManager.updateContext(fingerprint, prepared.bakedTextures.qualityTier, memoryBudget)
@@ -403,7 +436,6 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         if (mandatoryUltraBlocking) {
             // 1) Immediately show blocking Ultra loading screen & detach old tier textures from Canvas
             regionalTileManager.clearRamCache()
-            capitalSatelliteRepository.clearRamCache()
             _uiState.update { state ->
                 state.copy(
                     bakedTextures = null,
@@ -481,15 +513,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     updateStartup(
                         showOverlay = true,
                         progress = 0.93f,
-                        stageResId = R.string.startup_stage_capitals_sat,
-                        detailNote = "Preparando satélite real das capitais em cache offline…",
+                        stageResId = R.string.startup_stage_landmarks,
+                        detailNote = "Validando mini estruturas 3D das capitais…",
                         isUltraTransition = true
                     )
-                    capitalSatelliteRepository.prewarmPriorityCapitals(
-                        doc = doc,
-                        selectedCountryId = _uiState.value.selectedCountry?.id,
-                        timeoutMs = 2200L
-                    )
+                    capitalLandmarkRepository.ensureLoaded()
                     if (assetCoordinator.currentGeneration() != generation) return@launch
                     updateStartup(
                         showOverlay = true,
@@ -557,8 +585,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             ramTilesMax = regionalTileManager.maxTilesInRam,
             lastInitMs = lastInitDurationMs
         )
-        val cachedSatCount = capitalSatelliteRepository.cachedDiskCapitalCount()
-        if (report == null) return base.copy(cachedSatelliteCapitals = cachedSatCount)
+        val landmarksCount = capitalLandmarkRepository.loadedCount()
+        if (report == null) return base.copy(loadedLandmarks = landmarksCount)
         return base.copy(
             activeTextureResolution = if (report.textureWidth > 0 && report.textureHeight > 0) {
                 "${report.textureWidth}×${report.textureHeight}"
@@ -570,7 +598,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             fallbackActive = report.fallbackUsed,
             fallbackReason = report.fallbackReasons.firstOrNull(),
             coastSdfWidth = report.coastSdfWidth,
-            cachedSatelliteCapitals = cachedSatCount
+            loadedLandmarks = landmarksCount
         )
     }
 
@@ -619,13 +647,6 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             datasetFingerprint = baked.datasetFingerprint,
             onCacheMutated = null
         )
-        if (zoomRel >= 1.15f) {
-            capitalSatelliteRepository.requestCapitalsInViewport(
-                visibleWorld = visibleWorld,
-                doc = doc,
-                selectedCountryId = state.selectedCountry?.id
-            )
-        }
     }
 
     fun onDiagnosticsPanelOpened() {
@@ -634,7 +655,6 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onTrimMemory(level: Int) {
         regionalTileManager.onTrimMemory(level)
-        capitalSatelliteRepository.clearRamCache()
         refreshDiagnosticsAsync()
     }
 
@@ -692,16 +712,26 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val (lon, lat) = GeoMath.invert(doc.k, doc.dx, doc.dy, country.labelX, country.labelY)
         requestCounter++
         _geoFlow.value = GeoReadout(lon = lon, lat = lat, hasReading = true)
+
+        if (gameState.value.playerCountryId == null) {
+            // Mandatory 2-step nation selection: advance to Step 2 (dossier & confirmation)
+            _uiState.update {
+                it.copy(
+                    onboardingCandidateCountry = country,
+                    selectedCountry = null,
+                    searchQuery = "",
+                    searchResults = emptyList(),
+                    flyToRequest = FlyToRequest(requestCounter, country.focusBbox)
+                )
+            }
+            return
+        }
+
         simulationEngine.selectCountry(country.id)
-        capitalSatelliteRepository.requestCapitalsInViewport(
-            visibleWorld = country.focusBbox,
-            doc = doc,
-            selectedCountryId = country.id,
-            maxRequestsPerPass = 2
-        )
         _uiState.update {
             it.copy(
                 selectedCountry = country,
+                activeHudModule = null,
                 searchQuery = "",
                 searchResults = emptyList(),
                 flyToRequest = FlyToRequest(requestCounter, country.focusBbox)
@@ -716,17 +746,34 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val hitIndex = index.pick(worldX, worldY)
         val picked = if (hitIndex >= 0) doc.countries[hitIndex] else null
         updateGeoReadout(doc, worldX, worldY)
+
+        if (gameState.value.playerCountryId == null) {
+            // Mandatory 2-step nation selection mode: tapping any country opens Step 2 dossier
+            if (picked != null) {
+                requestCounter++
+                _uiState.update {
+                    it.copy(
+                        onboardingCandidateCountry = picked,
+                        selectedCountry = null,
+                        searchQuery = "",
+                        searchResults = emptyList(),
+                        flyToRequest = FlyToRequest(requestCounter, picked.focusBbox)
+                    )
+                }
+            } else if (state.onboardingCandidateCountry != null) {
+                _uiState.update { it.copy(onboardingCandidateCountry = null) }
+            }
+            return
+        }
+
         if (state.selectedCountry?.id != picked?.id) {
             simulationEngine.selectCountry(picked?.id)
-            if (picked != null) {
-                capitalSatelliteRepository.requestCapitalsInViewport(
-                    visibleWorld = picked.focusBbox,
-                    doc = doc,
-                    selectedCountryId = picked.id,
-                    maxRequestsPerPass = 2
+            _uiState.update {
+                it.copy(
+                    selectedCountry = picked,
+                    activeHudModule = if (picked != null) null else it.activeHudModule
                 )
             }
-            _uiState.update { it.copy(selectedCountry = picked) }
         }
     }
 
@@ -758,6 +805,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 selectedCountry = null,
+                onboardingCandidateCountry = null,
+                activeHudModule = null,
                 searchQuery = "",
                 searchResults = emptyList(),
                 resetViewToken = requestCounter
@@ -765,24 +814,314 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---- Stage 1, 2 & 2.5 Simulation, Economy, Autosave & Relief Atlas Controls ----
+    // ---- HUD Command Bar, Settings & Mandatory 2-Step Nation Selection ----
+
+    fun onSelectHudModule(module: HudCommandModule?) {
+        if (gameState.value.playerCountryId == null) return
+        _uiState.update { state ->
+            val next = if (state.activeHudModule == module) null else module
+            if (next != null) {
+                simulationEngine.selectCountry(null)
+            }
+            state.copy(
+                activeHudModule = next,
+                selectedCountry = if (next != null) null else state.selectedCountry,
+                isSettingsOpen = false
+            )
+        }
+    }
+
+    fun onOpenSettings(tab: SettingsSheetTab = SettingsSheetTab.SAVES) {
+        _uiState.update {
+            it.copy(
+                isSettingsOpen = true,
+                settingsTab = tab
+            )
+        }
+        refreshDiagnosticsAsync()
+        refreshSaveSlotsAsync()
+    }
+
+    fun onCloseSettings() {
+        _uiState.update { it.copy(isSettingsOpen = false) }
+    }
+
+    fun onSelectSettingsTab(tab: SettingsSheetTab) {
+        _uiState.update { it.copy(settingsTab = tab) }
+        if (tab == SettingsSheetTab.SAVES) {
+            refreshSaveSlotsAsync()
+        } else {
+            refreshDiagnosticsAsync()
+        }
+    }
+
+    fun onOnboardingPickCountry(countryId: String) {
+        onSearchResultPicked(countryId)
+    }
+
+    fun onOnboardingBackToPick() {
+        _uiState.update {
+            it.copy(
+                onboardingCandidateCountry = null,
+                searchQuery = "",
+                searchResults = emptyList()
+            )
+        }
+    }
+
+    fun onOnboardingConfirmAssume(countryId: String) {
+        val state = _uiState.value
+        val doc = state.document ?: return
+        val index = state.index ?: return
+        val idx = index.byId(countryId)
+        if (idx < 0) return
+        val target = doc.countries[idx]
+        val activeSlot = SaveGameRepository.normalizeSlot(state.activeSaveSlot)
+        autosaveBlockedByCorruptSave = false
+        simulationEngine.assumeGovernment(countryId)
+        requestCounter++
+        _uiState.update {
+            it.copy(
+                onboardingCandidateCountry = null,
+                selectedCountry = null,
+                activeHudModule = null,
+                searchQuery = "",
+                searchResults = emptyList(),
+                flyToRequest = FlyToRequest(requestCounter, target.focusBbox)
+            )
+        }
+        publishFeedback(
+            success = true,
+            title = target.name,
+            message = "Governo assumido · Slot $activeSlot"
+        )
+        refreshSaveSlotsAsync(doc)
+    }
+
+    fun onSaveToSlot(slotIndex: Int) {
+        val normalized = SaveGameRepository.normalizeSlot(slotIndex)
+        val currentSim = gameState.value
+        if (currentSim.playerCountryId == null) {
+            publishFeedback(
+                success = false,
+                title = "Slot $normalized",
+                message = "Escolha um país antes de salvar a campanha."
+            )
+            return
+        }
+        persistActiveSaveSlot(normalized)
+        _uiState.update { it.copy(activeSaveSlot = normalized) }
+        viewModelScope.launch {
+            _autosaveBadge.value = AutosaveBadgeState.SAVING
+            val result = saveGameRepository.saveToSlot(normalized, currentSim)
+            result.onSuccess { ts ->
+                autosaveBlockedByCorruptSave = false
+                simulationEngine.markSavedTimestamp(ts)
+                _autosaveBadge.value = AutosaveBadgeState.SAVED
+                refreshSaveSlotsAsync()
+                val nationName = currentSim.playerCountry?.displayName ?: "Campanha"
+                publishFeedback(
+                    success = true,
+                    title = "Salvo no Slot $normalized",
+                    message = "$nationName · ${currentSim.calendar.formatPtBr()}"
+                )
+            }.onFailure {
+                _autosaveBadge.value = AutosaveBadgeState.ERROR
+                publishFeedback(
+                    success = false,
+                    title = "Erro no Slot $normalized",
+                    message = "Não foi possível gravar o arquivo de save."
+                )
+            }
+        }
+    }
+
+    fun onLoadFromSlot(slotIndex: Int) {
+        val normalized = SaveGameRepository.normalizeSlot(slotIndex)
+        val doc = _uiState.value.document ?: return
+        val index = _uiState.value.index
+        viewModelScope.launch {
+            when (val loaded = saveGameRepository.loadFromSlot(normalized, doc)) {
+                is SaveLoadResult.Loaded -> {
+                    autosaveBlockedByCorruptSave = false
+                    persistActiveSaveSlot(normalized)
+                    simulationEngine.restoreSavedMatch(loaded.state, doc)
+                    _autosaveBadge.value = AutosaveBadgeState.SAVED
+                    val playerCountry = loaded.state.playerCountryId?.let { pid ->
+                        index?.byId(pid)?.takeIf { it >= 0 }?.let { doc.countries[it] }
+                    }
+                    requestCounter++
+                    _uiState.update {
+                        it.copy(
+                            activeSaveSlot = normalized,
+                            isSettingsOpen = false,
+                            activeHudModule = null,
+                            selectedCountry = null,
+                            onboardingCandidateCountry = null,
+                            searchQuery = "",
+                            searchResults = emptyList(),
+                            flyToRequest = playerCountry?.let { c -> FlyToRequest(requestCounter, c.focusBbox) }
+                                ?: it.flyToRequest
+                        )
+                    }
+                    refreshSaveSlotsAsync(doc)
+                    publishFeedback(
+                        success = true,
+                        title = "Slot $normalized carregado",
+                        message = "${playerCountry?.name ?: "Partida"} · ${loaded.state.calendar.formatPtBr()}"
+                    )
+                }
+                is SaveLoadResult.RecoveredFromBackup -> {
+                    autosaveBlockedByCorruptSave = false
+                    persistActiveSaveSlot(normalized)
+                    simulationEngine.restoreSavedMatch(loaded.state, doc)
+                    _autosaveBadge.value = AutosaveBadgeState.SAVED
+                    val playerCountry = loaded.state.playerCountryId?.let { pid ->
+                        index?.byId(pid)?.takeIf { it >= 0 }?.let { doc.countries[it] }
+                    }
+                    requestCounter++
+                    _uiState.update {
+                        it.copy(
+                            activeSaveSlot = normalized,
+                            isSettingsOpen = false,
+                            activeHudModule = null,
+                            selectedCountry = null,
+                            onboardingCandidateCountry = null,
+                            flyToRequest = playerCountry?.let { c -> FlyToRequest(requestCounter, c.focusBbox) }
+                                ?: it.flyToRequest
+                        )
+                    }
+                    refreshSaveSlotsAsync(doc)
+                    publishFeedback(
+                        success = true,
+                        title = "Slot $normalized recuperado",
+                        message = loaded.reason
+                    )
+                }
+                is SaveLoadResult.CorruptedOrIncompatible -> {
+                    publishFeedback(
+                        success = false,
+                        title = "Slot $normalized corrompido",
+                        message = loaded.reason
+                    )
+                }
+                SaveLoadResult.NotFound -> {
+                    publishFeedback(
+                        success = false,
+                        title = "Slot $normalized vazio",
+                        message = "Nenhuma campanha salva neste slot."
+                    )
+                }
+            }
+        }
+    }
+
+    fun onStartNewGameInSlot(slotIndex: Int) {
+        val normalized = SaveGameRepository.normalizeSlot(slotIndex)
+        val doc = _uiState.value.document ?: return
+        autosaveBlockedByCorruptSave = false
+        persistActiveSaveSlot(normalized)
+        simulationEngine.initializeNewMatch(doc)
+        _autosaveBadge.value = AutosaveBadgeState.IDLE
+        requestCounter++
+        _uiState.update {
+            it.copy(
+                activeSaveSlot = normalized,
+                isSettingsOpen = false,
+                activeHudModule = null,
+                selectedCountry = null,
+                onboardingCandidateCountry = null,
+                searchQuery = "",
+                searchResults = emptyList(),
+                resetViewToken = requestCounter
+            )
+        }
+        refreshSaveSlotsAsync(doc)
+        publishFeedback(
+            success = true,
+            title = "Novo jogo · Slot $normalized",
+            message = "Selecione um país no mapa para assumir o governo."
+        )
+    }
+
+    fun onDeleteSaveSlot(slotIndex: Int) {
+        val normalized = SaveGameRepository.normalizeSlot(slotIndex)
+        val doc = _uiState.value.document
+        viewModelScope.launch {
+            saveGameRepository.deleteSlot(normalized)
+            val isDeletingActive = normalized == _uiState.value.activeSaveSlot
+            if (isDeletingActive && doc != null) {
+                autosaveBlockedByCorruptSave = false
+                simulationEngine.initializeNewMatch(doc)
+                _autosaveBadge.value = AutosaveBadgeState.IDLE
+                requestCounter++
+                _uiState.update {
+                    it.copy(
+                        activeHudModule = null,
+                        selectedCountry = null,
+                        onboardingCandidateCountry = null,
+                        searchQuery = "",
+                        searchResults = emptyList(),
+                        resetViewToken = requestCounter
+                    )
+                }
+            }
+            refreshSaveSlotsAsync(doc)
+            publishFeedback(
+                success = true,
+                title = "Slot $normalized apagado",
+                message = if (isDeletingActive) "Escolha uma nação ou carregue outro slot." else "Espaço liberado com sucesso."
+            )
+        }
+    }
+
+    private fun refreshSaveSlotsAsync(docOverride: WorldMapDocument? = null) {
+        val doc = docOverride ?: _uiState.value.document
+        viewModelScope.launch {
+            val summaries = saveGameRepository.listSlotSummaries(doc)
+            _saveSlots.value = summaries
+        }
+    }
+
+    private fun publishFeedback(success: Boolean, title: String, message: String) {
+        uiFeedbackCounter++
+        val feedback = PresidentialDecisionFeedback(
+            id = uiFeedbackCounter,
+            success = success,
+            title = title,
+            message = message
+        )
+        _decisionFeedback.value = feedback
+        feedbackClearJob?.cancel()
+        feedbackClearJob = viewModelScope.launch {
+            delay(3600L)
+            if (_decisionFeedback.value?.id == feedback.id) {
+                _decisionFeedback.value = null
+            }
+        }
+    }
+
+    // ---- Stage 1..7 Simulation, Economy, Autosave & Relief Atlas Controls ----
 
     fun getReliefProfile(countryId: String): CountryReliefProfile? =
         reliefAtlasRepository.getProfile(countryId)
 
     fun onTogglePause() {
+        if (gameState.value.playerCountryId == null) return
         simulationEngine.togglePause()
     }
 
     fun onSetSpeed(speed: SimSpeed) {
+        if (gameState.value.playerCountryId == null) return
         simulationEngine.setSpeed(speed)
     }
 
     fun onAssumeGovernment(countryId: String) {
-        simulationEngine.assumeGovernment(countryId)
         val state = _uiState.value
         val doc = state.document
         val index = state.index
+        autosaveBlockedByCorruptSave = false
+        simulationEngine.assumeGovernment(countryId)
         if (doc != null && index != null) {
             val idx = index.byId(countryId)
             if (idx >= 0) {
@@ -790,30 +1129,21 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 requestCounter++
                 _uiState.update {
                     it.copy(
-                        selectedCountry = target,
-                        openGovernmentTabToken = requestCounter
+                        selectedCountry = null,
+                        onboardingCandidateCountry = null,
+                        activeHudModule = HudCommandModule.GOVERNO,
+                        openGovernmentTabToken = requestCounter,
+                        flyToRequest = FlyToRequest(requestCounter, target.focusBbox)
                     )
                 }
             }
+            refreshSaveSlotsAsync(doc)
         }
     }
 
     fun onOpenPlayerGovernment() {
-        val playerId = gameState.value.playerCountryId ?: return
-        val state = _uiState.value
-        val doc = state.document ?: return
-        val index = state.index ?: return
-        val idx = index.byId(playerId)
-        if (idx < 0) return
-        val playerCountry = doc.countries[idx]
-        simulationEngine.selectCountry(playerCountry.id)
-        requestCounter++
-        _uiState.update {
-            it.copy(
-                selectedCountry = playerCountry,
-                openGovernmentTabToken = requestCounter
-            )
-        }
+        if (gameState.value.playerCountryId == null) return
+        onSelectHudModule(HudCommandModule.GOVERNO)
     }
 
     fun onExecutePresidentialDecision(request: PresidentialDecisionRequest) {
@@ -850,13 +1180,14 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onStartFreshPreservingCorruptSave() {
+        val activeSlot = SaveGameRepository.normalizeSlot(_uiState.value.activeSaveSlot)
         viewModelScope.launch {
-            saveGameRepository.quarantineCorruptPrimary()
+            saveGameRepository.quarantineCorruptPrimary(activeSlot)
             autosaveBlockedByCorruptSave = false
             _saveRecoveryNotice.value = null
             _uiState.value.document?.let { doc ->
                 simulationEngine.initializeNewMatch(doc)
-                scheduleAutosave(simulationEngine.gameState.value)
+                refreshSaveSlotsAsync(doc)
             }
         }
     }
@@ -865,10 +1196,12 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         rebuildReliefAtlasAsync(doc)
         if (simulationBootstrapped) {
             simulationEngine.syncCountriesWithDocument(doc)
+            _saveSlots.value = saveGameRepository.listSlotSummaries(doc)
             return
         }
         simulationBootstrapped = true
-        when (val result = saveGameRepository.loadLatest(doc)) {
+        val activeSlot = SaveGameRepository.normalizeSlot(_uiState.value.activeSaveSlot)
+        when (val result = saveGameRepository.loadFromSlot(activeSlot, doc)) {
             is SaveLoadResult.Loaded -> {
                 autosaveBlockedByCorruptSave = false
                 simulationEngine.restoreSavedMatch(result.state, doc)
@@ -877,7 +1210,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     AutosaveBadgeState.IDLE
                 }
-                if (result.migratedFromVersion != null) {
+                if (result.migratedFromVersion != null && result.state.playerCountryId != null) {
                     scheduleAutosave(simulationEngine.gameState.value)
                 }
             }
@@ -889,7 +1222,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     isFatalToActiveSave = false,
                     canStartFreshPreservingCorrupt = false
                 )
-                scheduleAutosave(simulationEngine.gameState.value)
+                if (result.state.playerCountryId != null) {
+                    scheduleAutosave(simulationEngine.gameState.value)
+                }
             }
             is SaveLoadResult.CorruptedOrIncompatible -> {
                 // Keep user's unreadable/newer save untouched on disk until they explicitly decide
@@ -906,6 +1241,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 simulationEngine.initializeNewMatch(doc)
             }
         }
+        _saveSlots.value = saveGameRepository.listSlotSummaries(doc)
         simulationEngine.startClock(viewModelScope)
     }
 
@@ -919,13 +1255,15 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun scheduleAutosave(state: GameState) {
-        if (autosaveBlockedByCorruptSave || state.countries.isEmpty()) return
+        if (autosaveBlockedByCorruptSave || state.countries.isEmpty() || state.playerCountryId == null) return
+        val targetSlot = SaveGameRepository.normalizeSlot(_uiState.value.activeSaveSlot)
         autosaveJob = viewModelScope.launch {
             _autosaveBadge.value = AutosaveBadgeState.SAVING
-            val saved = saveGameRepository.saveAtomically(state)
+            val saved = saveGameRepository.saveToSlot(targetSlot, state)
             saved.onSuccess { ts ->
                 simulationEngine.markSavedTimestamp(ts)
                 _autosaveBadge.value = AutosaveBadgeState.SAVED
+                refreshSaveSlotsAsync()
             }.onFailure {
                 _autosaveBadge.value = AutosaveBadgeState.ERROR
             }
