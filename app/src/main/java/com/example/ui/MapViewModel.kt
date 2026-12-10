@@ -125,6 +125,7 @@ data class MapUiState(
     val isSwitchingQuality: Boolean = false,
     val qualitySwitchNote: String = "",
     val qualityMode: QualityMode = QualityMode.HIGH,
+    val hudScaleMode: HudScaleMode = HudScaleMode.AUTO,
     val flyToRequest: FlyToRequest? = null,
     val resetViewToken: Long = 0L,
     val zoomStepRequest: ZoomStepRequest? = null,
@@ -139,6 +140,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         private const val TAG = "MapViewModel"
         private const val GRAPHICS_PREFS = "orbe_graphics_prefs"
         private const val KEY_QUALITY_TIER = "quality_tier_v7"
+        private const val KEY_HUD_SCALE_MODE = "hud_scale_mode_v15"
         private const val KEY_ACTIVE_SAVE_SLOT = "active_save_slot_v1"
     }
 
@@ -178,11 +180,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     val decisionFeedback: StateFlow<PresidentialDecisionFeedback?> = _decisionFeedback.asStateFlow()
 
     private val initialSavedQuality = loadSavedQualityMode()
+    private val initialHudScaleMode = loadSavedHudScaleMode()
     private val initialActiveSlot = loadActiveSaveSlot()
 
     private val _uiState = MutableStateFlow(
         MapUiState(
             qualityMode = initialSavedQuality,
+            hudScaleMode = initialHudScaleMode,
             activeSaveSlot = initialActiveSlot
         )
     )
@@ -232,6 +236,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun persistQualityMode(mode: QualityMode) {
         graphicsPrefs.edit().putInt(KEY_QUALITY_TIER, mode.tier).apply()
+    }
+
+    private fun loadSavedHudScaleMode(): HudScaleMode =
+        HudScaleMode.fromPrefKey(graphicsPrefs.getString(KEY_HUD_SCALE_MODE, HudScaleMode.AUTO.prefKey))
+
+    private fun persistHudScaleMode(mode: HudScaleMode) {
+        graphicsPrefs.edit().putString(KEY_HUD_SCALE_MODE, mode.prefKey).apply()
     }
 
     private fun loadActiveSaveSlot(): Int {
@@ -682,6 +693,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         _telemetryFlow.update { it.copy(activeQualityLevel = mode.tier) }
         val doc = _uiState.value.document ?: return
         scheduleCoordinatedQualitySwitch(doc, mode)
+    }
+
+    fun onHudScaleModeSelected(mode: HudScaleMode) {
+        persistHudScaleMode(mode)
+        _uiState.update { it.copy(hudScaleMode = mode) }
     }
 
     fun onTelemetryUpdated(fps: Int, frameMs: Float, refreshHz: Int, activeQualityLevel: Int) {

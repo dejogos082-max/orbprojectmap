@@ -31,8 +31,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Close
@@ -168,17 +170,19 @@ fun CountryQuickSwipePanel(
         else -> OrbeColors.AccentGold
     }
 
+    val metrics = LocalHudMetrics.current
+
     BoxWithConstraints(modifier = modifier) {
-        val isCompactWidth = maxWidth < 340.dp
+        val isCompactWidth = metrics.isUltraDense || maxWidth < 360.dp
 
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(metrics.drawerCornerRadius),
             color = OrbeColors.IosGlassSurface,
             border = BorderStroke(
-                0.95.dp,
-                iosLiquidGlassBorder(accent = statusAccent, intensity = 1.05f)
+                0.85.dp,
+                iosLiquidGlassBorder(accent = statusAccent, intensity = 1.0f)
             ),
-            shadowElevation = 18.dp,
+            shadowElevation = 14.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("country_info_card")
@@ -189,17 +193,17 @@ fun CountryQuickSwipePanel(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                OrbeColors.AccentCyan.copy(alpha = 0.10f),
+                                OrbeColors.AccentCyan.copy(alpha = 0.09f),
                                 OrbeColors.AccentGold.copy(alpha = 0.03f),
                                 Color.Transparent
                             )
                         )
                     )
                     .padding(
-                        horizontal = if (isCompactWidth) 9.dp else 12.dp,
-                        vertical = if (isCompactWidth) 7.dp else 9.dp
+                        horizontal = metrics.drawerPadH,
+                        vertical = metrics.drawerPadV
                     ),
-                verticalArrangement = Arrangement.spacedBy(if (isCompactWidth) 6.dp else 7.dp)
+                verticalArrangement = Arrangement.spacedBy(metrics.sectionGap)
             ) {
                 // Header: ISO + Nation Name + Status/Opinion Badges + Close
                 Row(
@@ -216,7 +220,7 @@ fun CountryQuickSwipePanel(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(7.dp))
                                 .background(
                                     Brush.linearGradient(
                                         listOf(
@@ -225,13 +229,13 @@ fun CountryQuickSwipePanel(
                                         )
                                     )
                                 )
-                                .border(0.8.dp, OrbeColors.AccentGold.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 6.5.dp, vertical = 3.dp)
+                                .border(0.75.dp, OrbeColors.AccentGold.copy(alpha = 0.65f), RoundedCornerShape(7.dp))
+                                .padding(horizontal = 5.5.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = code,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = metrics.subtitleSp,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = OrbeColors.AccentGold
@@ -240,13 +244,13 @@ fun CountryQuickSwipePanel(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     text = country.name,
                                     style = MaterialTheme.typography.titleMedium.copy(
-                                        fontSize = if (isCompactWidth) 14.sp else 15.5.sp,
-                                        lineHeight = 17.sp,
+                                        fontSize = metrics.drawerTitleSp,
+                                        lineHeight = (metrics.drawerTitleSp.value + 2f).sp,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = OrbeColors.TextPrimary,
@@ -281,8 +285,8 @@ fun CountryQuickSwipePanel(
                                 Text(
                                     text = subtitleText,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = if (isCompactWidth) 9.sp else 9.8.sp,
-                                        lineHeight = 11.5.sp
+                                        fontSize = metrics.microSp,
+                                        lineHeight = (metrics.microSp.value + 2f).sp
                                     ),
                                     color = OrbeColors.TextSecondary,
                                     maxLines = 1,
@@ -297,7 +301,7 @@ fun CountryQuickSwipePanel(
                         color = OrbeColors.IosWidgetTile,
                         border = BorderStroke(0.75.dp, iosLiquidGlassBorder(OrbeColors.AccentCyanBright, intensity = 0.8f)),
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(metrics.actionButtonMinHeight)
                             .iosPressClickable(pressedScale = 0.90f, onClick = onClose)
                             .testTag("close_country_card_button")
                     ) {
@@ -306,7 +310,7 @@ fun CountryQuickSwipePanel(
                                 imageVector = Icons.Filled.Close,
                                 contentDescription = stringResource(R.string.action_close),
                                 tint = OrbeColors.TextMeta,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(metrics.iconSizeSmall)
                             )
                         }
                     }
@@ -336,60 +340,67 @@ fun CountryQuickSwipePanel(
                     }
                 )
 
-                // Fluid HorizontalPager for the 4 Country Panels
+                // Fluid HorizontalPager for the 4 Country Panels (height-bounded & scrollable on short landscape screens)
                 HorizontalPager(
                     state = pagerState,
                     beyondViewportPageCount = 1,
-                    pageSpacing = 10.dp,
+                    pageSpacing = 8.dp,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(max = metrics.countryBodyMaxHeight)
                         .testTag("country_quick_pager")
                 ) { pageIndex ->
-                    when (pageIndex) {
-                        0 -> CountryQuickActionsPage(
-                            countrySim = countrySim,
-                            player = player,
-                            gameState = gameState,
-                            relation = relation,
-                            activeMission = activeMission,
-                            quotes = quotes,
-                            isCompact = isCompactWidth,
-                            onExecuteDecision = onExecutePresidentialDecision
-                        )
-                        1 -> CountryTreatiesMedallionPage(
-                            countrySim = countrySim,
-                            player = player,
-                            gameState = gameState,
-                            relation = relation,
-                            activeMission = activeMission,
-                            quotes = quotes,
-                            isCompact = isCompactWidth,
-                            onExecuteDecision = onExecutePresidentialDecision
-                        )
-                        2 -> CountryRelationsFullPage(
-                            countrySim = countrySim,
-                            player = player,
-                            gameState = gameState,
-                            relation = relation,
-                            activeMission = activeMission,
-                            quotes = quotes,
-                            isCompact = isCompactWidth,
-                            onRequestAttack = { showAttackConfirm = true },
-                            onExecuteDecision = onExecutePresidentialDecision
-                        )
-                        else -> CountryOverviewEconomyReliefPage(
-                            country = country,
-                            countrySim = countrySim,
-                            isPlayer = isPlayer,
-                            reliefProfile = reliefProfile,
-                            onAssumeClick = {
-                                if (gameState.playerCountryId != null || gameState.tickCount > 0L) {
-                                    showSwitchGovConfirm = true
-                                } else {
-                                    onAssumeGovernment()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        when (pageIndex) {
+                            0 -> CountryQuickActionsPage(
+                                countrySim = countrySim,
+                                player = player,
+                                gameState = gameState,
+                                relation = relation,
+                                activeMission = activeMission,
+                                quotes = quotes,
+                                isCompact = isCompactWidth,
+                                onExecuteDecision = onExecutePresidentialDecision
+                            )
+                            1 -> CountryTreatiesMedallionPage(
+                                countrySim = countrySim,
+                                player = player,
+                                gameState = gameState,
+                                relation = relation,
+                                activeMission = activeMission,
+                                quotes = quotes,
+                                isCompact = isCompactWidth,
+                                onExecuteDecision = onExecutePresidentialDecision
+                            )
+                            2 -> CountryRelationsFullPage(
+                                countrySim = countrySim,
+                                player = player,
+                                gameState = gameState,
+                                relation = relation,
+                                activeMission = activeMission,
+                                quotes = quotes,
+                                isCompact = isCompactWidth,
+                                onRequestAttack = { showAttackConfirm = true },
+                                onExecuteDecision = onExecutePresidentialDecision
+                            )
+                            else -> CountryOverviewEconomyReliefPage(
+                                country = country,
+                                countrySim = countrySim,
+                                isPlayer = isPlayer,
+                                reliefProfile = reliefProfile,
+                                onAssumeClick = {
+                                    if (gameState.playerCountryId != null || gameState.tickCount > 0L) {
+                                        showSwitchGovConfirm = true
+                                    } else {
+                                        onAssumeGovernment()
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
 
@@ -403,8 +414,8 @@ fun CountryQuickSwipePanel(
                         val active = pagerState.currentPage == i
                         Box(
                             modifier = Modifier
-                                .padding(horizontal = 3.dp)
-                                .size(width = if (active) 16.dp else 5.dp, height = 4.dp)
+                                .padding(horizontal = 2.5.dp)
+                                .size(width = if (active) 14.dp else 4.5.dp, height = 3.5.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (active) OrbeColors.AccentCyanBright

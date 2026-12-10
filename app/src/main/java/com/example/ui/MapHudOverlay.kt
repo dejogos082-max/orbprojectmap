@@ -2,33 +2,31 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,16 +60,15 @@ import com.example.ui.theme.OrbeColors
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Adaptive Midnight-Sapphire, Soft-Gold & Luminous-Cyan Presidential HUD for ORBE (v1.12):
- * - Responsive across narrow phones (320dp–400dp), standard handsets, foldables, and tablets.
- * - Top-Left / Top: Responsive PresidentialHeaderBar (Portrait, Name, Approval, Treasury, Date, Time).
- * - Top-Right: Discreet circular Settings button opening the full-screen Settings Hub.
- * - Bottom-Center: 5 separated 3D metallic circular command medallions with floating drawers.
- * - Bottom-Left (above medallions): Geo coordinates + circular Zoom (+ / −) & World Reset controls
- *   (automatically hidden on compact screens while the Country Quick Panel is open to eliminate overlap).
- * - Country Quick Panel: Compact 4-page horizontally swipeable widget card floating cleanly above
- *   the circular medallions on compact screens (or bottom-right on wide screens) while keeping the
- *   interactive world map open and visible above.
+ * High-Density Landscape-First Adaptive HUD Overlay for ORBE (v1.15):
+ * - Consumes live [LocalHudMetrics] computed from real landscape viewport height/width × user scale.
+ * - Top-Left: Ultra-slim single-row PresidentialHeaderBar.
+ * - Top-Right: Matching compact circular Settings corner button.
+ * - Right Floating Side Slot: All 7 Command Drawers (Governo, Fábricas, Energia, Impostos, ONU,
+ *   Infraestrutura, Orçamentos) AND CountryQuickSwipePanel dock cleanly along the right edge
+ *   strictly bounded between header and bottom medallions — keeping 60%+ of the interactive map free!
+ * - Bottom-Center: 5 compact separated circular 3D metallic medallions.
+ * - Bottom-Left: Scaled curved RadialQuickToolbar (Hold-Drag OR Tap) + discreet GeoCoordsPill.
  */
 @Composable
 fun MapHudOverlay(
@@ -113,6 +109,7 @@ fun MapHudOverlay(
 ) {
     val gameState by gameStateFlow.collectAsStateWithLifecycle()
     val saveSlots by saveSlotsFlow.collectAsStateWithLifecycle()
+    val metrics = LocalHudMetrics.current
     val isOnboardingActive = gameState.playerCountryId == null && uiState.startupState.isReady
     val hasOtherOccupiedSlots = remember(saveSlots) {
         saveSlots.any { it.isOccupied && !it.isCorrupted }
@@ -132,241 +129,242 @@ fun MapHudOverlay(
         }
     }
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .windowInsetsPadding(WindowInsets.displayCutout)
+            .padding(horizontal = metrics.outerPadH, vertical = metrics.outerPadV)
     ) {
-        val isCompactScreen = maxWidth < 600.dp
-        val isVeryNarrow = maxWidth < 360.dp
-        val outerHorizontalPad = if (isVeryNarrow) 6.dp else 10.dp
-        val headerEndClearance = if (isVeryNarrow) 46.dp else 50.dp
-
-        Box(
+        // TOP-LEFT: Ultra-slim single-row Presidential Header Bar + subtle status/feedback chips
+        Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = outerHorizontalPad, vertical = 8.dp)
+                .align(Alignment.TopStart)
+                .padding(end = metrics.headerEndClearance),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // TOP-LEFT / TOP: Responsive Presidential Header Bar when playing (or compact ORBE brand badge during onboarding)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(end = headerEndClearance),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                if (!isOnboardingActive && gameState.playerCountryId != null) {
-                    PresidentialHeaderBar(
-                        gameStateFlow = gameStateFlow,
-                        autosaveBadgeFlow = autosaveBadgeFlow,
-                        document = uiState.document,
-                        onProfileClick = onOpenPresidentProfileEditor,
-                        onSetPlayMode = onSetPlayMode
-                    )
-                } else {
-                    Surface(
-                        onClick = onWorldReset,
-                        shape = RoundedCornerShape(22.dp),
-                        color = OrbeColors.IosGlassSurface,
-                        border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .heightIn(min = 46.dp)
-                            .testTag("world_reset_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Public,
-                                contentDescription = stringResource(R.string.cd_world_reset),
-                                tint = OrbeColors.AccentGold,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = 15.sp,
-                                    letterSpacing = 1.8.sp
-                                ),
-                                color = OrbeColors.TextPrimary,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = uiState.isLoadingFullMap,
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = OrbeColors.IosGlassSurface,
-                        border = BorderStroke(0.9.dp, iosLiquidGlassBorder(OrbeColors.AccentCyanBright))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            IosActivityIndicator(
-                                size = 12.dp,
-                                color = OrbeColors.AccentCyanBright
-                            )
-                            Text(
-                                text = stringResource(R.string.status_loading_natural_earth),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                color = OrbeColors.TextSecondary
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = uiState.isSwitchingQuality,
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = OrbeColors.IosGlassSurface,
-                        border = BorderStroke(0.9.dp, iosLiquidGlassBorder(OrbeColors.AccentGold)),
-                        modifier = Modifier.testTag("quality_switch_chip")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            IosActivityIndicator(
-                                size = 12.dp,
-                                color = OrbeColors.AccentGold
-                            )
-                            Text(
-                                text = uiState.qualitySwitchNote.ifEmpty { stringResource(R.string.status_baking_ultra_4k) },
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                color = OrbeColors.TextPrimary
-                            )
-                        }
-                    }
-                }
-
-                SaveRecoveryBanner(
-                    noticeFlow = saveRecoveryNoticeFlow,
-                    onDismiss = onDismissSaveNotice,
-                    onStartFresh = onStartFreshPreservingCorruptSave
+            if (!isOnboardingActive && gameState.playerCountryId != null) {
+                PresidentialHeaderBar(
+                    gameStateFlow = gameStateFlow,
+                    autosaveBadgeFlow = autosaveBadgeFlow,
+                    document = uiState.document,
+                    onProfileClick = onOpenPresidentProfileEditor,
+                    onSetPlayMode = onSetPlayMode
                 )
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(metrics.drawerCornerRadius),
+                    color = OrbeColors.IosGlassSurface,
+                    border = BorderStroke(0.9.dp, OrbeColors.IosGlassHairline),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .heightIn(min = metrics.headerHeight)
+                        .iosPressClickable(pressedScale = 0.96f, onClick = onWorldReset)
+                        .testTag("world_reset_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Public,
+                            contentDescription = stringResource(R.string.cd_world_reset),
+                            tint = OrbeColors.AccentGold,
+                            modifier = Modifier.size(metrics.iconSizeMedium)
+                        )
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = metrics.drawerTitleSp,
+                                letterSpacing = 1.6.sp
+                            ),
+                            color = OrbeColors.TextPrimary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
 
+            AnimatedVisibility(
+                visible = uiState.isLoadingFullMap,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = OrbeColors.IosGlassSurface,
+                    border = BorderStroke(0.8.dp, iosLiquidGlassBorder(OrbeColors.AccentCyanBright))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        IosActivityIndicator(size = 11.dp, color = OrbeColors.AccentCyanBright)
+                        Text(
+                            text = stringResource(R.string.status_loading_natural_earth),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp),
+                            color = OrbeColors.TextSecondary
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = uiState.isSwitchingQuality,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = OrbeColors.IosGlassSurface,
+                    border = BorderStroke(0.8.dp, iosLiquidGlassBorder(OrbeColors.AccentGold)),
+                    modifier = Modifier.testTag("quality_switch_chip")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        IosActivityIndicator(size = 11.dp, color = OrbeColors.AccentGold)
+                        Text(
+                            text = uiState.qualitySwitchNote.ifEmpty { stringResource(R.string.status_baking_ultra_4k) },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp),
+                            color = OrbeColors.TextPrimary
+                        )
+                    }
+                }
+            }
+
+            SaveRecoveryBanner(
+                noticeFlow = saveRecoveryNoticeFlow,
+                onDismiss = onDismissSaveNotice,
+                onStartFresh = onStartFreshPreservingCorruptSave
+            )
+
+            Box(modifier = Modifier.widthIn(max = 310.dp)) {
                 DecisionFeedbackSlot(
                     feedbackFlow = decisionFeedbackFlow,
                     onDismiss = onDismissDecisionFeedback
                 )
             }
+        }
 
-            // TOP-RIGHT: Ultra-compact circular Settings button (opens dedicated full-screen Settings Hub)
-            SettingsCornerButton(
-                isOpen = uiState.isSettingsOpen,
-                onClick = { onOpenSettings(SettingsSection.HUB) },
-                modifier = Modifier.align(Alignment.TopEnd)
+        // TOP-RIGHT: Compact circular Settings button matching the landscape header height
+        SettingsCornerButton(
+            isOpen = uiState.isSettingsOpen,
+            onClick = { onOpenSettings(SettingsSection.HUB) },
+            modifier = Modifier.align(Alignment.TopEnd)
+        )
+
+        if (isOnboardingActive) {
+            // MANDATORY 2-STEP NATION & PRESIDENTIAL PROFILE ONBOARDING
+            NationOnboardingOverlay(
+                document = uiState.document,
+                gameState = gameState,
+                candidateCountry = uiState.onboardingCandidateCountry,
+                presidentName = uiState.onboardingPresidentName,
+                selectedAvatarId = uiState.onboardingAvatarId,
+                activeSaveSlot = uiState.activeSaveSlot,
+                hasOtherOccupiedSlots = hasOtherOccupiedSlots,
+                searchQuery = uiState.searchQuery,
+                searchResults = uiState.searchResults,
+                onSearchQueryChanged = onOnboardingSearchChanged,
+                onPickCountry = onOnboardingPickCountry,
+                onPresidentNameChanged = onOnboardingPresidentNameChanged,
+                onAvatarSelected = onOnboardingAvatarSelected,
+                onBackToPick = onOnboardingBackToPick,
+                onConfirmAssume = onOnboardingConfirmAssume,
+                onOpenLoadSaves = { onOpenSettings(SettingsSection.SAVES) }
+            )
+        } else if (gameState.playerCountryId != null) {
+            val playerSim = gameState.playerCountry
+
+            // Discreet Geo Coordinates readout tucked above the bottom-left quick radial button
+            AnimatedVisibility(
+                visible = uiState.activeHudModule == null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(bottom = metrics.medallionTouchSize + 4.dp)
+            ) {
+                GeoCoordsPill(geoFlow = geoFlow)
+            }
+
+            // RIGHT FLOATING SIDE SLOT — COMMAND DRAWER (All 7 modules)
+            // Strictly bounded between top Presidential Header and bottom medallions -> keeps center map 100% open!
+            AnimatedVisibility(
+                visible = uiState.activeHudModule != null && playerSim != null,
+                enter = fadeIn(tween(150)) + slideInHorizontally(tween(190)) { it / 2 },
+                exit = fadeOut(tween(130)) + slideOutHorizontally(tween(160)) { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(
+                        top = metrics.panelTopClearance,
+                        bottom = metrics.panelBottomClearance
+                    )
+                    .width(metrics.sidePanelWidth)
+                    .heightIn(max = metrics.sidePanelMaxHeight)
+            ) {
+                if (uiState.activeHudModule != null && playerSim != null) {
+                    TacticalCommandDrawer(
+                        module = uiState.activeHudModule,
+                        playerSim = playerSim,
+                        gameState = gameState,
+                        onClose = { onSelectHudModule(null) },
+                        onExecutePresidentialDecision = onExecutePresidentialDecision
+                    )
+                }
+            }
+
+            // RIGHT FLOATING SIDE SLOT — COUNTRY QUICK SWIPE PANEL
+            // Appears cleanly on the right edge when inspecting a country while keeping the left/center map visible!
+            AnimatedVisibility(
+                visible = uiState.selectedCountry != null && uiState.activeHudModule == null,
+                enter = fadeIn(tween(150)) + slideInHorizontally(tween(190)) { it / 2 },
+                exit = fadeOut(tween(130)) + slideOutHorizontally(tween(160)) { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(
+                        top = metrics.panelTopClearance,
+                        bottom = metrics.panelBottomClearance
+                    )
+                    .width(metrics.countryPanelWidth)
+                    .heightIn(max = metrics.sidePanelMaxHeight)
+            ) {
+                uiState.selectedCountry?.let { country ->
+                    CountryQuickSwipePanel(
+                        country = country,
+                        gameStateFlow = gameStateFlow,
+                        reliefAtlasRevisionFlow = reliefAtlasRevisionFlow,
+                        getReliefProfile = getReliefProfile,
+                        onAssumeGovernment = { onAssumeGovernment(country.id) },
+                        onExecutePresidentialDecision = onExecutePresidentialDecision,
+                        onClose = onCloseCard
+                    )
+                }
+            }
+
+            // BOTTOM-CENTER: 5 Compact Separated Circular 3D Metallic Medallions
+            TacticalBottomMedallionRow(
+                activeModule = uiState.activeHudModule,
+                onSelectModule = onSelectHudModule,
+                modifier = Modifier.align(Alignment.BottomCenter)
             )
 
-            if (isOnboardingActive) {
-                // MANDATORY 2-STEP NATION & PRESIDENTIAL PROFILE ONBOARDING
-                NationOnboardingOverlay(
-                    document = uiState.document,
-                    gameState = gameState,
-                    candidateCountry = uiState.onboardingCandidateCountry,
-                    presidentName = uiState.onboardingPresidentName,
-                    selectedAvatarId = uiState.onboardingAvatarId,
-                    activeSaveSlot = uiState.activeSaveSlot,
-                    hasOtherOccupiedSlots = hasOtherOccupiedSlots,
-                    searchQuery = uiState.searchQuery,
-                    searchResults = uiState.searchResults,
-                    onSearchQueryChanged = onOnboardingSearchChanged,
-                    onPickCountry = onOnboardingPickCountry,
-                    onPresidentNameChanged = onOnboardingPresidentNameChanged,
-                    onAvatarSelected = onOnboardingAvatarSelected,
-                    onBackToPick = onOnboardingBackToPick,
-                    onConfirmAssume = onOnboardingConfirmAssume,
-                    onOpenLoadSaves = { onOpenSettings(SettingsSection.SAVES) }
-                )
-            } else if (gameState.playerCountryId != null) {
-                // Discreet Geo Coordinates readout tucked above the bottom-left quick radial toolbar
-                // (Zoom + / - buttons hidden per user preference; pinch-to-zoom remains active on WorldMapCanvas).
-                AnimatedVisibility(
-                    visible = uiState.activeHudModule == null && (!isCompactScreen || uiState.selectedCountry == null),
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(bottom = 58.dp)
-                ) {
-                    GeoCoordsPill(geoFlow = geoFlow)
-                }
-
-                // COUNTRY QUICK SWIPE PANEL:
-                // - Compact screens (< 600.dp): Compact floating card centered cleanly above the 5 bottom medallions
-                //   while keeping the interactive world map open and visible above.
-                // - Wide screens (>= 600.dp): Docked cleanly at BottomEnd beside the bottom-left map controls.
-                val countryCardModifier = if (isCompactScreen) {
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 58.dp)
-                        .fillMaxWidth()
-                        .widthIn(max = 430.dp)
-                } else {
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(bottom = 58.dp)
-                        .widthIn(min = 310.dp, max = 390.dp)
-                }
-
-                AnimatedVisibility(
-                    visible = uiState.selectedCountry != null && uiState.activeHudModule == null,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
-                    modifier = countryCardModifier
-                ) {
-                    uiState.selectedCountry?.let { country ->
-                        CountryQuickSwipePanel(
-                            country = country,
-                            gameStateFlow = gameStateFlow,
-                            reliefAtlasRevisionFlow = reliefAtlasRevisionFlow,
-                            getReliefProfile = getReliefProfile,
-                            onAssumeGovernment = { onAssumeGovernment(country.id) },
-                            onExecutePresidentialDecision = onExecutePresidentialDecision,
-                            onClose = onCloseCard
-                        )
+            // BOTTOM-LEFT: Adaptive Curved Radial Quick Toolbar (Hold-Drag OR Tap)
+            RadialQuickToolbar(
+                activeModule = uiState.activeHudModule,
+                onSelectModule = { chosen ->
+                    if (uiState.activeHudModule == chosen) {
+                        onSelectHudModule(null)
+                    } else {
+                        onSelectHudModule(chosen)
                     }
-                }
-
-                // BOTTOM-CENTER: 5 Separated Circular 3D Metallic Medallion Buttons + Compact Floating Drawer
-                TacticalBottomHudDock(
-                    gameState = gameState,
-                    activeModule = uiState.activeHudModule,
-                    onSelectModule = onSelectHudModule,
-                    onSelectCountryOnMap = onSelectCountry,
-                    onExecutePresidentialDecision = onExecutePresidentialDecision,
-                    onSetPlayerTaxRate = onSetPlayerTaxRate,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
-
-                // BOTTOM-LEFT: Unique Metallic Circular Quick Toolbar (Hold-Drag OR Tap curved radial arc)
-                RadialQuickToolbar(
-                    activeModule = uiState.activeHudModule,
-                    onSelectModule = { chosen ->
-                        if (uiState.activeHudModule == chosen) {
-                            onSelectHudModule(null)
-                        } else {
-                            onSelectHudModule(chosen)
-                        }
-                    },
-                    modifier = Modifier.align(Alignment.BottomStart)
-                )
-            }
+                },
+                modifier = Modifier.align(Alignment.BottomStart)
+            )
         }
     }
 
@@ -391,23 +389,24 @@ private fun SettingsCornerButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val metrics = LocalHudMetrics.current
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier.size(48.dp)
+        modifier = modifier.size(metrics.settingsTouchSize)
     ) {
         Surface(
             shape = CircleShape,
             color = if (isOpen) OrbeColors.PanelSurfaceSolid else OrbeColors.IosGlassSurface,
             border = BorderStroke(
-                0.95.dp,
+                0.9.dp,
                 iosLiquidGlassBorder(
                     accent = if (isOpen) OrbeColors.AccentGold else OrbeColors.AccentCyanBright,
                     intensity = if (isOpen) 1.25f else 0.95f
                 )
             ),
-            shadowElevation = if (isOpen) 10.dp else 6.dp,
+            shadowElevation = if (isOpen) 10.dp else 5.dp,
             modifier = Modifier
-                .size(40.dp)
+                .size(metrics.settingsVisualSize)
                 .iosPressClickable(pressedScale = 0.92f, onClick = onClick)
                 .testTag("settings_button")
         ) {
@@ -416,7 +415,7 @@ private fun SettingsCornerButton(
                     imageVector = Icons.Outlined.Settings,
                     contentDescription = stringResource(R.string.cd_open_settings),
                     tint = if (isOpen) OrbeColors.AccentGold else OrbeColors.AccentCyanBright,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(metrics.iconSizeMedium)
                 )
             }
         }
@@ -449,6 +448,7 @@ private fun DecisionFeedbackSlot(
 private fun GeoCoordsPill(geoFlow: StateFlow<GeoReadout>) {
     val geo by geoFlow.collectAsStateWithLifecycle()
     if (!geo.hasReading) return
+    val metrics = LocalHudMetrics.current
 
     val geoText = if (geo.lat.isNaN() || geo.lon.isNaN()) {
         stringResource(R.string.geo_outside_map)
@@ -456,52 +456,18 @@ private fun GeoCoordsPill(geoFlow: StateFlow<GeoReadout>) {
         GeoMath.formatGeo(geo.lon, geo.lat)
     }
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(10.dp),
         color = OrbeColors.IosGlassSurface,
-        border = BorderStroke(0.85.dp, OrbeColors.AccentCyan.copy(alpha = 0.36f))
+        border = BorderStroke(0.75.dp, OrbeColors.AccentCyan.copy(alpha = 0.34f))
     ) {
         Text(
             text = geoText,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp),
             color = OrbeColors.TextMeta,
             modifier = Modifier
-                .padding(horizontal = 9.dp, vertical = 4.dp)
+                .padding(horizontal = 7.dp, vertical = 2.5.dp)
                 .testTag("geo_coords_label")
         )
-    }
-}
-
-@Composable
-private fun MapCircleControlButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    testTag: String,
-    tint: Color = OrbeColors.TextPrimary
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.size(48.dp)
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = OrbeColors.IosGlassSurface,
-            border = BorderStroke(0.9.dp, iosLiquidGlassBorder(OrbeColors.AccentCyanBright, intensity = 0.9f)),
-            shadowElevation = 5.dp,
-            modifier = Modifier
-                .size(38.dp)
-                .iosPressClickable(pressedScale = 0.92f, onClick = onClick)
-                .testTag(testTag)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = contentDescription,
-                    tint = tint,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
     }
 }
 
@@ -513,27 +479,31 @@ internal fun IosCompactKpiTile(
     modifier: Modifier = Modifier,
     subValue: String? = null
 ) {
+    val metrics = LocalHudMetrics.current
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(metrics.cardCornerRadius),
         color = OrbeColors.IosWidgetTile,
         border = BorderStroke(
-            width = 0.8.dp,
+            width = 0.75.dp,
             brush = Brush.linearGradient(
                 listOf(
                     OrbeColors.AccentCyan.copy(alpha = 0.34f),
-                    OrbeColors.IosGlassHairline.copy(alpha = 0.32f)
+                    OrbeColors.IosGlassHairline.copy(alpha = 0.30f)
                 )
             )
         ),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
+            modifier = Modifier.padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
+            verticalArrangement = Arrangement.spacedBy(0.5.dp)
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.2.sp),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = metrics.kpiLabelSp,
+                    lineHeight = (metrics.kpiLabelSp.value + 1.5f).sp
+                ),
                 color = OrbeColors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -541,7 +511,8 @@ internal fun IosCompactKpiTile(
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 12.5.sp,
+                    fontSize = metrics.kpiValueSp,
+                    lineHeight = (metrics.kpiValueSp.value + 1.8f).sp,
                     fontWeight = FontWeight.Bold
                 ),
                 color = accent,
@@ -551,7 +522,10 @@ internal fun IosCompactKpiTile(
             if (subValue != null) {
                 Text(
                     text = subValue,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = metrics.microSp,
+                        lineHeight = (metrics.microSp.value + 1.2f).sp
+                    ),
                     color = OrbeColors.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

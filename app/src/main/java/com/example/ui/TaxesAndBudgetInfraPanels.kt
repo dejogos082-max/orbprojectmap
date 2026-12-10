@@ -77,22 +77,22 @@ fun TaxesPanel(
         abs(draft.consumptionTaxRate - savedProfile.consumptionTaxRate) > 0.002 ||
         abs(draft.wealthTaxRate - savedProfile.wealthTaxRate) > 0.002
 
+    val metrics = LocalHudMetrics.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("taxes_panel"),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        verticalArrangement = Arrangement.spacedBy(metrics.sectionGap)
     ) {
-        // Immediate live preview header (applied at monthly close)
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(metrics.cardCornerRadius),
             color = OrbeColors.IosWidgetTile,
-            border = BorderStroke(0.9.dp, iosLiquidGlassBorder(OrbeColors.AccentGold, intensity = 0.85f)),
+            border = BorderStroke(0.85.dp, iosLiquidGlassBorder(OrbeColors.AccentGold, intensity = 0.85f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier.padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -100,20 +100,20 @@ fun TaxesPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Prévia Fiscal · Fechamento Mensal",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.8.sp, fontWeight = FontWeight.Bold),
+                        text = "Prévia · Fechamento Mensal",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.Bold),
                         color = OrbeColors.AccentGold
                     )
                     Text(
                         text = "Efetiva ${(draft.effectiveCompositeTaxRate() * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.8.sp, fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.Bold),
                         color = OrbeColors.TextPrimary
                     )
                 }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(metrics.itemGap)
                 ) {
                     val revDeltaSign = if (preview.revenueDeltaMillions >= 0.0) "+" else "-"
                     val revColor = if (preview.revenueDeltaMillions >= 0.0) OrbeColors.AccentEmerald else OrbeColors.IosCoral
@@ -146,8 +146,8 @@ fun TaxesPanel(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 205.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+                .heightIn(max = (metrics.drawerInnerListMaxHeight - 36.dp).coerceAtLeast(80.dp)),
+            verticalArrangement = Arrangement.spacedBy(metrics.itemGap),
             contentPadding = PaddingValues(bottom = 2.dp)
         ) {
             item {
@@ -231,16 +231,17 @@ fun TaxesPanel(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             IosGlassButton(
                 onClick = { draft = savedProfile },
                 enabled = isDirty,
                 accent = OrbeColors.TextSecondary,
-                minHeight = 40.dp,
-                modifier = Modifier.weight(0.38f)
+                minHeight = metrics.actionButtonMinHeight,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.weight(0.36f)
             ) {
-                Text("Restaurar", style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp))
+                Text("Restaurar", style = MaterialTheme.typography.labelLarge.copy(fontSize = metrics.bodySp))
             }
             IosCapsuleButton(
                 onClick = {
@@ -254,14 +255,15 @@ fun TaxesPanel(
                 enabled = isDirty,
                 containerColor = OrbeColors.AccentGold,
                 contentColor = Color(0xFF141008),
-                minHeight = 40.dp,
+                minHeight = metrics.actionButtonMinHeight,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 modifier = Modifier
-                    .weight(0.62f)
+                    .weight(0.64f)
                     .testTag("apply_tax_reform_button")
             ) {
                 Text(
-                    text = if (isDirty) "Aplicar Reforma Tributária" else "Alíquotas em Vigor",
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    text = if (isDirty) "Aplicar Reforma" else "Alíquotas Ativas",
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = metrics.bodySp, fontWeight = FontWeight.Bold)
                 )
             }
         }
@@ -278,15 +280,16 @@ private fun TaxSliderRow(
     testTag: String,
     onChange: (Float) -> Unit
 ) {
+    val metrics = LocalHudMetrics.current
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(metrics.cardCornerRadius),
         color = OrbeColors.IosWidgetTile,
         border = BorderStroke(0.7.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.4f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
+            modifier = Modifier.padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
+            verticalArrangement = Arrangement.spacedBy(0.5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -295,7 +298,7 @@ private fun TaxSliderRow(
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = metrics.cardTitleSp, fontWeight = FontWeight.SemiBold),
                     color = OrbeColors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -303,13 +306,13 @@ private fun TaxSliderRow(
                 )
                 Text(
                     text = "${(value * 100f).roundToInt()}%",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.cardTitleSp, fontWeight = FontWeight.Bold),
                     color = accent
                 )
             }
             Text(
                 text = hint,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.9.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp),
                 color = OrbeColors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -335,17 +338,18 @@ fun InfrastructurePanel(
     gameState: GameState,
     onExecuteDecision: (PresidentialDecisionRequest) -> Unit
 ) {
+    val metrics = LocalHudMetrics.current
     val dev = playerSim.development
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("infrastructure_panel"),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        verticalArrangement = Arrangement.spacedBy(metrics.sectionGap)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(metrics.itemGap)
         ) {
             IosCompactKpiTile(
                 label = "Índice Nacional",
@@ -364,8 +368,8 @@ fun InfrastructurePanel(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 264.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .heightIn(max = metrics.drawerInnerListMaxHeight),
+            verticalArrangement = Arrangement.spacedBy(metrics.itemGap),
             contentPadding = PaddingValues(bottom = 2.dp)
         ) {
             items(InfrastructureSector.entries, key = { it.stableId }) { sector ->
@@ -376,47 +380,47 @@ fun InfrastructurePanel(
                 val isMax = state.level >= NationalDevConfig.MAX_INFRASTRUCTURE_LEVEL
 
                 Surface(
-                    shape = RoundedCornerShape(13.dp),
+                    shape = RoundedCornerShape(metrics.cardCornerRadius),
                     color = OrbeColors.IosWidgetTile,
-                    border = BorderStroke(0.85.dp, iosLiquidGlassBorder(OrbeColors.AccentCyanBright, intensity = 0.72f)),
+                    border = BorderStroke(0.75.dp, iosLiquidGlassBorder(OrbeColors.AccentCyanBright, intensity = 0.72f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 9.dp, vertical = 7.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                            .padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
+                        verticalArrangement = Arrangement.spacedBy(3.5.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.5.dp)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
                                         text = sector.labelPt,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.6.sp, fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = metrics.cardTitleSp, fontWeight = FontWeight.Bold),
                                         color = OrbeColors.TextPrimary
                                     )
                                     Surface(
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = RoundedCornerShape(5.dp),
                                         color = OrbeColors.AccentCyan.copy(alpha = 0.2f)
                                     ) {
                                         Text(
-                                            text = "Nv. ${state.level}/${NationalDevConfig.MAX_INFRASTRUCTURE_LEVEL}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.6.sp, fontWeight = FontWeight.Bold),
+                                            text = "Nv.${state.level}/${NationalDevConfig.MAX_INFRASTRUCTURE_LEVEL}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.Bold),
                                             color = OrbeColors.AccentCyanBright,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
                                         )
                                     }
                                 }
                                 Text(
                                     text = sector.subtitlePt,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.3.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp),
                                     color = OrbeColors.TextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -436,13 +440,13 @@ fun InfrastructurePanel(
                                     enabled = !isMax && playerSim.economy.treasury >= cost,
                                     containerColor = OrbeColors.AccentCyanBright,
                                     contentColor = Color(0xFF041422),
-                                    minHeight = 36.dp,
-                                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                    minHeight = metrics.actionButtonMinHeight,
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
                                     modifier = Modifier.testTag("upgrade_${sector.stableId}")
                                 ) {
                                     Text(
                                         text = if (isMax) "Máx" else "${EconomyConfig.formatOrbes(cost)} · ${days}d",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.4.sp, fontWeight = FontWeight.Bold)
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp, fontWeight = FontWeight.Bold)
                                     )
                                 }
                             }
@@ -452,7 +456,7 @@ fun InfrastructurePanel(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 IosSlimProgressBar(
                                     progress = order.progress01,
@@ -461,7 +465,7 @@ fun InfrastructurePanel(
                                 )
                                 Text(
                                     text = "Obra · ${order.remainingDays}d",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.2.sp, fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.Bold),
                                     color = OrbeColors.AccentCyanBright
                                 )
                             }
@@ -483,6 +487,7 @@ fun BudgetPanel(
     gameState: GameState,
     onExecuteDecision: (PresidentialDecisionRequest) -> Unit
 ) {
+    val metrics = LocalHudMetrics.current
     var tab by remember { mutableIntStateOf(0) }
     val econ = playerSim.economy
     val gov = playerSim.government
@@ -493,11 +498,11 @@ fun BudgetPanel(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("budget_panel"),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        verticalArrangement = Arrangement.spacedBy(metrics.sectionGap)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(metrics.itemGap)
         ) {
             IosCompactKpiTile(
                 label = "Receita/mês",
@@ -529,12 +534,13 @@ fun BudgetPanel(
             accent = OrbeColors.AccentEmerald
         )
 
+        val listMaxH = (metrics.drawerInnerListMaxHeight - 32.dp).coerceAtLeast(86.dp)
         if (tab == 0) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 236.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                    .heightIn(max = listMaxH),
+                verticalArrangement = Arrangement.spacedBy(metrics.itemGap),
                 contentPadding = PaddingValues(bottom = 2.dp)
             ) {
                 items(MinistryId.entries, key = { it.stableId }) { ministry ->
@@ -543,31 +549,33 @@ fun BudgetPanel(
                     val allocated = mState?.allocatedBudgetMonthly ?: 0.0
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(metrics.cardCornerRadius),
                         color = OrbeColors.IosWidgetTile,
-                        border = BorderStroke(0.75.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f)),
+                        border = BorderStroke(0.7.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                                .padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = ministry.shortNamePt,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.2.sp, fontWeight = FontWeight.Bold),
-                                    color = OrbeColors.TextPrimary
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = metrics.cardTitleSp, fontWeight = FontWeight.Bold),
+                                    color = OrbeColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "${EconomyConfig.formatOrbes(allocated)}/mês",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.3.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp),
                                     color = OrbeColors.TextSecondary
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                 MinistryPriority.entries.forEach { prio ->
                                     val selected = prio == curPrio
                                     val tint = when (prio) {
@@ -576,9 +584,9 @@ fun BudgetPanel(
                                         MinistryPriority.HIGH -> OrbeColors.AccentGold
                                     }
                                     Surface(
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = RoundedCornerShape(7.dp),
                                         color = if (selected) tint.copy(alpha = 0.24f) else Color.Transparent,
-                                        border = BorderStroke(0.8.dp, if (selected) tint else OrbeColors.IosGlassHairline.copy(alpha = 0.35f)),
+                                        border = BorderStroke(0.75.dp, if (selected) tint else OrbeColors.IosGlassHairline.copy(alpha = 0.35f)),
                                         modifier = Modifier
                                             .iosPressClickable(pressedScale = 0.94f) {
                                                 onExecuteDecision(
@@ -594,11 +602,11 @@ fun BudgetPanel(
                                         Text(
                                             text = prio.labelPt,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 9.2.sp,
+                                                fontSize = metrics.microSp,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                             ),
                                             color = if (selected) tint else OrbeColors.TextSecondary,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+                                            modifier = Modifier.padding(horizontal = 5.5.dp, vertical = 3.5.dp)
                                         )
                                     }
                                 }
@@ -611,18 +619,18 @@ fun BudgetPanel(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 236.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .heightIn(max = listMaxH),
+                verticalArrangement = Arrangement.spacedBy(metrics.itemGap),
                 contentPadding = PaddingValues(bottom = 2.dp)
             ) {
                 items(GovernmentCatalog.policies, key = { it.policyId }) { def ->
                     val isActive = def.policyId in gov.activePolicyIds
                     val validation = GovernmentCatalog.validateActivation(def, playerSim)
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(metrics.cardCornerRadius),
                         color = if (isActive) OrbeColors.AccentEmerald.copy(alpha = 0.14f) else OrbeColors.IosWidgetTile,
                         border = BorderStroke(
-                            0.8.dp,
+                            0.75.dp,
                             iosLiquidGlassBorder(if (isActive) OrbeColors.AccentEmerald else OrbeColors.AccentCyanBright, 0.7f)
                         ),
                         modifier = Modifier.fillMaxWidth()
@@ -630,19 +638,21 @@ fun BudgetPanel(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 9.dp, vertical = 7.dp),
+                                .padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.5.dp)) {
                                 Text(
                                     text = def.namePt,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.2.sp, fontWeight = FontWeight.Bold),
-                                    color = OrbeColors.TextPrimary
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = metrics.cardTitleSp, fontWeight = FontWeight.Bold),
+                                    color = OrbeColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = def.effects.summaryPt,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.2.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp),
                                     color = OrbeColors.TextSecondary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -660,10 +670,10 @@ fun BudgetPanel(
                                     },
                                     accent = OrbeColors.IosCoral,
                                     contentColor = OrbeColors.IosCoral,
-                                    minHeight = 36.dp,
-                                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
+                                    minHeight = metrics.actionButtonMinHeight,
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)
                                 ) {
-                                    Text("Encerrar", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.6.sp, fontWeight = FontWeight.Bold))
+                                    Text("Encerrar", style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp, fontWeight = FontWeight.Bold))
                                 }
                             } else {
                                 IosCapsuleButton(
@@ -678,12 +688,12 @@ fun BudgetPanel(
                                     enabled = validation.canActivate,
                                     containerColor = OrbeColors.AccentEmerald,
                                     contentColor = Color(0xFF061A12),
-                                    minHeight = 36.dp,
-                                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
+                                    minHeight = metrics.actionButtonMinHeight,
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)
                                 ) {
                                     Text(
                                         text = EconomyConfig.formatOrbes(validation.costQuote.upfrontCost),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.4.sp, fontWeight = FontWeight.Bold)
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp, fontWeight = FontWeight.Bold)
                                     )
                                 }
                             }

@@ -112,15 +112,16 @@ fun FactoriesPanel(
             state = pagerState,
             modifier = Modifier.fillMaxWidth()
         ) { page ->
+            val metrics = LocalHudMetrics.current
             val category = if (page == 0) FactoryCategory.BASE_EXTRACTIVE else FactoryCategory.CONSUMER_AGRO
             val list = FactoryType.entries.filter { it.category == category }
 
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 248.dp)
+                    .heightIn(max = metrics.drawerInnerListMaxHeight)
                     .testTag(if (page == 0) "factories_page_base" else "factories_page_consumer"),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(metrics.itemGap),
                 contentPadding = PaddingValues(bottom = 2.dp)
             ) {
                 items(list, key = { it.stableId }) { factoryType ->
@@ -143,6 +144,7 @@ private fun FactoryRowCard(
     gameState: GameState,
     onExecuteDecision: (PresidentialDecisionRequest) -> Unit
 ) {
+    val metrics = LocalHudMetrics.current
     val dev = playerSim.development
     val unit = dev.factoryState(type)
     val order = dev.activeOrderFor(ConstructionCategory.FACTORY, type.stableId)
@@ -153,10 +155,10 @@ private fun FactoryRowCard(
     val mwDraw = (unit.level * type.energyDemandMw).roundToInt()
 
     Surface(
-        shape = RoundedCornerShape(13.dp),
+        shape = RoundedCornerShape(metrics.cardCornerRadius),
         color = OrbeColors.IosWidgetTile,
         border = BorderStroke(
-            0.85.dp,
+            0.8.dp,
             iosLiquidGlassBorder(
                 accent = if (order != null) OrbeColors.AccentCyanBright else if (!canBuild) OrbeColors.IosCoral else OrbeColors.AccentGold,
                 intensity = 0.72f
@@ -167,42 +169,42 @@ private fun FactoryRowCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 9.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+                .padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
+            verticalArrangement = Arrangement.spacedBy(3.5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.5.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = type.labelPt,
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.8.sp, fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = metrics.cardTitleSp, fontWeight = FontWeight.Bold),
                             color = OrbeColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(5.dp),
                             color = if (unit.level > 0) OrbeColors.AccentGold.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f)
                         ) {
                             Text(
-                                text = "Nv. ${unit.level}/${NationalDevConfig.MAX_FACTORY_LEVEL}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.6.sp, fontWeight = FontWeight.Bold),
+                                text = "Nv.${unit.level}/${NationalDevConfig.MAX_FACTORY_LEVEL}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.Bold),
                                 color = if (unit.level > 0) OrbeColors.AccentGold else OrbeColors.TextSecondary,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
                             )
                         }
                     }
 
                     Text(
                         text = "${type.subtitlePt} · ${if (unit.level > 0 && unit.isActive) "${mwDraw} MW" else "${type.energyDemandMw.roundToInt()} MW/nv"}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.3.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp),
                         color = OrbeColors.TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -211,7 +213,7 @@ private fun FactoryRowCard(
                     if (supplyBadge != null) {
                         Text(
                             text = supplyBadge,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.SemiBold),
                             color = if (canBuild) OrbeColors.AccentEmerald else OrbeColors.IosCoral
                         )
                     }
@@ -219,7 +221,7 @@ private fun FactoryRowCard(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (unit.level > 0) {
                         IosGlassButton(
@@ -232,15 +234,15 @@ private fun FactoryRowCard(
                                 )
                             },
                             accent = if (unit.isActive) OrbeColors.AccentEmerald else OrbeColors.TextSecondary,
-                            minHeight = 36.dp,
-                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+                            minHeight = metrics.actionButtonMinHeight,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
                             modifier = Modifier.testTag("toggle_${type.stableId}")
                         ) {
                             Icon(
                                 imageVector = if (unit.isActive) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                 contentDescription = if (unit.isActive) "Pausar fábrica" else "Ativar fábrica",
                                 tint = if (unit.isActive) OrbeColors.AccentEmerald else OrbeColors.TextSecondary,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(metrics.iconSizeSmall)
                             )
                         }
                     }
@@ -259,15 +261,15 @@ private fun FactoryRowCard(
                             enabled = canBuild && !isMax && playerSim.economy.treasury >= cost,
                             containerColor = if (unit.level == 0) OrbeColors.AccentEmerald else OrbeColors.AccentGold,
                             contentColor = Color(0xFF0A111C),
-                            minHeight = 36.dp,
-                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                            minHeight = metrics.actionButtonMinHeight,
+                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
                             modifier = Modifier.testTag("build_${type.stableId}")
                         ) {
-                            Icon(Icons.Filled.Build, contentDescription = null, modifier = Modifier.size(12.dp))
-                            Spacer(Modifier.size(3.dp))
+                            Icon(Icons.Filled.Build, contentDescription = null, modifier = Modifier.size(11.dp))
+                            Spacer(Modifier.size(2.5.dp))
                             Text(
                                 text = if (isMax) "Máx" else "${EconomyConfig.formatOrbes(cost)} · ${days}d",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.4.sp, fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp, fontWeight = FontWeight.Bold)
                             )
                         }
                     }
@@ -278,7 +280,7 @@ private fun FactoryRowCard(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     IosSlimProgressBar(
                         progress = order.progress01,
@@ -286,8 +288,8 @@ private fun FactoryRowCard(
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = "Em obra · ${order.remainingDays}d",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.2.sp, fontWeight = FontWeight.Bold),
+                        text = "Obra · ${order.remainingDays}d",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.Bold),
                         color = OrbeColors.AccentCyanBright
                     )
                 }
@@ -308,6 +310,7 @@ fun EnergyPanel(
     gameState: GameState,
     onExecuteDecision: (PresidentialDecisionRequest) -> Unit
 ) {
+    val metrics = LocalHudMetrics.current
     val dev = playerSim.development
     val loadRatio = (dev.energyDemandMw / dev.energySupplyMw.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1.4f)
     val gridColor = when {
@@ -320,18 +323,17 @@ fun EnergyPanel(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("energy_panel"),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        verticalArrangement = Arrangement.spacedBy(metrics.sectionGap)
     ) {
-        // Live national grid balance card
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(metrics.cardCornerRadius),
             color = OrbeColors.IosWidgetTile,
-            border = BorderStroke(0.9.dp, iosLiquidGlassBorder(gridColor, intensity = 0.9f)),
+            border = BorderStroke(0.85.dp, iosLiquidGlassBorder(gridColor, intensity = 0.9f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                modifier = Modifier.padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
+                verticalArrangement = Arrangement.spacedBy(3.5.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -340,23 +342,23 @@ fun EnergyPanel(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
                             imageVector = if (dev.hasEnergyDeficit) Icons.Filled.Warning else Icons.Filled.Bolt,
                             contentDescription = null,
                             tint = gridColor,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(metrics.iconSizeSmall)
                         )
                         Text(
-                            text = "Oferta ${NationalDevConfig.formatMw(dev.energySupplyMw)} / Demanda ${NationalDevConfig.formatMw(dev.energyDemandMw)}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.2.sp, fontWeight = FontWeight.Bold),
+                            text = "${NationalDevConfig.formatMw(dev.energySupplyMw)} / ${NationalDevConfig.formatMw(dev.energyDemandMw)}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = metrics.cardTitleSp, fontWeight = FontWeight.Bold),
                             color = OrbeColors.TextPrimary
                         )
                     }
                     Text(
                         text = "${(dev.cleanEnergyShare * 100).roundToInt()}% limpa",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.8.sp, fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp, fontWeight = FontWeight.Bold),
                         color = OrbeColors.AccentEmerald
                     )
                 }
@@ -364,27 +366,31 @@ fun EnergyPanel(
                 IosSlimProgressBar(
                     progress = (loadRatio / 1.15f).coerceIn(0f, 1f),
                     color = gridColor,
-                    height = 6.dp
+                    height = 4.5.dp
                 )
 
                 Text(
                     text = if (dev.hasEnergyDeficit) {
-                        "DÉFICIT ELÉTRICO: produção das fábricas reduzida para ${(dev.energyEfficiencyFactor * 100).roundToInt()}%, reduzindo PIB e aprovação."
+                        "DÉFICIT ELÉTRICO: fábricas em ${(dev.energyEfficiencyFactor * 100).roundToInt()}% (reduz PIB e aprovação)."
                     } else {
-                        "Matriz estável (+${NationalDevConfig.formatMw(dev.energyBalanceMw)} de folga). Energia limpa eleva a Ecologia."
+                        "Folga +${NationalDevConfig.formatMw(dev.energyBalanceMw)} · Energia limpa eleva Ecologia."
                     },
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.4.sp, lineHeight = 12.sp),
-                    color = if (dev.hasEnergyDeficit) OrbeColors.IosCoral else OrbeColors.TextSecondary
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = metrics.microSp,
+                        lineHeight = (metrics.microSp.value + 1.5f).sp
+                    ),
+                    color = if (dev.hasEnergyDeficit) OrbeColors.IosCoral else OrbeColors.TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
-        // 6 Power plant types list
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 248.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .heightIn(max = metrics.drawerInnerListMaxHeight),
+            verticalArrangement = Arrangement.spacedBy(metrics.itemGap),
             contentPadding = PaddingValues(bottom = 2.dp)
         ) {
             items(PowerPlantType.entries, key = { it.stableId }) { plant ->
@@ -396,47 +402,49 @@ fun EnergyPanel(
                 val plantAccent = if (plant.isClean) OrbeColors.AccentEmerald else Color(0xFFFFB74D)
 
                 Surface(
-                    shape = RoundedCornerShape(13.dp),
+                    shape = RoundedCornerShape(metrics.cardCornerRadius),
                     color = OrbeColors.IosWidgetTile,
-                    border = BorderStroke(0.8.dp, iosLiquidGlassBorder(plantAccent, intensity = 0.7f)),
+                    border = BorderStroke(0.75.dp, iosLiquidGlassBorder(plantAccent, intensity = 0.7f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 9.dp, vertical = 7.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                            .padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
+                        verticalArrangement = Arrangement.spacedBy(3.5.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.5.dp)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
                                         text = plant.labelPt,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.6.sp, fontWeight = FontWeight.Bold),
-                                        color = OrbeColors.TextPrimary
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = metrics.cardTitleSp, fontWeight = FontWeight.Bold),
+                                        color = OrbeColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Surface(
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = RoundedCornerShape(5.dp),
                                         color = plantAccent.copy(alpha = 0.18f)
                                     ) {
                                         Text(
-                                            text = "${unit.count} un. · +${NationalDevConfig.formatMw(plant.outputMwPerUnit)}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.6.sp, fontWeight = FontWeight.Bold),
+                                            text = "${unit.count}x · +${NationalDevConfig.formatMw(plant.outputMwPerUnit)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.Bold),
                                             color = plantAccent,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
                                         )
                                     }
                                 }
                                 Text(
                                     text = plant.subtitlePt + if (plant.requiresUraniumSupply && !canBuild) " (Requer Urânio)" else "",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.3.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp),
                                     color = if (plant.requiresUraniumSupply && !canBuild) OrbeColors.IosCoral else OrbeColors.TextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -445,7 +453,7 @@ fun EnergyPanel(
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 if (unit.count > 0) {
                                     IosGlassButton(
@@ -458,15 +466,15 @@ fun EnergyPanel(
                                             )
                                         },
                                         accent = OrbeColors.IosCoral,
-                                        minHeight = 36.dp,
-                                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+                                        minHeight = metrics.actionButtonMinHeight,
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
                                         modifier = Modifier.testTag("decommission_${plant.stableId}")
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.Remove,
                                             contentDescription = "Desativar usina",
                                             tint = OrbeColors.IosCoral,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(metrics.iconSizeSmall)
                                         )
                                     }
                                 }
@@ -485,13 +493,13 @@ fun EnergyPanel(
                                         enabled = canBuild && !isMax && playerSim.economy.treasury >= cost,
                                         containerColor = plantAccent,
                                         contentColor = Color(0xFF0A111C),
-                                        minHeight = 36.dp,
-                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                        minHeight = metrics.actionButtonMinHeight,
+                                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
                                         modifier = Modifier.testTag("build_${plant.stableId}")
                                     ) {
                                         Text(
                                             text = if (isMax) "Máx" else "${EconomyConfig.formatOrbes(cost)} · ${days}d",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.4.sp, fontWeight = FontWeight.Bold)
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp, fontWeight = FontWeight.Bold)
                                         )
                                     }
                                 }
@@ -502,7 +510,7 @@ fun EnergyPanel(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 IosSlimProgressBar(
                                     progress = order.progress01,
@@ -510,8 +518,8 @@ fun EnergyPanel(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = "Construindo · ${order.remainingDays}d",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.2.sp, fontWeight = FontWeight.Bold),
+                                    text = "Obra · ${order.remainingDays}d",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.Bold),
                                     color = plantAccent
                                 )
                             }

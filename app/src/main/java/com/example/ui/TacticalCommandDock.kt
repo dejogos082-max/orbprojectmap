@@ -1,27 +1,20 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,7 +24,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,7 +45,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -69,81 +60,35 @@ import com.example.simulation.PresidentialDecisionRequest
 import com.example.ui.theme.OrbeColors
 
 /**
- * Map-first ultra-compact bottom command layer (ORBE v1.14):
- * - 5 individually separated circular 3D metallic thematic medallions floating directly above
- *   the interactive map: Governo, Fábricas, Energia, Impostos, ONU.
- * - Cleanly leaves start clearance on compact phones for the bottom-left Radial Quick Toolbar.
- * - Dark iOS Liquid Glass command drawer slides smoothly above the medallions for all 7 modules
- *   (the 5 bottom dock panels + Infraestrutura and Orçamentos opened from the radial quick arc).
+ * Compact 5-Medallion Bottom Row for landscape play (ORBE v1.15):
+ * - 5 individually separated circular 3D metallic thematic medallions scaled dynamically by
+ *   [LocalHudMetrics]: Governo, Fábricas, Energia, Impostos, ONU.
+ * - Zero Android Material ripple — uses native iOS spring lift & press scaling.
  */
 @Composable
-fun TacticalBottomHudDock(
-    gameState: GameState,
+fun TacticalBottomMedallionRow(
     activeModule: HudCommandModule?,
     onSelectModule: (HudCommandModule?) -> Unit,
-    onSelectCountryOnMap: (String) -> Unit,
-    onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
-    onSetPlayerTaxRate: (Double) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val playerSim = gameState.playerCountry ?: return
+    val metrics = LocalHudMetrics.current
 
-    Column(
+    Row(
         modifier = modifier
-            .fillMaxWidth()
-            .widthIn(max = 500.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 4.dp)
+            .testTag("tactical_bottom_hud_dock"),
+        horizontalArrangement = Arrangement.spacedBy(metrics.medallionGap, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        // Dark iOS Liquid Glass Command Drawer directly above the circular medallions
-        AnimatedVisibility(
-            visible = activeModule != null,
-            enter = fadeIn(tween(170)) + slideInVertically(tween(200)) { it / 3 } + expandVertically(),
-            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 3 } + shrinkVertically()
-        ) {
-            activeModule?.let { module ->
-                TacticalCommandDrawer(
-                    module = module,
-                    playerSim = playerSim,
-                    gameState = gameState,
-                    onClose = { onSelectModule(null) },
-                    onExecutePresidentialDecision = onExecutePresidentialDecision
-                )
-            }
-        }
-
-        // 5 Separated Floating Circular 3D Metallic Medallions (zero overlap with Bottom-Left Quick Button)
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
-            val isVeryNarrow = maxWidth < 360.dp
-            val needsQuickClearance = maxWidth < 460.dp
-            val startClearance = if (needsQuickClearance) 52.dp else 0.dp
-            val gap = when {
-                isVeryNarrow -> 2.dp
-                maxWidth < 410.dp -> 5.dp
-                else -> 11.dp
-            }
-            val visualDiameter = if (isVeryNarrow) 38.dp else 43.dp
-
-            Row(
-                modifier = Modifier
-                    .padding(start = startClearance, end = 2.dp, top = 2.dp, bottom = 2.dp)
-                    .testTag("tactical_bottom_hud_dock"),
-                horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                HudCommandModule.bottomDockModules.forEach { module ->
-                    MedallionCommandButton(
-                        module = module,
-                        contentDescriptionText = moduleTitle(module),
-                        selected = activeModule == module,
-                        visualSize = visualDiameter,
-                        onClick = { onSelectModule(module) }
-                    )
-                }
-            }
+        HudCommandModule.bottomDockModules.forEach { module ->
+            MedallionCommandButton(
+                module = module,
+                contentDescriptionText = moduleTitle(module),
+                selected = activeModule == module,
+                touchSize = metrics.medallionTouchSize,
+                visualSize = metrics.medallionVisualSize,
+                onClick = { onSelectModule(module) }
+            )
         }
     }
 }
@@ -153,12 +98,13 @@ private fun MedallionCommandButton(
     module: HudCommandModule,
     contentDescriptionText: String,
     selected: Boolean,
+    touchSize: Dp,
     visualSize: Dp,
     onClick: () -> Unit
 ) {
     val accent = moduleAccentColor(module)
     val liftY by animateDpAsState(
-        targetValue = if (selected) (-5).dp else 0.dp,
+        targetValue = if (selected) (-4).dp else 0.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -166,7 +112,7 @@ private fun MedallionCommandButton(
         label = "medallion_lift"
     )
     val scale by animateFloatAsState(
-        targetValue = if (selected) 1.08f else 1.0f,
+        targetValue = if (selected) 1.07f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -178,14 +124,10 @@ private fun MedallionCommandButton(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .offset(y = liftY)
-            .size(48.dp)
+            .size(touchSize)
             .semantics { contentDescription = contentDescriptionText }
             .clip(CircleShape)
-            .clickable(
-                role = Role.Button,
-                onClickLabel = contentDescriptionText,
-                onClick = onClick
-            )
+            .iosPressClickable(pressedScale = 0.91f, onClick = onClick)
             .testTag(module.testTag)
     ) {
         Box(
@@ -197,7 +139,7 @@ private fun MedallionCommandButton(
                     scaleY = scale
                 }
                 .shadow(
-                    elevation = if (selected) 14.dp else 8.dp,
+                    elevation = if (selected) 12.dp else 6.dp,
                     shape = CircleShape,
                     ambientColor = if (selected) accent else Color.Black,
                     spotColor = if (selected) accent else Color.Black
@@ -205,7 +147,7 @@ private fun MedallionCommandButton(
                 .clip(CircleShape)
                 .background(OrbeColors.PanelSurfaceSolid)
                 .border(
-                    width = if (selected) 2.dp else 1.15.dp,
+                    width = if (selected) 1.8.dp else 1.05.dp,
                     color = if (selected) accent else OrbeColors.AccentCyan.copy(alpha = 0.55f),
                     shape = CircleShape
                 )
@@ -239,22 +181,29 @@ private fun MedallionCommandButton(
     }
 }
 
+/**
+ * Right-docked high-density Dark iOS Liquid Glass Command Drawer for all 7 modules
+ * (Governo, Fábricas, Energia, Impostos, ONU, Infraestrutura, Orçamentos).
+ * Sized strictly from [LocalHudMetrics] so it never collides with header or medallions.
+ */
 @Composable
-private fun TacticalCommandDrawer(
+internal fun TacticalCommandDrawer(
     module: HudCommandModule,
     playerSim: CountrySimState,
     gameState: GameState,
     onClose: () -> Unit,
-    onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit
+    onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val metrics = LocalHudMetrics.current
     val accent = moduleAccentColor(module)
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(metrics.drawerCornerRadius),
         color = OrbeColors.IosGlassSurface,
-        border = BorderStroke(0.95.dp, iosLiquidGlassBorder(accent, intensity = 1.05f)),
-        shadowElevation = 18.dp,
-        modifier = Modifier
+        border = BorderStroke(0.9.dp, iosLiquidGlassBorder(accent, intensity = 1.05f)),
+        shadowElevation = 16.dp,
+        modifier = modifier
             .fillMaxWidth()
             .testTag("tactical_command_drawer")
     ) {
@@ -262,10 +211,10 @@ private fun TacticalCommandDrawer(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(iosLiquidGlassSheen(accent))
-                .padding(horizontal = 11.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+                .padding(horizontal = metrics.drawerPadH, vertical = metrics.drawerPadV),
+            verticalArrangement = Arrangement.spacedBy(metrics.sectionGap)
         ) {
-            // Ultra-compact iOS Liquid Glass Drawer Header
+            // High-density single-row iOS Liquid Glass Drawer Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -273,7 +222,7 @@ private fun TacticalCommandDrawer(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Image(
@@ -281,28 +230,32 @@ private fun TacticalCommandDrawer(
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(metrics.headerAvatarSize)
                             .clip(CircleShape)
-                            .border(1.dp, accent.copy(alpha = 0.8f), CircleShape)
+                            .border(0.9.dp, accent.copy(alpha = 0.8f), CircleShape)
                             .graphicsLayer {
                                 scaleX = 1.15f
                                 scaleY = 1.15f
                             }
                     )
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         Text(
                             text = moduleTitle(module),
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 14.5.sp,
+                                fontSize = metrics.drawerTitleSp,
                                 fontWeight = FontWeight.Bold,
-                                lineHeight = 17.sp
+                                lineHeight = (metrics.drawerTitleSp.value + 1.5f).sp
                             ),
                             color = OrbeColors.TextPrimary,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${playerSim.displayName} · ${EconomyConfig.formatOrbes(playerSim.economy.treasury)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = metrics.subtitleSp,
+                                lineHeight = (metrics.subtitleSp.value + 1.2f).sp
+                            ),
                             color = accent.copy(alpha = 0.92f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -313,15 +266,15 @@ private fun TacticalCommandDrawer(
                 IosTextActionButton(
                     onClick = onClose,
                     contentColor = OrbeColors.TextSecondary,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
                     modifier = Modifier
-                        .heightIn(min = 36.dp)
+                        .heightIn(min = 28.dp)
                         .testTag("close_command_drawer_button")
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = stringResource(R.string.action_close),
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(metrics.iconSizeSmall)
                     )
                 }
             }
@@ -329,7 +282,7 @@ private fun TacticalCommandDrawer(
             AnimatedContent(
                 targetState = module,
                 transitionSpec = {
-                    fadeIn(tween(160)).togetherWith(fadeOut(tween(120)))
+                    fadeIn(tween(150)).togetherWith(fadeOut(tween(110)))
                 },
                 label = "hud_module_content"
             ) { current ->

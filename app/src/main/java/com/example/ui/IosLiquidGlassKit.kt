@@ -197,7 +197,7 @@ fun IosSlimProgressBar(
     modifier: Modifier = Modifier,
     color: Color = OrbeColors.AccentCyanBright,
     trackColor: Color = Color.White.copy(alpha = 0.13f),
-    height: Dp = 5.dp
+    height: Dp = 4.dp
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     Box(
@@ -242,8 +242,10 @@ fun IosCupertinoSlider(
     inactiveColor: Color = Color.White.copy(alpha = 0.18f),
     onValueChangeFinished: (() -> Unit)? = null
 ) {
+    val metrics = LocalHudMetrics.current
     val density = LocalDensity.current
-    val thumbDiameter = 22.dp
+    val thumbDiameter = (18.5f * metrics.scaleFactor).coerceIn(15f, 21f).dp
+    val sliderHeight = (27f * metrics.scaleFactor).coerceIn(22f, 32f).dp
     val thumbRadiusPx = with(density) { (thumbDiameter / 2).toPx() }
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
     val latestOnChange by rememberUpdatedState(onValueChange)
@@ -272,7 +274,7 @@ fun IosCupertinoSlider(
         contentAlignment = Alignment.CenterStart,
         modifier = modifier
             .fillMaxWidth()
-            .height(34.dp)
+            .height(sliderHeight)
             .alpha(if (enabled) 1f else 0.45f)
             .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(enabled) {
@@ -461,15 +463,19 @@ fun IosSegmentedControl(
     accent: Color = OrbeColors.AccentCyanBright
 ) {
     if (tabs.isEmpty()) return
+    val metrics = LocalHudMetrics.current
     val clampedIndex = selectedIndex.coerceIn(0, tabs.lastIndex)
+    val segHeight = metrics.segmentedHeight
+    val outerRadius = (metrics.cardCornerRadius + 1.dp)
+    val innerRadius = (metrics.cardCornerRadius - 1.dp).coerceAtLeast(6.dp)
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(13.dp))
+            .clip(RoundedCornerShape(outerRadius))
             .background(Color(0xB8061020))
-            .border(0.75.dp, iosLiquidGlassBorder(accent, intensity = 0.65f), RoundedCornerShape(13.dp))
-            .padding(3.dp)
+            .border(0.75.dp, iosLiquidGlassBorder(accent, intensity = 0.65f), RoundedCornerShape(outerRadius))
+            .padding(2.dp)
     ) {
         val segmentWidth = maxWidth / tabs.size
         val indicatorOffset by animateDpAsState(
@@ -486,8 +492,8 @@ fun IosSegmentedControl(
             modifier = Modifier
                 .offset(x = indicatorOffset)
                 .width(segmentWidth)
-                .height(32.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .height(segHeight)
+                .clip(RoundedCornerShape(innerRadius))
                 .background(
                     Brush.verticalGradient(
                         listOf(
@@ -496,13 +502,13 @@ fun IosSegmentedControl(
                         )
                     )
                 )
-                .border(0.75.dp, iosLiquidGlassBorder(accent, intensity = 1.0f), RoundedCornerShape(10.dp))
+                .border(0.75.dp, iosLiquidGlassBorder(accent, intensity = 1.0f), RoundedCornerShape(innerRadius))
         )
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(32.dp),
+                .height(segHeight),
             verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEachIndexed { idx, (label, tag) ->
@@ -512,20 +518,20 @@ fun IosSegmentedControl(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(innerRadius))
                         .iosPressClickable(pressedScale = 0.96f, onClick = { onSelect(idx) })
                         .testTag(tag)
                 ) {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 10.5.sp,
+                            fontSize = metrics.bodySp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),
                         color = if (selected) OrbeColors.TextPrimary else OrbeColors.TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 4.dp)
+                        modifier = Modifier.padding(horizontal = 3.dp)
                     )
                 }
             }

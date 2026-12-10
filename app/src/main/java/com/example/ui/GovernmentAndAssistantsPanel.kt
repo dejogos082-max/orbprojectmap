@@ -18,8 +18,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Bolt
@@ -75,6 +77,7 @@ fun GovernmentAndAssistantsPanel(
     gameState: GameState,
     onExecuteDecision: (PresidentialDecisionRequest) -> Unit
 ) {
+    val metrics = LocalHudMetrics.current
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val scope = rememberCoroutineScope()
     val dev = playerSim.development
@@ -84,7 +87,7 @@ fun GovernmentAndAssistantsPanel(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("government_and_assistants_panel"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(metrics.sectionGap)
     ) {
         IosSegmentedControl(
             tabs = listOf(
@@ -138,34 +141,40 @@ private fun GovernmentStatisticsPage(playerSim: CountrySimState) {
         else -> OrbeColors.IosCoral
     }
 
+    val metrics = LocalHudMetrics.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = metrics.drawerTallListMaxHeight)
+            .verticalScroll(rememberScrollState())
             .testTag("gov_stats_page"),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(metrics.itemGap)
     ) {
         // Alert strip if Energy Shortage is throttling national output
         if (dev.hasEnergyDeficit) {
             Surface(
-                shape = RoundedCornerShape(11.dp),
+                shape = RoundedCornerShape(metrics.cardCornerRadius),
                 color = OrbeColors.IosCoral.copy(alpha = 0.16f),
                 border = BorderStroke(0.8.dp, OrbeColors.IosCoral.copy(alpha = 0.65f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Bolt,
                         contentDescription = null,
                         tint = OrbeColors.IosCoral,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(metrics.iconSizeSmall)
                     )
                     Text(
-                        text = "Racionamento elétrico: fábricas em ${(dev.energyEfficiencyFactor * 100).toInt()}%, afetando PIB e aprovação.",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.8.sp, lineHeight = 12.sp),
+                        text = "Racionamento: fábricas em ${(dev.energyEfficiencyFactor * 100).toInt()}%, reduzindo PIB e aprovação.",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = metrics.subtitleSp,
+                            lineHeight = (metrics.subtitleSp.value + 1.5f).sp
+                        ),
                         color = OrbeColors.TextPrimary
                     )
                 }
@@ -258,12 +267,11 @@ private fun GovernmentStatisticsPage(playerSim: CountrySimState) {
 
         // Swipe cue to the 10 Presidential Assistants
         Text(
-            text = "← Arraste para o lado para gerenciar Assistentes de Presidente (${dev.activeAssistantIds.size}/${NationalDevConfig.MAX_ACTIVE_ASSISTANTS} ativos)",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            text = "← Arraste para Assistentes (${dev.activeAssistantIds.size}/${NationalDevConfig.MAX_ACTIVE_ASSISTANTS} ativos)",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp),
             color = OrbeColors.TextSecondary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 1.dp)
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -274,26 +282,30 @@ private fun PresidentialAssistantsPage(
     gameState: GameState,
     onExecuteDecision: (PresidentialDecisionRequest) -> Unit
 ) {
+    val metrics = LocalHudMetrics.current
     val dev = playerSim.development
     val activeIds = dev.activeAssistantIds
+    val medalSize = (31f * metrics.scaleFactor).coerceIn(26f, 36f).dp
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("gov_assistants_page"),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(metrics.itemGap)
     ) {
         Text(
-            text = "Contrate até ${NationalDevConfig.MAX_ACTIVE_ASSISTANTS} profissionais simultâneos para dar boost contínuo na engine.",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.8.sp, lineHeight = 12.5.sp),
-            color = OrbeColors.TextSecondary
+            text = "Até ${NationalDevConfig.MAX_ACTIVE_ASSISTANTS} assistentes simultâneos ativos na engine.",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp),
+            color = OrbeColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 264.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .heightIn(max = (metrics.drawerTallListMaxHeight - 16.dp).coerceAtLeast(92.dp)),
+            verticalArrangement = Arrangement.spacedBy(metrics.itemGap),
             contentPadding = PaddingValues(bottom = 2.dp)
         ) {
             items(PresidentialAssistant.entries, key = { it.stableId }) { assistant ->
@@ -303,10 +315,10 @@ private fun PresidentialAssistantsPage(
                 val accent = assistantAccent(assistant)
 
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(metrics.cardCornerRadius),
                     color = if (isHired) accent.copy(alpha = 0.14f) else OrbeColors.IosWidgetTile,
                     border = BorderStroke(
-                        width = if (isHired) 1.25.dp else 0.8.dp,
+                        width = if (isHired) 1.15.dp else 0.75.dp,
                         brush = iosLiquidGlassBorder(accent, intensity = if (isHired) 1.2f else 0.65f)
                     ),
                     modifier = Modifier.fillMaxWidth()
@@ -314,69 +326,74 @@ private fun PresidentialAssistantsPage(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 9.dp, vertical = 7.dp),
+                            .padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // Themed circular medallion for each Presidential Assistant
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(medalSize)
                                 .clip(CircleShape)
                                 .background(
                                     Brush.radialGradient(
                                         listOf(accent.copy(alpha = 0.36f), OrbeColors.PanelSurfaceSolid)
                                     )
                                 )
-                                .border(1.3.dp, accent.copy(alpha = 0.85f), CircleShape)
+                                .border(1.1.dp, accent.copy(alpha = 0.85f), CircleShape)
                         ) {
                             Icon(
                                 imageVector = assistantIcon(assistant),
                                 contentDescription = assistant.rolePt,
                                 tint = accent,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(metrics.iconSizeMedium)
                             )
                         }
 
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     text = assistant.rolePt,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = metrics.cardTitleSp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
                                     color = OrbeColors.TextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 Surface(
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = RoundedCornerShape(5.dp),
                                     color = accent.copy(alpha = 0.18f)
                                 ) {
                                     Text(
                                         text = assistant.areaPt,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.4.sp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp),
                                         color = accent,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                        modifier = Modifier.padding(horizontal = 3.5.dp, vertical = 0.5.dp)
                                     )
                                 }
                             }
                             Text(
                                 text = assistant.bonusSummaryPt,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.6.sp, lineHeight = 12.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = metrics.subtitleSp,
+                                    lineHeight = (metrics.subtitleSp.value + 1.5f).sp
+                                ),
                                 color = OrbeColors.AccentEmerald,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Salário: ${EconomyConfig.formatOrbes(salary)}/mês",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                text = "${EconomyConfig.formatOrbes(salary)}/mês",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp),
                                 color = OrbeColors.TextSecondary
                             )
                         }
@@ -394,11 +411,11 @@ private fun PresidentialAssistantsPage(
                                 },
                                 accent = OrbeColors.IosCoral,
                                 contentColor = OrbeColors.IosCoral,
-                                minHeight = 36.dp,
-                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+                                minHeight = metrics.actionButtonMinHeight,
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
                                 modifier = Modifier.testTag("fire_${assistant.stableId}")
                             ) {
-                                Text("Dispensar", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                                Text("Sair", style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp, fontWeight = FontWeight.Bold))
                             }
                         } else {
                             IosCapsuleButton(
@@ -414,13 +431,13 @@ private fun PresidentialAssistantsPage(
                                 enabled = canHire,
                                 containerColor = accent,
                                 contentColor = Color(0xFF0A111C),
-                                minHeight = 36.dp,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                minHeight = metrics.actionButtonMinHeight,
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
                                 modifier = Modifier.testTag("hire_${assistant.stableId}")
                             ) {
-                                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(13.dp))
-                                Spacer(Modifier.size(3.dp))
-                                Text("Contratar", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(11.dp))
+                                Spacer(Modifier.size(2.dp))
+                                Text("Contratar", style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp, fontWeight = FontWeight.Bold))
                             }
                         }
                     }

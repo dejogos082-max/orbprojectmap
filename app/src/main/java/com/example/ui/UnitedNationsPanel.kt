@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Public
@@ -92,11 +93,13 @@ fun UnitedNationsPanel(
         )
     }
 
+    val metrics = LocalHudMetrics.current
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("united_nations_panel"),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        verticalArrangement = Arrangement.spacedBy(metrics.sectionGap)
     ) {
         IosSegmentedControl(
             tabs = listOf(
@@ -144,27 +147,28 @@ private fun SecurityCouncilTab(
     onExecuteDecision: (PresidentialDecisionRequest) -> Unit
 ) {
     val un = gameState.unitedNations
+    val metrics = LocalHudMetrics.current
     val scResolutions = UnResolutionType.entries.filter { it.chamber == UnChamber.SECURITY_COUNCIL }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 264.dp)
+            .heightIn(max = metrics.drawerInnerListMaxHeight)
             .testTag("un_security_council_tab"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(metrics.itemGap),
         contentPadding = PaddingValues(bottom = 2.dp)
     ) {
         // P5 Permanent Members (with real Veto power) + Rotating Council Seats
         item {
             Surface(
-                shape = RoundedCornerShape(13.dp),
+                shape = RoundedCornerShape(metrics.cardCornerRadius),
                 color = OrbeColors.IosWidgetTile,
-                border = BorderStroke(0.85.dp, iosLiquidGlassBorder(OrbeColors.AccentGold, 0.85f)),
+                border = BorderStroke(0.8.dp, iosLiquidGlassBorder(OrbeColors.AccentGold, 0.85f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -173,19 +177,19 @@ private fun SecurityCouncilTab(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Filled.Shield, contentDescription = null, tint = OrbeColors.AccentGold, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Filled.Shield, contentDescription = null, tint = OrbeColors.AccentGold, modifier = Modifier.size(metrics.iconSizeSmall))
                             Text(
-                                text = "Membros Permanentes P5 (Poder de Veto)",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.6.sp, fontWeight = FontWeight.Bold),
+                                text = "Membros Permanentes P5 (Veto)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp, fontWeight = FontWeight.Bold),
                                 color = OrbeColors.AccentGold
                             )
                         }
                         if (scCooldownDays > 0) {
                             Text(
                                 text = "Sessão em ${scCooldownDays}d",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.Bold),
                                 color = OrbeColors.IosCoral
                             )
                         }
@@ -195,27 +199,27 @@ private fun SecurityCouncilTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         un.permanentP5Ids.forEach { p5Id ->
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(7.dp),
                                 color = OrbeColors.AccentGold.copy(alpha = 0.16f),
                                 border = BorderStroke(0.7.dp, OrbeColors.AccentGold.copy(alpha = 0.6f))
                             ) {
                                 Text(
-                                    text = "$p5Id · VETO",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.8.sp, fontWeight = FontWeight.Bold),
+                                    text = "$p5Id·VETO",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.Bold),
                                     color = OrbeColors.AccentGold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
                                 )
                             }
                         }
                     }
 
                     Text(
-                        text = "Assentos rotativos (${un.rotatingCouncilIds.size}): ${un.rotatingCouncilIds.joinToString(", ")}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.9.sp),
+                        text = "Rotativos (${un.rotatingCouncilIds.size}): ${un.rotatingCouncilIds.joinToString(", ")}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp),
                         color = OrbeColors.TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -227,25 +231,25 @@ private fun SecurityCouncilTab(
         // Target country selector for targeted resolutions
         if (targetCandidates.isNotEmpty()) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "País alvo da resolução vinculante:",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.3.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp),
                         color = OrbeColors.TextSecondary
                     )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         targetCandidates.forEach { c ->
                             val selected = c.countryId == selectedTargetId
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 color = if (selected) Color(0xFF60A5FA).copy(alpha = 0.24f) else OrbeColors.IosWidgetTile,
                                 border = BorderStroke(
-                                    0.8.dp,
+                                    0.75.dp,
                                     if (selected) Color(0xFF60A5FA) else OrbeColors.IosGlassHairline.copy(alpha = 0.35f)
                                 ),
                                 modifier = Modifier
@@ -255,12 +259,12 @@ private fun SecurityCouncilTab(
                                 Text(
                                     text = c.displayName,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.6.sp,
+                                        fontSize = metrics.subtitleSp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                     ),
                                     color = if (selected) OrbeColors.TextPrimary else OrbeColors.TextSecondary,
                                     maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.5.dp)
                                 )
                             }
                         }
@@ -305,14 +309,15 @@ private fun GeneralAssemblyTab(
     onExecuteDecision: (PresidentialDecisionRequest) -> Unit
 ) {
     val un = gameState.unitedNations
+    val metrics = LocalHudMetrics.current
     val gaResolutions = UnResolutionType.entries.filter { it.chamber == UnChamber.GENERAL_ASSEMBLY }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 264.dp)
+            .heightIn(max = metrics.drawerInnerListMaxHeight)
             .testTag("un_general_assembly_tab"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(metrics.itemGap),
         contentPadding = PaddingValues(bottom = 2.dp)
     ) {
         item {
@@ -322,14 +327,14 @@ private fun GeneralAssemblyTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Plenário Global (${gameState.countries.size} nações votantes)",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.8.sp, fontWeight = FontWeight.Bold),
+                    text = "Plenário Global (${gameState.countries.size} nações)",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp, fontWeight = FontWeight.Bold),
                     color = Color(0xFF60A5FA)
                 )
                 if (gaCooldownDays > 0) {
                     Text(
-                        text = "Próxima sessão em ${gaCooldownDays}d",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.2.sp, fontWeight = FontWeight.Bold),
+                        text = "Sessão em ${gaCooldownDays}d",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.Bold),
                         color = OrbeColors.IosCoral
                     )
                 }
@@ -371,33 +376,36 @@ private fun ResolutionProposalCard(
     gameState: GameState,
     onExecuteDecision: (PresidentialDecisionRequest) -> Unit
 ) {
+    val metrics = LocalHudMetrics.current
     val alreadyActive = gameState.unitedNations.activeResolutions().any {
         it.type == type && it.targetCountryId == (if (type.requiresTargetCountry) targetCountryId else null)
     }
     val accent = if (type.chamber == UnChamber.SECURITY_COUNCIL) Color(0xFF60A5FA) else OrbeColors.AccentEmerald
 
     Surface(
-        shape = RoundedCornerShape(13.dp),
+        shape = RoundedCornerShape(metrics.cardCornerRadius),
         color = if (alreadyActive) accent.copy(alpha = 0.14f) else OrbeColors.IosWidgetTile,
-        border = BorderStroke(0.8.dp, iosLiquidGlassBorder(accent, if (alreadyActive) 1.1f else 0.7f)),
+        border = BorderStroke(0.75.dp, iosLiquidGlassBorder(accent, if (alreadyActive) 1.1f else 0.7f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 9.dp, vertical = 7.dp),
+                .padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = type.labelPt,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.4.sp, fontWeight = FontWeight.Bold),
-                    color = OrbeColors.TextPrimary
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = metrics.cardTitleSp, fontWeight = FontWeight.Bold),
+                    color = OrbeColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = type.summaryPt,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.2.sp, lineHeight = 12.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, lineHeight = (metrics.microSp.value + 2f).sp),
                     color = OrbeColors.TextSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -417,14 +425,14 @@ private fun ResolutionProposalCard(
                 enabled = cooldownDays <= 0 && !alreadyActive && (!type.requiresTargetCountry || targetCountryId != null),
                 containerColor = accent,
                 contentColor = Color(0xFF041422),
-                minHeight = 36.dp,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                minHeight = metrics.actionButtonMinHeight,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
                 modifier = Modifier.testTag("propose_${type.stableId}")
             ) {
-                Icon(Icons.Filled.Gavel, contentDescription = null, modifier = Modifier.size(13.dp))
+                Icon(Icons.Filled.Gavel, contentDescription = null, modifier = Modifier.size(metrics.iconSizeSmall))
                 Text(
                     text = if (alreadyActive) " Ativa" else " Propor",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.6.sp, fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp, fontWeight = FontWeight.Bold)
                 )
             }
         }
@@ -433,20 +441,21 @@ private fun ResolutionProposalCard(
 
 @Composable
 private fun UnVoteRecordCard(record: UnResolutionRecord) {
+    val metrics = LocalHudMetrics.current
     val outcomeColor = when (record.outcome) {
         UnResolutionOutcome.PASSED -> OrbeColors.AccentEmerald
         UnResolutionOutcome.VETOED -> OrbeColors.IosCoral
         UnResolutionOutcome.REJECTED -> OrbeColors.AccentGold
     }
     Surface(
-        shape = RoundedCornerShape(11.dp),
+        shape = RoundedCornerShape(metrics.cardCornerRadius),
         color = Color(0xB8081629),
         border = BorderStroke(0.75.dp, outcomeColor.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            modifier = Modifier.padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -455,23 +464,28 @@ private fun UnVoteRecordCard(record: UnResolutionRecord) {
             ) {
                 Text(
                     text = record.type.labelPt,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                    color = OrbeColors.TextPrimary
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.bodySp, fontWeight = FontWeight.Bold),
+                    color = OrbeColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = when (record.outcome) {
-                        UnResolutionOutcome.PASSED -> "APROVADA (${record.remainingMonths}m)"
-                        UnResolutionOutcome.VETOED -> "VETADA (${record.vetoedByCountryId})"
+                        UnResolutionOutcome.PASSED -> "APROV. (${record.remainingMonths}m)"
+                        UnResolutionOutcome.VETOED -> "VETO (${record.vetoedByCountryId})"
                         UnResolutionOutcome.REJECTED -> "REJEITADA"
                     },
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.8.sp, fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.Bold),
                     color = outcomeColor
                 )
             }
             Text(
                 text = record.summaryPt,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.5.sp),
-                color = OrbeColors.TextSecondary
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, lineHeight = (metrics.microSp.value + 2f).sp),
+                color = OrbeColors.TextSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             if (record.p5Votes.isNotEmpty()) {
                 Row(
@@ -487,7 +501,7 @@ private fun UnVoteRecordCard(record: UnResolutionRecord) {
                         }
                         Text(
                             text = "${pv.countryId}:${pv.vote.labelPt}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.4.sp, fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp, fontWeight = FontWeight.Bold),
                             color = c
                         )
                     }
@@ -506,6 +520,7 @@ private fun UnInfluenceAndAidTab(
     onExecuteDecision: (PresidentialDecisionRequest) -> Unit
 ) {
     val un = gameState.unitedNations
+    val metrics = LocalHudMetrics.current
     val monthlyGdp = max(playerSim.economy.gdp, 120.0) / 12.0
     val donationCost = max(12.0, monthlyGdp * 0.045)
     val sanctioned = un.hasActiveSanctionOn(playerSim.countryId)
@@ -513,18 +528,20 @@ private fun UnInfluenceAndAidTab(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = metrics.drawerInnerListMaxHeight)
+            .verticalScroll(rememberScrollState())
             .testTag("un_influence_tab"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(metrics.sectionGap)
     ) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(metrics.cardCornerRadius),
             color = OrbeColors.IosWidgetTile,
-            border = BorderStroke(0.85.dp, iosLiquidGlassBorder(Color(0xFF60A5FA), 0.9f)),
+            border = BorderStroke(0.8.dp, iosLiquidGlassBorder(Color(0xFF60A5FA), 0.9f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                modifier = Modifier.padding(horizontal = metrics.cardPadH, vertical = metrics.cardPadV),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -533,29 +550,29 @@ private fun UnInfluenceAndAidTab(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.Filled.Public, contentDescription = null, tint = Color(0xFF60A5FA), modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.Public, contentDescription = null, tint = Color(0xFF60A5FA), modifier = Modifier.size(metrics.iconSizeSmall))
                         Text(
-                            text = "Influência Diplomática na ONU",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.4.sp, fontWeight = FontWeight.Bold),
+                            text = "Influência Diplomática ONU",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = metrics.cardTitleSp, fontWeight = FontWeight.Bold),
                             color = OrbeColors.TextPrimary
                         )
                     }
                     Text(
                         text = "${effectiveInfluence.roundToInt()}/100",
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = metrics.kpiValueSp, fontWeight = FontWeight.Bold),
                         color = Color(0xFF60A5FA)
                     )
                 }
                 IosSlimProgressBar(
                     progress = (effectiveInfluence / 100.0).toFloat(),
                     color = Color(0xFF60A5FA),
-                    height = 6.dp
+                    height = 5.dp
                 )
                 Text(
-                    text = "Contribuições acumuladas: ${EconomyConfig.formatOrbes(un.totalContributionsMillions)} · Mandatos ativos: ${un.activeResolutions().size}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.2.sp),
+                    text = "Contribuições: ${EconomyConfig.formatOrbes(un.totalContributionsMillions)} · Mandatos ativos: ${un.activeResolutions().size}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.microSp),
                     color = OrbeColors.TextSecondary
                 )
             }
@@ -563,7 +580,7 @@ private fun UnInfluenceAndAidTab(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(metrics.itemGap)
         ) {
             IosCapsuleButton(
                 onClick = {
@@ -576,15 +593,17 @@ private fun UnInfluenceAndAidTab(
                 enabled = playerSim.economy.treasury >= donationCost,
                 containerColor = Color(0xFF60A5FA),
                 contentColor = Color(0xFF041422),
-                minHeight = 42.dp,
+                minHeight = metrics.actionButtonMinHeight,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 modifier = Modifier
                     .weight(1f)
                     .testTag("un_contribute_button")
             ) {
-                Icon(Icons.Filled.VolunteerActivism, contentDescription = null, modifier = Modifier.size(14.dp))
+                Icon(Icons.Filled.VolunteerActivism, contentDescription = null, modifier = Modifier.size(metrics.iconSizeSmall))
                 Text(
                     text = " Doar ${EconomyConfig.formatOrbes(donationCost)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.2.sp, fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp, fontWeight = FontWeight.Bold),
+                    maxLines = 1
                 )
             }
 
@@ -599,18 +618,20 @@ private fun UnInfluenceAndAidTab(
                 enabled = aidCooldownDays <= 0 && !sanctioned && effectiveInfluence >= 35.0,
                 accent = OrbeColors.AccentEmerald,
                 contentColor = OrbeColors.AccentEmerald,
-                minHeight = 42.dp,
+                minHeight = metrics.actionButtonMinHeight,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 modifier = Modifier
                     .weight(1f)
                     .testTag("un_request_aid_button")
             ) {
                 Text(
                     text = when {
-                        sanctioned -> "Bloqueado (Sanção)"
-                        aidCooldownDays > 0 -> "Ajuda em ${aidCooldownDays}d"
-                        else -> "Pedir Ajuda ONU/FMI"
+                        sanctioned -> "Bloqueado"
+                        aidCooldownDays > 0 -> "Em ${aidCooldownDays}d"
+                        else -> "Ajuda ONU/FMI"
                     },
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.subtitleSp, fontWeight = FontWeight.Bold),
+                    maxLines = 1
                 )
             }
         }

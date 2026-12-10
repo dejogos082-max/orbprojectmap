@@ -20,19 +20,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -118,6 +120,7 @@ fun SettingsScreen(
     activeSection: SettingsSection,
     activeSaveSlot: Int,
     qualityMode: QualityMode,
+    hudScaleMode: HudScaleMode = HudScaleMode.AUTO,
     cacheDiagnostics: CacheDiagnostics,
     gameStateFlow: StateFlow<GameState>,
     telemetryFlow: StateFlow<PerformanceTelemetry>,
@@ -128,6 +131,7 @@ fun SettingsScreen(
     onStartNewGameInSlot: (Int) -> Unit,
     onDeleteSaveSlot: (Int) -> Unit,
     onQualityModeSelected: (QualityMode) -> Unit,
+    onHudScaleModeSelected: (HudScaleMode) -> Unit = {},
     onRebuildCache: () -> Unit,
     onUpdatePresidentProfile: (String, Int) -> Unit,
     onCenterOnPlayerCountry: () -> Unit,
@@ -181,11 +185,11 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .windowInsetsPadding(WindowInsets.displayCutout)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .widthIn(max = 980.dp)
                 .align(Alignment.TopCenter),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Top Navigation Bar
             SettingsTopBar(
@@ -203,7 +207,7 @@ fun SettingsScreen(
             )
 
             if (isWide) {
-                // Canonical List-Detail layout for Tablets / Landscape
+                // Canonical List-Detail layout for Landscape Phones & Tablets
                 val resolvedSection = if (activeSection == SettingsSection.HUB) {
                     SettingsSection.SAVES
                 } else {
@@ -213,7 +217,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     SettingsSidebarMenu(
                         selectedSection = resolvedSection,
@@ -224,12 +228,13 @@ fun SettingsScreen(
                         gameState = gameState,
                         onSelectSection = onSelectSection,
                         modifier = Modifier
-                            .width(260.dp)
+                            .width(232.dp)
                             .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
                     )
 
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(18.dp),
                         color = OrbeColors.PanelSurface,
                         border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
                         shadowElevation = 10.dp,
@@ -237,11 +242,17 @@ fun SettingsScreen(
                             .weight(1f)
                             .fillMaxHeight()
                     ) {
-                        Box(modifier = Modifier.padding(16.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp)
+                        ) {
                             SettingsSectionDetailContent(
                                 section = resolvedSection,
                                 activeSaveSlot = activeSaveSlot,
                                 qualityMode = qualityMode,
+                                hudScaleMode = hudScaleMode,
                                 cacheDiagnostics = cacheDiagnostics,
                                 gameState = gameState,
                                 telemetry = telemetry,
@@ -251,6 +262,7 @@ fun SettingsScreen(
                                 onStartNewGameInSlot = onStartNewGameInSlot,
                                 onDeleteSaveSlot = onDeleteSaveSlot,
                                 onQualityModeSelected = onQualityModeSelected,
+                                onHudScaleModeSelected = onHudScaleModeSelected,
                                 onRebuildCache = {
                                     onClose()
                                     onRebuildCache()
@@ -286,30 +298,38 @@ fun SettingsScreen(
                             onSelectSection = onSelectSection
                         )
                     } else {
-                        SettingsSectionDetailContent(
-                            section = section,
-                            activeSaveSlot = activeSaveSlot,
-                            qualityMode = qualityMode,
-                            cacheDiagnostics = cacheDiagnostics,
-                            gameState = gameState,
-                            telemetry = telemetry,
-                            saveSlots = saveSlots,
-                            onSaveToSlot = onSaveToSlot,
-                            onLoadFromSlot = onLoadFromSlot,
-                            onStartNewGameInSlot = onStartNewGameInSlot,
-                            onDeleteSaveSlot = onDeleteSaveSlot,
-                            onQualityModeSelected = onQualityModeSelected,
-                            onRebuildCache = {
-                                onClose()
-                                onRebuildCache()
-                            },
-                            onUpdatePresidentProfile = onUpdatePresidentProfile,
-                            onCenterOnPlayerCountry = {
-                                onClose()
-                                onCenterOnPlayerCountry()
-                            },
-                            onClose = onClose
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            SettingsSectionDetailContent(
+                                section = section,
+                                activeSaveSlot = activeSaveSlot,
+                                qualityMode = qualityMode,
+                                hudScaleMode = hudScaleMode,
+                                cacheDiagnostics = cacheDiagnostics,
+                                gameState = gameState,
+                                telemetry = telemetry,
+                                saveSlots = saveSlots,
+                                onSaveToSlot = onSaveToSlot,
+                                onLoadFromSlot = onLoadFromSlot,
+                                onStartNewGameInSlot = onStartNewGameInSlot,
+                                onDeleteSaveSlot = onDeleteSaveSlot,
+                                onQualityModeSelected = onQualityModeSelected,
+                                onHudScaleModeSelected = onHudScaleModeSelected,
+                                onRebuildCache = {
+                                    onClose()
+                                    onRebuildCache()
+                                },
+                                onUpdatePresidentProfile = onUpdatePresidentProfile,
+                                onCenterOnPlayerCountry = {
+                                    onClose()
+                                    onCenterOnPlayerCountry()
+                                },
+                                onClose = onClose
+                            )
+                        }
                     }
                 }
             }
@@ -791,6 +811,7 @@ private fun SettingsSectionDetailContent(
     section: SettingsSection,
     activeSaveSlot: Int,
     qualityMode: QualityMode,
+    hudScaleMode: HudScaleMode,
     cacheDiagnostics: CacheDiagnostics,
     gameState: GameState,
     telemetry: PerformanceTelemetry,
@@ -800,6 +821,7 @@ private fun SettingsSectionDetailContent(
     onStartNewGameInSlot: (Int) -> Unit,
     onDeleteSaveSlot: (Int) -> Unit,
     onQualityModeSelected: (QualityMode) -> Unit,
+    onHudScaleModeSelected: (HudScaleMode) -> Unit,
     onRebuildCache: () -> Unit,
     onUpdatePresidentProfile: (String, Int) -> Unit,
     onCenterOnPlayerCountry: () -> Unit,
@@ -817,8 +839,10 @@ private fun SettingsSectionDetailContent(
         )
         SettingsSection.GRAPHICS -> SettingsGraphicsSubcategory(
             qualityMode = qualityMode,
+            hudScaleMode = hudScaleMode,
             cacheDiagnostics = cacheDiagnostics,
             onQualityModeSelected = onQualityModeSelected,
+            onHudScaleModeSelected = onHudScaleModeSelected,
             onRebuildCache = onRebuildCache
         )
         SettingsSection.PERFORMANCE -> SettingsPerformanceSubcategory(
@@ -1257,25 +1281,124 @@ private fun SettingsSlotActionButton(
 @Composable
 private fun SettingsGraphicsSubcategory(
     qualityMode: QualityMode,
+    hudScaleMode: HudScaleMode,
     cacheDiagnostics: CacheDiagnostics,
     onQualityModeSelected: (QualityMode) -> Unit,
+    onHudScaleModeSelected: (HudScaleMode) -> Unit,
     onRebuildCache: () -> Unit
 ) {
+    val metrics = LocalHudMetrics.current
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("settings_section_graphics"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
+        // ---- v1.15: Adaptive Landscape HUD Scale Selector ----
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = OrbeColors.IosWidgetTile,
+            border = BorderStroke(0.85.dp, iosLiquidGlassBorder(OrbeColors.AccentCyanBright, 0.9f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_hud_scale_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DisplaySettings,
+                            contentDescription = null,
+                            tint = OrbeColors.AccentCyanBright,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_hud_scale_title),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = OrbeColors.TextPrimary
+                        )
+                    }
+                    Text(
+                        text = "${metrics.availableWidth.value.toInt()}×${metrics.availableHeight.value.toInt()}dp · ${(metrics.scaleFactor * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = OrbeColors.AccentCyanBright
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HudScaleMode.entries.forEach { preset ->
+                        val selected = preset == hudScaleMode
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) OrbeColors.AccentCyanBright.copy(alpha = 0.22f) else OrbeColors.OceanClear.copy(alpha = 0.55f),
+                            border = BorderStroke(
+                                width = if (selected) 1.25.dp else 0.75.dp,
+                                color = if (selected) OrbeColors.AccentCyanBright else OrbeColors.IosGlassHairline.copy(alpha = 0.42f)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 38.dp)
+                                .iosPressClickable(pressedScale = 0.96f) {
+                                    onHudScaleModeSelected(preset)
+                                }
+                                .testTag("hud_scale_${preset.prefKey}_button")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = preset.labelPt,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (selected) OrbeColors.AccentCyanBright else OrbeColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = hudScaleMode.subtitlePt,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.6.sp),
+                    color = OrbeColors.TextSecondary
+                )
+            }
+        }
+
         Text(
             text = stringResource(R.string.settings_graphics_quality_title),
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.2.sp, fontWeight = FontWeight.Bold),
             color = OrbeColors.TextPrimary
         )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             QualityWidgetCard(
                 title = stringResource(R.string.quality_low),
@@ -1299,7 +1422,7 @@ private fun SettingsGraphicsSubcategory(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             QualityWidgetCard(
                 title = stringResource(R.string.quality_high),
@@ -1322,23 +1445,23 @@ private fun SettingsGraphicsSubcategory(
         }
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(13.dp),
             color = OrbeColors.IosWidgetTile,
             border = BorderStroke(0.85.dp, OrbeColors.AccentGold.copy(alpha = 0.35f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
                     text = stringResource(R.string.settings_ultra_note),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.6.sp, lineHeight = 14.sp),
                     color = OrbeColors.TextMeta
                 )
                 Text(
                     text = "Textura ativa: ${cacheDiagnostics.activeTextureResolution.ifEmpty { "HD" }} · ${cacheDiagnostics.loadedLandmarks} capitais 3D",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.8.sp),
                     color = OrbeColors.AccentGold
                 )
             }
@@ -1348,8 +1471,8 @@ private fun SettingsGraphicsSubcategory(
             onClick = onRebuildCache,
             accent = OrbeColors.AccentGold,
             contentColor = OrbeColors.AccentGold,
-            minHeight = 48.dp,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            minHeight = 42.dp,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("rebuild_cache_button")
@@ -1357,12 +1480,12 @@ private fun SettingsGraphicsSubcategory(
             Icon(
                 imageVector = Icons.Outlined.Refresh,
                 contentDescription = null,
-                modifier = Modifier.size(17.dp)
+                modifier = Modifier.size(16.dp)
             )
             Spacer(Modifier.width(7.dp))
             Text(
                 text = stringResource(R.string.action_rebuild_cache),
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.8.sp, fontWeight = FontWeight.SemiBold)
             )
         }
     }

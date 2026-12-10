@@ -148,12 +148,13 @@ fun RadialQuickToolbar(
         label = "radialExpand"
     )
 
+    val metrics = LocalHudMetrics.current
     val density = LocalDensity.current
-    val radiusDp = 128.dp
+    val radiusDp = metrics.radialRadius
     val radiusPx = with(density) { radiusDp.toPx() }
-    val anchorSizeDp = 48.dp
+    val anchorSizeDp = metrics.medallionTouchSize
     val anchorRadiusPx = with(density) { (anchorSizeDp / 2).toPx() }
-    val containerSizeDp = if (expandProgress > 0.02f) 216.dp else 56.dp
+    val containerSizeDp = if (expandProgress > 0.02f) metrics.radialContainerSize else (anchorSizeDp + 4.dp)
 
     val cdQuickTools = stringResource(R.string.cd_quick_toolbar)
 
@@ -246,15 +247,15 @@ fun RadialQuickToolbar(
                         shape = CircleShape,
                         color = if (isHovered || isCurrentModule) OrbeColors.PanelSurfaceSolid else OrbeColors.IosGlassSurface,
                         border = BorderStroke(
-                            width = if (isHovered || isCurrentModule) 1.6.dp else 0.95.dp,
+                            width = if (isHovered || isCurrentModule) 1.5.dp else 0.9.dp,
                             brush = iosLiquidGlassBorder(
                                 accent = opt.accent,
                                 intensity = if (isHovered || isCurrentModule) 1.35f else 0.9f
                             )
                         ),
-                        shadowElevation = if (isHovered) 14.dp else 8.dp,
+                        shadowElevation = if (isHovered) 12.dp else 6.dp,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(metrics.radialNodeVisualSize)
                             .iosPressClickable(pressedScale = 0.92f) {
                                 isExpanded = false
                                 hoveredIndex = -1
@@ -272,31 +273,31 @@ fun RadialQuickToolbar(
                                 imageVector = opt.icon,
                                 contentDescription = opt.labelPt,
                                 tint = if (isHovered || isCurrentModule) opt.accent else OrbeColors.TextPrimary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(metrics.iconSizeMedium)
                             )
                         }
                     }
 
                     // Crisp floating iOS pill label
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(7.dp),
                         color = if (isHovered) OrbeColors.PanelSurfaceSolid else Color(0xCC061121),
                         border = BorderStroke(
-                            0.65.dp,
+                            0.6.dp,
                             if (isHovered) opt.accent.copy(alpha = 0.85f) else OrbeColors.IosGlassHairline.copy(alpha = 0.45f)
                         )
                     ) {
                         Text(
                             text = opt.labelPt,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 8.6.sp,
+                                fontSize = metrics.microSp,
                                 fontWeight = if (isHovered) FontWeight.Bold else FontWeight.SemiBold,
-                                lineHeight = 10.sp
+                                lineHeight = (metrics.microSp.value + 1.2f).sp
                             ),
                             color = if (isHovered) opt.accent else OrbeColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                         )
                     }
                 }
@@ -399,13 +400,13 @@ fun RadialQuickToolbar(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(metrics.quickAnchorVisualSize)
                     .graphicsLayer {
                         scaleX = anchorScale
                         scaleY = anchorScale
                     }
                     .shadow(
-                        elevation = if (isExpanded) 14.dp else 8.dp,
+                        elevation = if (isExpanded) 12.dp else 6.dp,
                         shape = CircleShape,
                         ambientColor = if (isExpanded) OrbeColors.AccentCyanBright else Color.Black,
                         spotColor = if (isExpanded) OrbeColors.AccentCyanBright else Color.Black
@@ -413,7 +414,7 @@ fun RadialQuickToolbar(
                     .clip(CircleShape)
                     .background(OrbeColors.PanelSurfaceSolid)
                     .border(
-                        width = if (isExpanded) 2.dp else 1.25.dp,
+                        width = if (isExpanded) 1.8.dp else 1.15.dp,
                         color = if (isExpanded) OrbeColors.AccentGold else OrbeColors.AccentCyan.copy(alpha = 0.65f),
                         shape = CircleShape
                     )

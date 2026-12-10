@@ -369,4 +369,7 @@
     <string name="hud_btn_onu">ONU</string>
     <string name="hud_btn_infraestrutura">Infraestrutura</string>
     <string name="hud_btn_orcamentos">Orçamentos</string>
+
+    <!-- v1.15: HUD Alta Densidade Paisagem e Loading Cinematográfico -->
+    <string name="settings_hud_scale_title">Escala do HUD (Tela Deitada)</string>
 </resources>
