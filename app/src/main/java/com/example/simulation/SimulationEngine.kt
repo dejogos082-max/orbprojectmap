@@ -245,6 +245,28 @@ class SimulationEngine(
         }
     }
 
+    fun markAllNotificationsRead() {
+        synchronized(decisionLock) {
+            val current = _gameState.value
+            val updated = ActionNotificationSystem.markAllRead(current)
+            if (updated !== current) {
+                _gameState.value = updated
+                hasUnsavedChanges = true
+            }
+        }
+    }
+
+    fun markNotificationRead(notificationId: String) {
+        synchronized(decisionLock) {
+            val current = _gameState.value
+            val updated = ActionNotificationSystem.markRead(current, notificationId)
+            if (updated !== current) {
+                _gameState.value = updated
+                hasUnsavedChanges = true
+            }
+        }
+    }
+
     fun updatePresidentProfile(presidentName: String, presidentAvatarId: Int) {
         val nextState: GameState = synchronized(decisionLock) {
             val current = _gameState.value

@@ -33,8 +33,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -49,6 +52,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.geo.CountryReliefProfile
 import com.example.geo.GeoMath
+import com.example.simulation.ActionNotification
+import com.example.simulation.ActionNotificationSystem
 import com.example.simulation.AutosaveBadgeState
 import com.example.simulation.GameState
 import com.example.simulation.PresidentialDecisionFeedback
@@ -57,6 +62,7 @@ import com.example.simulation.SaveRecoveryNotice
 import com.example.simulation.SaveSlotSummary
 import com.example.simulation.SimSpeed
 import com.example.ui.theme.OrbeColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -86,6 +92,11 @@ fun MapHudOverlay(
     onZoomOut: () -> Unit,
     onCloseCard: () -> Unit,
     onSelectHudModule: (HudCommandModule?) -> Unit,
+    onToggleNotificationCenter: () -> Unit = {},
+    onOpenNotificationCenter: (Int) -> Unit = {},
+    onSelectNotificationCenterTab: (Int) -> Unit = {},
+    onCloseNotificationCenter: () -> Unit = {},
+    onMarkAllNotificationsRead: () -> Unit = {},
     onOpenSettings: (SettingsSection) -> Unit,
     onOnboardingSearchChanged: (String) -> Unit,
     onOnboardingPickCountry: (String) -> Unit,
@@ -114,53 +125,119 @@ fun MapHudOverlay(
     val hasOtherOccupiedSlots = remember(saveSlots) {
         saveSlots.any { it.isOccupied && !it.isCorrupted }
     }
+    val unreadNotifications = remember(gameState.notifications) {
+        ActionNotificationSystem.unreadCount(gameState)
+    }
+    val activeMovements = remember(
+        gameState.playerCountryId,
+        gameState.calendar,
+        gameState.diplomacy.activeMissions,
+        gameState.diplomacy.relations,
+        gameState.playerCountry?.development?.activeConstructions
+    ) {
+        ActionNotificationSystem.collectActiveMovements(gameState)
+    }
+
+    // Auto-pop sleek quick alert banner whenever a brand-new ActionNotification arrives
+    var lastSeenTopNotifId by remember(gameState.matchId) {
+        mutableStateOf(gameState.notifications.firstOrNull()?.id)
+    }
+    var quickAlertBanner by remember(gameState.matchId) {
+        mutableStateOf<ActionNotification?>(null)
+    }
+    val newestNotif = gameState.notifications.firstOrNull()
+    LaunchedEffect(newestNotif?.id) {
+        val newest = newestNotif ?: return@LaunchedEffect
+        if (newest.id != lastSeenTopNotifId) {
+            lastSeenTopNotifId = newest.id
+            if (!newest.isRead) {
+                quickAlertBanner = newest
+                delay(4600L)
+                if (quickAlertBanner?.id == newest.id) {
+                    quickAlertBanner = null
+                }
+            }
+        }
+    }
 
     BackHandler(
         enabled = !uiState.isSettingsOpen && (
             uiState.isPresidentProfileEditorOpen ||
+                uiState.isNotificationCenterOpen ||
                 uiState.activeHudModule != null ||
                 uiState.selectedCountry != null
             )
     ) {
         when {
             uiState.isPresidentProfileEditorOpen -> onClosePresidentProfileEditor()
+            uiState.isNotificationCenterOpen -> onCloseNotificationCenter()
             uiState.activeHudModule != null -> onSelectHudModule(null)
             uiState.selectedCountry != null -> onCloseCard()
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.displayCutout)
-            .padding(horizontal = metrics.outerPadH, vertical = metrics.outerPadV)
-    ) {
-        // TOP-LEFT: Ultra-slim single-row Presidential Header Bar + subtle status/feedback chips
-        Column(
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(end = metrics.headerEndClearance),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.displayCutout)
+                .padding(horizontal = metrics.outerPadH, vertical = metrics.outerPadV)
         ) {
-            if (!isOnboardingActive && gameState.playerCountryId != null) {
-                PresidentialHeaderBar(
-                    gameStateFlow = gameStateFlow,
-                    autosaveBadgeFlow = autosaveBadgeFlow,
-                    document = uiState.document,
-                    onProfileClick = onOpenPresidentProfileEditor,
-                    onSetPlayMode = onSetPlayMode
-                )
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(metrics.drawerCornerRadius),
-                    color = OrbeColors.IosGlassSurface,
-                    border = BorderStroke(0.9.dp, OrbeColors.IosGlassHairline),
-                    shadowElevation = 6.dp,
-                    modifier = Modifier
-                        .heightIn(min = metrics.headerHeight)
-                        .iosPressClickable(pressedScale = 0.96f, onClick = onWorldReset)
-                        .testTag("world_reset_button")
-                ) {
+            // TOP-LEFT: Ultra-slim single-row Presidential Header Bar + Newspaper Button + Quick Alerts & Live Movements
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(end = metrics.headerEndClearance),
+                verticalArrangement = Arrangement.spacedBy(3.5.dp)
+            ) {
+                if (!isOnboardingActive && gameState.playerCountryId != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        PresidentialHeaderBar(
+                            gameStateFlow = gameStateFlow,
+                            autosaveBadgeFlow = autosaveBadgeFlow,
+                            document = uiState.document,
+                            onProfileClick = onOpenPresidentProfileEditor,
+                            onSetPlayMode = onSetPlayMode,
+                            modifier = Modifier.widthIn(
+                                max = (metrics.availableWidth - metrics.headerEndClearance - metrics.settingsTouchSize - 16.dp)
+                                    .coerceAtLeast(280.dp)
+                            )
+                        )
+                        GazetteHeaderButton(
+                            unreadCount = unreadNotifications,
+                            activeMovementCount = activeMovements.size,
+                            isOpen = uiState.isNotificationCenterOpen,
+                            onClick = onToggleNotificationCenter
+                        )
+                    }
+
+                    QuickActionAlertBanner(
+                        notification = quickAlertBanner,
+                        onOpenCenter = {
+                            quickAlertBanner = null
+                            onOpenNotificationCenter(0)
+                        },
+                        onDismiss = { quickAlertBanner = null }
+                    )
+
+                    LiveMovementQuickStrip(
+                        movements = activeMovements,
+                        onOpenMovementsTab = { onOpenNotificationCenter(1) }
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(metrics.drawerCornerRadius),
+                        color = OrbeColors.IosGlassSurface,
+                        border = BorderStroke(0.9.dp, OrbeColors.IosGlassHairline),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .heightIn(min = metrics.headerHeight)
+                            .iosPressClickable(pressedScale = 0.96f, onClick = onWorldReset)
+                            .testTag("world_reset_button")
+                    ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -280,22 +357,21 @@ fun MapHudOverlay(
         } else if (gameState.playerCountryId != null) {
             val playerSim = gameState.playerCountry
 
-            // Discreet Geo Coordinates readout tucked above the bottom-left quick radial button
+            // Discreet Geo Coordinates readout tucked cleanly above the bottom-left quarter-circle
             AnimatedVisibility(
-                visible = uiState.activeHudModule == null,
+                visible = uiState.activeHudModule == null && !uiState.isNotificationCenterOpen,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(bottom = metrics.medallionTouchSize + 4.dp)
+                    .padding(bottom = (metrics.quickAnchorVisualSize * 1.72f).coerceIn(54.dp, 74.dp) + 2.dp)
             ) {
                 GeoCoordsPill(geoFlow = geoFlow)
             }
 
             // RIGHT FLOATING SIDE SLOT — COMMAND DRAWER (All 7 modules)
-            // Strictly bounded between top Presidential Header and bottom medallions -> keeps center map 100% open!
             AnimatedVisibility(
-                visible = uiState.activeHudModule != null && playerSim != null,
+                visible = uiState.activeHudModule != null && !uiState.isNotificationCenterOpen && playerSim != null,
                 enter = fadeIn(tween(150)) + slideInHorizontally(tween(190)) { it / 2 },
                 exit = fadeOut(tween(130)) + slideOutHorizontally(tween(160)) { it / 2 },
                 modifier = Modifier
@@ -318,10 +394,37 @@ fun MapHudOverlay(
                 }
             }
 
-            // RIGHT FLOATING SIDE SLOT — COUNTRY QUICK SWIPE PANEL
-            // Appears cleanly on the right edge when inspecting a country while keeping the left/center map visible!
+            // RIGHT FLOATING SIDE SLOT — NOTIFICATION CENTER & LIVE MOVEMENTS ("JORNAL ORBE")
             AnimatedVisibility(
-                visible = uiState.selectedCountry != null && uiState.activeHudModule == null,
+                visible = uiState.isNotificationCenterOpen && playerSim != null,
+                enter = fadeIn(tween(150)) + slideInHorizontally(tween(190)) { it / 2 },
+                exit = fadeOut(tween(130)) + slideOutHorizontally(tween(160)) { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(
+                        top = metrics.panelTopClearance,
+                        bottom = metrics.panelBottomClearance
+                    )
+                    .width(metrics.sidePanelWidth)
+                    .heightIn(max = metrics.sidePanelMaxHeight)
+            ) {
+                NotificationCenterDrawer(
+                    notifications = gameState.notifications,
+                    activeMovements = activeMovements,
+                    selectedTab = uiState.notificationCenterTab,
+                    onSelectTab = onSelectNotificationCenterTab,
+                    onMarkAllRead = onMarkAllNotificationsRead,
+                    onFocusCountry = { cid ->
+                        onCloseNotificationCenter()
+                        onSelectCountry(cid)
+                    },
+                    onClose = onCloseNotificationCenter
+                )
+            }
+
+            // RIGHT FLOATING SIDE SLOT — COUNTRY QUICK SWIPE PANEL
+            AnimatedVisibility(
+                visible = uiState.selectedCountry != null && uiState.activeHudModule == null && !uiState.isNotificationCenterOpen,
                 enter = fadeIn(tween(150)) + slideInHorizontally(tween(190)) { it / 2 },
                 exit = fadeOut(tween(130)) + slideOutHorizontally(tween(160)) { it / 2 },
                 modifier = Modifier
@@ -352,8 +455,11 @@ fun MapHudOverlay(
                 onSelectModule = onSelectHudModule,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
+        }
+    }
 
-            // BOTTOM-LEFT: Adaptive Curved Radial Quick Toolbar (Hold-Drag OR Tap)
+        // FLUSH BOTTOM-LEFT SCREEN CORNER: 90° Quarter-Circle Quick Access Menu (zero left/bottom gap!)
+        if (!isOnboardingActive && gameState.playerCountryId != null) {
             RadialQuickToolbar(
                 activeModule = uiState.activeHudModule,
                 onSelectModule = { chosen ->

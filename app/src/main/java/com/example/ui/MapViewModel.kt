@@ -115,6 +115,8 @@ data class MapUiState(
     val onboardingAvatarId: Int = 1,
     val isPresidentProfileEditorOpen: Boolean = false,
     val activeHudModule: HudCommandModule? = null,
+    val isNotificationCenterOpen: Boolean = false,
+    val notificationCenterTab: Int = 0,
     val isSettingsOpen: Boolean = false,
     val settingsTab: SettingsSheetTab = SettingsSheetTab.SAVES,
     val settingsSection: SettingsSection = SettingsSection.HUB,
@@ -757,6 +759,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 selectedCountry = country,
                 activeHudModule = null,
+                isNotificationCenterOpen = false,
                 searchQuery = "",
                 searchResults = emptyList(),
                 flyToRequest = FlyToRequest(requestCounter, country.focusBbox)
@@ -796,7 +799,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     selectedCountry = picked,
-                    activeHudModule = if (picked != null) null else it.activeHudModule
+                    activeHudModule = if (picked != null) null else it.activeHudModule,
+                    isNotificationCenterOpen = if (picked != null) false else it.isNotificationCenterOpen
                 )
             }
         }
@@ -850,16 +854,65 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             }
             state.copy(
                 activeHudModule = next,
+                isNotificationCenterOpen = if (next != null) false else state.isNotificationCenterOpen,
                 selectedCountry = if (next != null) null else state.selectedCountry,
                 isSettingsOpen = false
             )
         }
     }
 
+    fun onToggleNotificationCenter() {
+        if (gameState.value.playerCountryId == null) return
+        val currentlyOpen = _uiState.value.isNotificationCenterOpen
+        if (currentlyOpen) {
+            onCloseNotificationCenter()
+        } else {
+            onOpenNotificationCenter(tab = 0)
+        }
+    }
+
+    fun onOpenNotificationCenter(tab: Int = 0) {
+        if (gameState.value.playerCountryId == null) return
+        simulationEngine.selectCountry(null)
+        if (tab == 0) {
+            simulationEngine.markAllNotificationsRead()
+        }
+        _uiState.update { state ->
+            state.copy(
+                isNotificationCenterOpen = true,
+                notificationCenterTab = tab.coerceIn(0, 1),
+                activeHudModule = null,
+                selectedCountry = null,
+                isSettingsOpen = false
+            )
+        }
+    }
+
+    fun onSelectNotificationCenterTab(tab: Int) {
+        val cleanTab = tab.coerceIn(0, 1)
+        if (cleanTab == 0) {
+            simulationEngine.markAllNotificationsRead()
+        }
+        _uiState.update { it.copy(notificationCenterTab = cleanTab) }
+    }
+
+    fun onCloseNotificationCenter() {
+        _uiState.update { it.copy(isNotificationCenterOpen = false) }
+    }
+
+    fun onMarkAllNotificationsRead() {
+        simulationEngine.markAllNotificationsRead()
+    }
+
+    fun onMarkNotificationRead(notificationId: String) {
+        simulationEngine.markNotificationRead(notificationId)
+    }
+
     fun onOpenSettings(section: SettingsSection = SettingsSection.HUB) {
         _uiState.update {
             it.copy(
                 isSettingsOpen = true,
+                isNotificationCenterOpen = false,
                 settingsSection = section,
                 settingsTab = if (section == SettingsSection.GRAPHICS || section == SettingsSection.PERFORMANCE) {
                     SettingsSheetTab.GRAPHICS

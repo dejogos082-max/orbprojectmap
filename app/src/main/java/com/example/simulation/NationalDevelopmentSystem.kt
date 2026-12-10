@@ -543,6 +543,7 @@ class NationalDevelopmentSystem : SimTickSystem {
          */
         fun stepDailyConstructions(state: GameState): GameState {
             var anyChanged = false
+            val completedPlayerOrders = ArrayList<ConstructionOrder>()
             val updatedCountries = LinkedHashMap<String, CountrySimState>(state.countries.size)
             for ((id, country) in state.countries) {
                 val orders = country.development.activeConstructions
@@ -559,6 +560,9 @@ class NationalDevelopmentSystem : SimTickSystem {
                         stillRunning.add(order.copy(remainingDays = nextRem))
                     } else {
                         dev = applyCompletedConstruction(dev, order)
+                        if (id == state.playerCountryId) {
+                            completedPlayerOrders.add(order)
+                        }
                     }
                 }
                 val recomputed = recomputeLiveMetrics(
@@ -568,7 +572,26 @@ class NationalDevelopmentSystem : SimTickSystem {
                 )
                 updatedCountries[id] = country.copy(development = recomputed)
             }
-            return if (anyChanged) state.copy(countries = updatedCountries) else state
+            if (!anyChanged) return state
+            var nextState = state.copy(countries = updatedCountries)
+            for (order in completedPlayerOrders) {
+                val prefix = when (order.category) {
+                    ConstructionCategory.FACTORY -> "Fábrica concluída"
+                    ConstructionCategory.POWER_PLANT -> "Usina inaugurada"
+                    ConstructionCategory.INFRASTRUCTURE -> "Infraestrutura concluída"
+                }
+                nextState = ActionNotificationSystem.appendNotification(
+                    state = nextState,
+                    id = "ntf_bld_${order.orderId}",
+                    date = state.calendar,
+                    category = NotificationCategory.CONSTRUCAO,
+                    outcome = NotificationOutcome.CONCLUIDO,
+                    titlePt = "$prefix: ${order.labelPt}",
+                    detailPt = "Obra finalizada após ${order.totalDays} dias e já operando na economia nacional.",
+                    relatedCountryId = state.playerCountryId
+                )
+            }
+            return nextState
         }
 
         private fun applyCompletedConstruction(
@@ -631,7 +654,23 @@ class NationalDevelopmentSystem : SimTickSystem {
                 )
                 updated[id] = country.copy(development = recomputed)
             }
-            return state.copy(countries = updated)
+            var nextState = state.copy(countries = updated)
+            val playerAfter = state.playerCountryId?.let { updated[it] }
+            if (playerAfter != null && playerAfter.development.energyEfficiencyFactor < 0.90) {
+                val deficitMw = (playerAfter.development.energyDemandMw - playerAfter.development.energySupplyMw)
+                    .coerceAtLeast(1.0).roundToInt()
+                nextState = ActionNotificationSystem.appendNotification(
+                    state = nextState,
+                    id = "ntf_en_def_${currentDate.yearMonthKey}",
+                    date = currentDate,
+                    category = NotificationCategory.ECONOMIA,
+                    outcome = NotificationOutcome.ALERTA,
+                    titlePt = "Alerta de déficit energético (-$deficitMw MW)",
+                    detailPt = "Consumo supera a geração elétrica. Construa novas usinas para evitar queda nas fábricas e no PIB.",
+                    relatedCountryId = playerAfter.countryId
+                )
+            }
+            return nextState
         }
 
         // ─── Presidential Command Executors ───────────────────────────────────────────────────────

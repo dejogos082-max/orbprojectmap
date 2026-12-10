@@ -1053,12 +1053,31 @@ class DiplomacySystem : SimTickSystem {
             }
 
             if (nextRelations == null) return state
-            return state.copy(
+            var updatedState = state.copy(
                 diplomacy = state.diplomacy.copy(
                     relations = nextRelations!!,
                     events = (nextEvents ?: state.diplomacy.events).take(DiplomacyConfig.MAX_RECENT_EVENTS)
                 )
             )
+            // Emit unified ActionNotifications for player's completed embassies
+            for ((key, rel) in nextRelations!!) {
+                if (!rel.embassyEstablished || rel.embassyBuiltDate != currentDate) continue
+                val pid = state.playerCountryId ?: continue
+                if (rel.countryA != pid && rel.countryB != pid) continue
+                val targetId = rel.otherCountry(pid)
+                val targetName = updatedState.countries[targetId]?.displayName ?: targetId
+                updatedState = ActionNotificationSystem.appendNotification(
+                    state = updatedState,
+                    id = "ntf_emb_${key}_${currentDate.yearMonthKey}_${currentDate.day}",
+                    date = currentDate,
+                    category = NotificationCategory.DIPLOMACIA,
+                    outcome = NotificationOutcome.CONCLUIDO,
+                    titlePt = "Embaixada construída: $targetName",
+                    detailPt = "Construção concluída após 1 mês. Tratados e alianças bilaterais desbloqueados.",
+                    relatedCountryId = targetId
+                )
+            }
+            return updatedState
         }
 
         /**
@@ -1223,6 +1242,20 @@ class DiplomacySystem : SimTickSystem {
                 phase = DiplomaticMissionPhase.RETURNING,
                 pendingSummaryPt = summaryNote
             )
+            val pid = working.playerCountryId
+            if (pid != null && (mission.originId == pid || mission.targetId == pid)) {
+                val otherId = if (mission.originId == pid) mission.targetId else mission.originId
+                working = ActionNotificationSystem.appendNotification(
+                    state = working,
+                    id = "ntf_mis_out_${mission.missionId}",
+                    date = currentDate,
+                    category = NotificationCategory.DIPLOMACIA,
+                    outcome = NotificationOutcome.INFO,
+                    titlePt = "Comitiva chegou em $targetName",
+                    detailPt = summaryNote,
+                    relatedCountryId = otherId
+                )
+            }
             return working to returning
         }
 
@@ -1288,6 +1321,18 @@ class DiplomacySystem : SimTickSystem {
                         isPositive = true
                     )
                     working = applyDiplomacyUpdate(working, updatedRelation = updatedRel, newEvent = ev)
+                    if (working.playerCountryId == mission.originId) {
+                        working = ActionNotificationSystem.appendNotification(
+                            state = working,
+                            id = "ntf_mis_ret_${mission.missionId}",
+                            date = currentDate,
+                            category = NotificationCategory.DIPLOMACIA,
+                            outcome = NotificationOutcome.CONCLUIDO,
+                            titlePt = ev.titlePt,
+                            detailPt = ev.detailPt,
+                            relatedCountryId = mission.targetId
+                        )
+                    }
                 }
 
                 DiplomaticMissionKind.REDUCE_TENSION -> {
@@ -1312,6 +1357,18 @@ class DiplomacySystem : SimTickSystem {
                         isPositive = true
                     )
                     working = applyDiplomacyUpdate(working, updatedRelation = updatedRel, newEvent = ev)
+                    if (working.playerCountryId == mission.originId) {
+                        working = ActionNotificationSystem.appendNotification(
+                            state = working,
+                            id = "ntf_mis_ret_${mission.missionId}",
+                            date = currentDate,
+                            category = NotificationCategory.DIPLOMACIA,
+                            outcome = NotificationOutcome.CONCLUIDO,
+                            titlePt = ev.titlePt,
+                            detailPt = ev.detailPt,
+                            relatedCountryId = mission.targetId
+                        )
+                    }
                 }
 
                 DiplomaticMissionKind.SEND_SUPPORT -> {
@@ -1488,6 +1545,18 @@ class DiplomacySystem : SimTickSystem {
                             events = (listOf(ev) + working.diplomacy.events).take(DiplomacyConfig.MAX_RECENT_EVENTS)
                         )
                     )
+                    if (working.playerCountryId == p.proposerId || working.playerCountryId == p.targetId) {
+                        working = ActionNotificationSystem.appendNotification(
+                            state = working,
+                            id = "ntf_prop_cnt_${p.proposalId}",
+                            date = currentDate,
+                            category = NotificationCategory.ACORDO,
+                            outcome = NotificationOutcome.ALERTA,
+                            titlePt = "Contraproposta recebida: $targetName",
+                            detailPt = "${p.treatyType.labelPt} — ${eval.summaryPt}",
+                            relatedCountryId = p.targetId
+                        )
+                    }
                 }
 
                 else -> {
@@ -1521,6 +1590,18 @@ class DiplomacySystem : SimTickSystem {
                         updatedRelation = nextRel,
                         newEvent = ev
                     )
+                    if (working.playerCountryId == p.proposerId || working.playerCountryId == p.targetId) {
+                        working = ActionNotificationSystem.appendNotification(
+                            state = working,
+                            id = "ntf_prop_rej_${p.proposalId}",
+                            date = currentDate,
+                            category = NotificationCategory.ACORDO,
+                            outcome = NotificationOutcome.RECUSADO,
+                            titlePt = "Acordo recusado: $targetName",
+                            detailPt = "${p.treatyType.labelPt} recusado — ${eval.reasons.firstOrNull() ?: eval.summaryPt}",
+                            relatedCountryId = p.targetId
+                        )
+                    }
                 }
             }
             return working
@@ -1650,7 +1731,7 @@ class DiplomacySystem : SimTickSystem {
             val nextRelations = LinkedHashMap(state.diplomacy.relations)
             nextRelations[nextRel.pairKey] = nextRel
 
-            return state.copy(
+            var nextState = state.copy(
                 countries = updatedCountries,
                 diplomacy = state.diplomacy.copy(
                     relations = nextRelations,
@@ -1659,6 +1740,22 @@ class DiplomacySystem : SimTickSystem {
                     events = (listOf(ev) + state.diplomacy.events).take(DiplomacyConfig.MAX_RECENT_EVENTS)
                 )
             )
+            val pid = state.playerCountryId
+            if (pid != null && (proposal.proposerId == pid || proposal.targetId == pid)) {
+                val otherId = if (proposal.proposerId == pid) proposal.targetId else proposal.proposerId
+                val otherName = state.countries[otherId]?.displayName ?: otherId
+                nextState = ActionNotificationSystem.appendNotification(
+                    state = nextState,
+                    id = "ntf_tr_$treatyId",
+                    date = decisionDate,
+                    category = NotificationCategory.ACORDO,
+                    outcome = NotificationOutcome.CONCLUIDO,
+                    titlePt = "Acordo concluído: $otherName",
+                    detailPt = "${proposal.treatyType.labelPt} assinado por ${proposal.durationMonths} meses.",
+                    relatedCountryId = otherId
+                )
+            }
+            return nextState
         }
 
         /**

@@ -265,6 +265,16 @@ object UnitedNationsSystem {
             UnResolutionOutcome.VETOED -> "VETO P5 · ${type.labelPt}"
             UnResolutionOutcome.REJECTED -> "ONU Rejeitada · ${type.labelPt}"
         }
+        working = ActionNotificationSystem.appendNotification(
+            state = working,
+            id = "ntf_un_${record.resolutionId}",
+            date = state.calendar,
+            category = NotificationCategory.ONU,
+            outcome = if (outcome == UnResolutionOutcome.PASSED) NotificationOutcome.CONCLUIDO else NotificationOutcome.RECUSADO,
+            titlePt = title,
+            detailPt = summary,
+            relatedCountryId = resolvedTargetId ?: playerId
+        )
         return working to PresidentialDecisionFeedback(0L, true, title, summary)
     }
 

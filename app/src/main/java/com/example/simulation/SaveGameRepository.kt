@@ -380,6 +380,7 @@ class SaveGameRepository(private val context: Context) {
             put("world_market", TradeSaveCodec.serializeWorldMarket(state.worldMarket))
             put("diplomacy", DiplomacySaveCodec.serializeDiplomacy(state.diplomacy))
             put("united_nations", NationalDevelopmentSaveCodec.serializeUnitedNations(state.unitedNations))
+            put("notifications", ActionNotificationSystem.serializeNotifications(state.notifications))
         }
         val payloadRaw = payload.toString()
         val crc = CRC32().apply { update(payloadRaw.toByteArray(Charsets.UTF_8)) }.value
@@ -801,6 +802,10 @@ class SaveGameRepository(private val context: Context) {
             UnitedNationsSystem.createInitialUnState(countriesMap)
         }
 
+        val notifications = ActionNotificationSystem.deserializeNotifications(
+            payload.optJSONArray("notifications")
+        )
+
         return GameState(
             saveVersion = SimulationConfig.CURRENT_SAVE_VERSION,
             matchId = matchId,
@@ -818,7 +823,8 @@ class SaveGameRepository(private val context: Context) {
             countries = countriesMap,
             worldMarket = worldMarket,
             diplomacy = diplomacy,
-            unitedNations = unitedNations
+            unitedNations = unitedNations,
+            notifications = notifications
         )
     }
 

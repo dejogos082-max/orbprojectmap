@@ -372,4 +372,8 @@
 
     <!-- v1.15: HUD Alta Densidade Paisagem e Loading Cinematográfico -->
     <string name="settings_hud_scale_title">Escala do HUD (Tela Deitada)</string>
+
+    <!-- v1.16: Acesso Rápido de Canto, Central do Jornal e Movimentações -->
+    <string name="cd_open_notification_center">Abrir Central de Notificações e Jornal</string>
+    <string name="gazette_center_title">Jornal ORBE</string>
 </resources>

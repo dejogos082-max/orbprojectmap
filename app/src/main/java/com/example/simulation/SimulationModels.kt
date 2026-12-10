@@ -214,7 +214,8 @@ data class GameState(
     val countries: Map<String, CountrySimState> = emptyMap(),
     val worldMarket: WorldMarketState = WorldMarketState(),
     val diplomacy: DiplomacyWorldState = DiplomacyWorldState(),
-    val unitedNations: UnitedNationsState = UnitedNationsState()
+    val unitedNations: UnitedNationsState = UnitedNationsState(),
+    val notifications: List<ActionNotification> = emptyList()
 ) {
     val playerCountry: CountrySimState?
         get() = playerCountryId?.let { countries[it] }
