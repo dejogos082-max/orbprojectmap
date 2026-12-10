@@ -379,6 +379,7 @@ class SaveGameRepository(private val context: Context) {
             put("countries", countriesArr)
             put("world_market", TradeSaveCodec.serializeWorldMarket(state.worldMarket))
             put("diplomacy", DiplomacySaveCodec.serializeDiplomacy(state.diplomacy))
+            put("united_nations", NationalDevelopmentSaveCodec.serializeUnitedNations(state.unitedNations))
         }
         val payloadRaw = payload.toString()
         val crc = CRC32().apply { update(payloadRaw.toByteArray(Charsets.UTF_8)) }.value
@@ -401,6 +402,7 @@ class SaveGameRepository(private val context: Context) {
         put("government", serializeGovernment(c.government))
         put("population_state", serializePopulation(c.populationState))
         put("trade", TradeSaveCodec.serializeCountryTrade(c.trade))
+        put("development", NationalDevelopmentSaveCodec.serializeDevelopment(c.development))
     }
 
     private fun serializePopulation(p: PopulationState): JSONObject = JSONObject().apply {
@@ -736,6 +738,27 @@ class SaveGameRepository(private val context: Context) {
                 )
             }
 
+            // Stage 1..7 -> Stage 8 migration: hydrate interconnected NationalDevelopmentState cleanly
+            val devObj = if (saveVersion >= 8) obj.optJSONObject("development") else null
+            val devState = if (devObj != null) {
+                NationalDevelopmentSaveCodec.deserializeDevelopment(
+                    countryId = id,
+                    obj = devObj,
+                    economy = economy,
+                    government = government,
+                    population = populationState,
+                    trade = tradeState
+                )
+            } else {
+                NationalDevelopmentSystem.createInitialDevelopmentState(
+                    countryId = id,
+                    economy = economy,
+                    government = government,
+                    population = populationState,
+                    trade = tradeState
+                )
+            }
+
             countriesMap[id] = CountrySimState(
                 countryId = id,
                 displayName = name,
@@ -746,7 +769,8 @@ class SaveGameRepository(private val context: Context) {
                 economy = economy,
                 government = government,
                 populationState = populationState,
-                trade = tradeState
+                trade = tradeState,
+                development = devState
             )
         }
 
@@ -769,6 +793,14 @@ class SaveGameRepository(private val context: Context) {
             DiplomacySystem.createInitialDiplomacyState(initialYearMonth = lastProcessedYm)
         }
 
+        // Stage 1..7 -> Stage 8 migration: hydrate clean UnitedNationsState when absent
+        val unObj = if (saveVersion >= 8) payload.optJSONObject("united_nations") else null
+        val unitedNations = if (unObj != null) {
+            NationalDevelopmentSaveCodec.deserializeUnitedNations(unObj, countriesMap)
+        } else {
+            UnitedNationsSystem.createInitialUnState(countriesMap)
+        }
+
         return GameState(
             saveVersion = SimulationConfig.CURRENT_SAVE_VERSION,
             matchId = matchId,
@@ -785,7 +817,8 @@ class SaveGameRepository(private val context: Context) {
             lastSavedAtEpochMs = lastSavedMs,
             countries = countriesMap,
             worldMarket = worldMarket,
-            diplomacy = diplomacy
+            diplomacy = diplomacy,
+            unitedNations = unitedNations
         )
     }
 

@@ -31,6 +31,7 @@ class SimulationEngine(
         register(GovernmentSystem())
         register(PopulationSystem())
         register(PoliticalSystem())
+        register(NationalDevelopmentSystem())
         register(TradeSystem())
         register(DiplomacySystem())
     },
@@ -62,6 +63,7 @@ class SimulationEngine(
             val countriesMap = buildCountryMap(doc, existing = emptyMap(), playerCountryId = null)
             val initialWorldMarket = TradeSystem.createInitialWorldMarket(countriesMap)
             val initialDiplomacy = DiplomacySystem.createInitialDiplomacyState()
+            val initialUn = UnitedNationsSystem.createInitialUnState(countriesMap)
             accumulatorSec = 0.0
             _dayProgress.value = 0f
             ticksSinceLastAutosave = 0L
@@ -79,7 +81,8 @@ class SimulationEngine(
                 initialDataVersion = SimulationConfig.INITIAL_DATA_VERSION,
                 countries = countriesMap,
                 worldMarket = initialWorldMarket,
-                diplomacy = initialDiplomacy
+                diplomacy = initialDiplomacy,
+                unitedNations = initialUn
             )
         }
     }
@@ -101,6 +104,7 @@ class SimulationEngine(
                 validCountryIds = synced.keys,
                 fallbackYearMonth = savedState.lastProcessedYearMonth
             )
+            val syncedUn = UnitedNationsSystem.sanitizeUnState(savedState.unitedNations, synced)
             accumulatorSec = 0.0
             _dayProgress.value = 0f
             ticksSinceLastAutosave = 0L
@@ -111,7 +115,8 @@ class SimulationEngine(
                 selectedCountryId = validSelected,
                 countries = synced,
                 worldMarket = syncedWorld,
-                diplomacy = syncedDiplomacy
+                diplomacy = syncedDiplomacy,
+                unitedNations = syncedUn
             )
         }
     }
@@ -135,7 +140,13 @@ class SimulationEngine(
                 validCountryIds = merged.keys,
                 fallbackYearMonth = current.lastProcessedYearMonth
             )
-            _gameState.value = current.copy(countries = merged, worldMarket = nextWorld, diplomacy = nextDiplomacy)
+            val nextUn = UnitedNationsSystem.sanitizeUnState(current.unitedNations, merged)
+            _gameState.value = current.copy(
+                countries = merged,
+                worldMarket = nextWorld,
+                diplomacy = nextDiplomacy,
+                unitedNations = nextUn
+            )
         }
     }
 
@@ -323,13 +334,21 @@ class SimulationEngine(
                         government = freshGov,
                         initialYearMonth = SimCalendarDate.INITIAL.yearMonthKey
                     )
+                    val freshDev = NationalDevelopmentSystem.createInitialDevelopmentState(
+                        countryId = id,
+                        economy = reconciledEcon,
+                        government = freshGov,
+                        population = freshPop,
+                        trade = freshTrade
+                    )
                     rebuilt[id] = c.copy(
                         isPlayerCountry = isPlayer,
                         population = freshPop.totalPopulation,
                         economy = reconciledEcon,
                         government = freshGov,
                         populationState = freshPop,
-                        trade = freshTrade
+                        trade = freshTrade,
+                        development = freshDev
                     )
                 }
                 rebuilt
@@ -344,6 +363,7 @@ class SimulationEngine(
 
             val freshWorldMarket = TradeSystem.createInitialWorldMarket(freshCountries)
             val freshDiplomacy = DiplomacySystem.createInitialDiplomacyState()
+            val freshUn = UnitedNationsSystem.createInitialUnState(freshCountries)
             val fresh = GameState(
                 saveVersion = SimulationConfig.CURRENT_SAVE_VERSION,
                 matchId = UUID.randomUUID().toString(),
@@ -359,7 +379,8 @@ class SimulationEngine(
                 initialDataVersion = SimulationConfig.INITIAL_DATA_VERSION,
                 countries = freshCountries,
                 worldMarket = freshWorldMarket,
-                diplomacy = freshDiplomacy
+                diplomacy = freshDiplomacy,
+                unitedNations = freshUn
             )
             _gameState.value = fresh
             fresh
@@ -375,7 +396,11 @@ class SimulationEngine(
             val clamped = newTaxRate.coerceIn(EconomyConfig.MIN_TAX_RATE, EconomyConfig.MAX_TAX_RATE)
             if (kotlin.math.abs(country.economy.taxRate - clamped) < 0.0005) return
 
-            val modifiers = GovernmentSystem.computeEconomicModifiers(country.government)
+            val syncedProfile = GranularTaxProfile.fromLegacyTaxRate(clamped, country.trade.tariffRate)
+            val nextDev = country.development.copy(taxProfile = syncedProfile)
+            val govMods = GovernmentSystem.computeEconomicModifiers(country.government)
+            val devMods = NationalDevelopmentSystem.computeEngineModifiers(country.copy(development = nextDev), current)
+            val modifiers = NationalDevelopmentSystem.combineEconomicModifiers(govMods, devMods)
             val previewRev = EconomySystem.previewMonthlyRevenue(country.economy, clamped, modifiers)
             val updatedEcon = country.economy.copy(
                 taxRate = clamped,
@@ -383,7 +408,7 @@ class SimulationEngine(
                 budgetBalance = previewRev.total - country.economy.expenses.total
             )
             val updatedMap = LinkedHashMap(current.countries)
-            updatedMap[playerId] = country.copy(economy = updatedEcon)
+            updatedMap[playerId] = country.copy(economy = updatedEcon, development = nextDev)
             val next = current.copy(countries = updatedMap)
             _gameState.value = next
             hasUnsavedChanges = true
@@ -853,6 +878,142 @@ class SimulationEngine(
                     }
                     rawFb.copy(id = fbId)
                 }
+
+                is PresidentialDecisionRequest.HireOrFireAssistant -> {
+                    val (nextState, rawFb) = NationalDevelopmentSystem.executeHireOrFireAssistant(
+                        current, playerId, request.assistantId, request.hire
+                    )
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.StartFactoryConstruction -> {
+                    val (nextState, rawFb) = NationalDevelopmentSystem.executeStartFactoryConstruction(
+                        current, playerId, request.factoryTypeId
+                    )
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.ToggleFactoryActive -> {
+                    val (nextState, rawFb) = NationalDevelopmentSystem.executeToggleFactoryActive(
+                        current, playerId, request.factoryTypeId
+                    )
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.StartPowerPlantConstruction -> {
+                    val (nextState, rawFb) = NationalDevelopmentSystem.executeStartPowerPlantConstruction(
+                        current, playerId, request.plantTypeId
+                    )
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.DecommissionPowerPlant -> {
+                    val (nextState, rawFb) = NationalDevelopmentSystem.executeDecommissionPowerPlant(
+                        current, playerId, request.plantTypeId
+                    )
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.StartInfrastructureUpgrade -> {
+                    val (nextState, rawFb) = NationalDevelopmentSystem.executeStartInfrastructureUpgrade(
+                        current, playerId, request.sectorId
+                    )
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.UpdateGranularTaxProfile -> {
+                    val (nextState, rawFb) = NationalDevelopmentSystem.executeUpdateTaxProfile(
+                        current, playerId, request.taxProfile
+                    )
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.ProposeUnResolution -> {
+                    val (nextState, rawFb) = UnitedNationsSystem.executeProposeResolution(
+                        current, playerId, request.resolutionTypeId, request.targetCountryId
+                    )
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.ContributeToUnFund -> {
+                    val (nextState, rawFb) = UnitedNationsSystem.executeContributeToUnFund(current, playerId)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
+
+                is PresidentialDecisionRequest.RequestUnAid -> {
+                    val (nextState, rawFb) = UnitedNationsSystem.executeRequestUnAid(current, playerId)
+                    if (rawFb.success) {
+                        recordDecisionKey(request.decisionKey)
+                        _gameState.value = nextState
+                        hasUnsavedChanges = false
+                        ticksSinceLastAutosave = 0L
+                        stateToAutosave = nextState
+                    }
+                    rawFb.copy(id = fbId)
+                }
             }
         }
 
@@ -975,13 +1136,22 @@ class SimulationEngine(
                     economy = prev.economy,
                     government = syncedGov
                 )
+                val syncedDev = NationalDevelopmentSystem.sanitizeDevelopmentState(
+                    raw = prev.development.takeIf { it.factories.isNotEmpty() && it.powerPlants.isNotEmpty() },
+                    countryId = country.id,
+                    economy = prev.economy,
+                    government = syncedGov,
+                    population = syncedPop,
+                    trade = syncedTrade
+                )
                 map[country.id] = prev.copy(
                     displayName = country.name,
                     isPlayerCountry = isPlayer,
                     population = syncedPop.totalPopulation,
                     government = syncedGov,
                     populationState = syncedPop,
-                    trade = syncedTrade
+                    trade = syncedTrade,
+                    development = syncedDev
                 )
             } else {
                 val flags = HashSet<String>(2).apply {
@@ -1005,6 +1175,13 @@ class SimulationEngine(
                     economy = reconciledEcon,
                     government = initialGov
                 )
+                val initialDev = NationalDevelopmentSystem.createInitialDevelopmentState(
+                    countryId = country.id,
+                    economy = reconciledEcon,
+                    government = initialGov,
+                    population = initialPop,
+                    trade = initialTrade
+                )
                 map[country.id] = CountrySimState(
                     countryId = country.id,
                     displayName = country.name,
@@ -1015,7 +1192,8 @@ class SimulationEngine(
                     economy = reconciledEcon,
                     government = initialGov,
                     populationState = initialPop,
-                    trade = initialTrade
+                    trade = initialTrade,
+                    development = initialDev
                 )
             }
         }

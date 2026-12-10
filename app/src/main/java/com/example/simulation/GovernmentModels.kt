@@ -411,6 +411,56 @@ sealed class PresidentialDecisionRequest {
         val targetCountryId: String,
         override val decisionKey: String
     ) : PresidentialDecisionRequest()
+
+    data class HireOrFireAssistant(
+        val assistantId: String,
+        val hire: Boolean,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class StartFactoryConstruction(
+        val factoryTypeId: String,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class ToggleFactoryActive(
+        val factoryTypeId: String,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class StartPowerPlantConstruction(
+        val plantTypeId: String,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class DecommissionPowerPlant(
+        val plantTypeId: String,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class StartInfrastructureUpgrade(
+        val sectorId: String,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class UpdateGranularTaxProfile(
+        val taxProfile: GranularTaxProfile,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class ProposeUnResolution(
+        val resolutionTypeId: String,
+        val targetCountryId: String? = null,
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class ContributeToUnFund(
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
+
+    data class RequestUnAid(
+        override val decisionKey: String
+    ) : PresidentialDecisionRequest()
 }
 
 data class PresidentialDecisionFeedback(

@@ -8,7 +8,8 @@ import java.util.UUID
  * All tick timings, speed multipliers, save versions, and catch-up limits live here.
  */
 object SimulationConfig {
-    const val CURRENT_SAVE_VERSION = 7
+    const val CURRENT_SAVE_VERSION = 8
+    const val STAGE_7_SAVE_VERSION = 7
     const val STAGE_6_SAVE_VERSION = 6
     const val STAGE_5_SAVE_VERSION = 5
     const val STAGE_4_SAVE_VERSION = 4
@@ -187,6 +188,7 @@ data class CountrySimState(
     val government: GovernmentState,
     val populationState: PopulationState,
     val trade: TradeState = TradeState(countryId = countryId),
+    val development: NationalDevelopmentState = NationalDevelopmentState(countryId = countryId),
     val extensions: CountrySimExtensions = CountrySimExtensions()
 )
 
@@ -211,7 +213,8 @@ data class GameState(
     val lastSavedAtEpochMs: Long = 0L,
     val countries: Map<String, CountrySimState> = emptyMap(),
     val worldMarket: WorldMarketState = WorldMarketState(),
-    val diplomacy: DiplomacyWorldState = DiplomacyWorldState()
+    val diplomacy: DiplomacyWorldState = DiplomacyWorldState(),
+    val unitedNations: UnitedNationsState = UnitedNationsState()
 ) {
     val playerCountry: CountrySimState?
         get() = playerCountryId?.let { countries[it] }

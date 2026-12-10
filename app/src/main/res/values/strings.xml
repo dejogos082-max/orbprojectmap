@@ -360,4 +360,13 @@
     <string name="country_mission_ship_returning">Navio retornando · %1$dd</string>
     <string name="country_mission_wait_return">Aguarde o retorno para novo envio</string>
     <string name="country_mission_channel_busy">Em trânsito (%1$dd)</string>
+
+    <!-- v1.14: Barra Rápida Radial, 5 Novos Painéis Interligados e ONU Realista -->
+    <string name="cd_quick_toolbar">Barra de ferramentas rápida</string>
+    <string name="hud_btn_fabricas">Fábricas</string>
+    <string name="hud_btn_energia">Energia</string>
+    <string name="hud_btn_impostos">Impostos</string>
+    <string name="hud_btn_onu">ONU</string>
+    <string name="hud_btn_infraestrutura">Infraestrutura</string>
+    <string name="hud_btn_orcamentos">Orçamentos</string>
 </resources>

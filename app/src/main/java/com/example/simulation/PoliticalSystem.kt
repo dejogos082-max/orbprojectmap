@@ -40,7 +40,8 @@ class PoliticalSystem : SimTickSystem {
                 continue
             }
             anyChanged = true
-            val nextPolitical = stepMonthlyCountryPolitics(country, currentYm, state.diplomacy)
+            val devMods = NationalDevelopmentSystem.computeEngineModifiers(country, state)
+            val nextPolitical = stepMonthlyCountryPolitics(country, currentYm, state.diplomacy, devMods)
             val syncedGov = GovernmentSystem.syncMinistryBudgets(
                 country.government.copy(
                     approvalRating = nextPolitical.approvalRating,
@@ -227,7 +228,8 @@ class PoliticalSystem : SimTickSystem {
         fun stepMonthlyCountryPolitics(
             country: CountrySimState,
             yearMonth: Int,
-            diplomacy: DiplomacyWorldState = DiplomacyWorldState()
+            diplomacy: DiplomacyWorldState = DiplomacyWorldState(),
+            devModifiers: NationalEngineModifiers = NationalEngineModifiers()
         ): PoliticalState {
             val gov = country.government
             val econ = country.economy
@@ -350,14 +352,15 @@ class PoliticalSystem : SimTickSystem {
             val diploPol = DiplomacySystem.computePoliticalModifiers(diplomacy, country.countryId)
             val rawWorkersDelta = (
                 inflWorkers + empWorkers + growthWorkers + taxWorkers + servWorkers + livWorkers +
-                    tradePol.supplySecurityDelta + policyWorkers + dampWorkers
+                    tradePol.supplySecurityDelta + devModifiers.monthlyApprovalDelta + policyWorkers + dampWorkers
                 ).coerceIn(-PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH, PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH)
             val rawMiddleDelta = (
                 inflMiddle + empMiddle + growthMiddle + taxMiddle + servMiddle + livMiddle +
-                    tradePol.supplySecurityDelta * 0.5 + diploPol.approvalDelta + policyMiddle + dampMiddle
+                    tradePol.supplySecurityDelta * 0.5 + diploPol.approvalDelta + devModifiers.monthlyApprovalDelta + policyMiddle + dampMiddle
                 ).coerceIn(-PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH, PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH)
             val rawProdDelta = (
-                inflProd + empProd + growthProd + taxProd + servProd + fiscalProd + policyProductive + dampProd
+                inflProd + empProd + growthProd + taxProd + servProd + fiscalProd +
+                    devModifiers.monthlyApprovalDelta * 0.85 + policyProductive + dampProd
                 ).coerceIn(-PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH, PoliticalConfig.MAX_GROUP_DELTA_PER_MONTH)
 
             val nextWorkers = (cur.groupApprovals.workers + rawWorkersDelta).coerceIn(0.0, 100.0)
@@ -423,6 +426,7 @@ class PoliticalSystem : SimTickSystem {
                     stabMinistryImpact +
                     policyStability +
                     diploPol.stabilityDelta +
+                    devModifiers.monthlyStabilityDelta +
                     stabDamp
                 ).coerceIn(-PoliticalConfig.MAX_STABILITY_DELTA_PER_MONTH, PoliticalConfig.MAX_STABILITY_DELTA_PER_MONTH)
             val nextStability = (cur.stability + rawStabilityDelta)
@@ -561,6 +565,17 @@ class PoliticalSystem : SimTickSystem {
                             labelPt = diploPol.factorLabelPt,
                             target = PoliticalMetricTarget.APPROVAL,
                             impact = diploPol.factorImpact,
+                            yearMonth = yearMonth
+                        )
+                    )
+                }
+                if (devModifiers.primaryFactorLabelPt != null && abs(devModifiers.primaryFactorImpact) >= PoliticalConfig.MIN_VISIBLE_FACTOR_ABS) {
+                    add(
+                        PoliticalFactorImpact(
+                            factorKey = "national_development",
+                            labelPt = devModifiers.primaryFactorLabelPt,
+                            target = PoliticalMetricTarget.APPROVAL,
+                            impact = devModifiers.primaryFactorImpact,
                             yearMonth = yearMonth
                         )
                     )

@@ -4,37 +4,60 @@ import androidx.annotation.DrawableRes
 import com.example.R
 
 /**
- * The 5 separated circular 3D metallic medallion HUD modules floating directly above the map.
+ * Unified HUD command modules for ORBE v1.14:
+ * - Bottom 5 floating circular 3D metallic medallions:
+ *   GOVERNO, FABRICAS, ENERGIA, IMPOSTOS, ONU.
+ * - Additional 2 dedicated quick-toolbar modules opened from the bottom-left radial arc:
+ *   INFRAESTRUTURA and ORCAMENTOS.
  */
 enum class HudCommandModule(
     val testTag: String,
-    @param:DrawableRes val medallionDrawableRes: Int
+    @param:DrawableRes val medallionDrawableRes: Int,
+    val showInBottomDock: Boolean
 ) {
     GOVERNO(
         testTag = "hud_btn_governo",
-        medallionDrawableRes = R.drawable.medallion_governo_1796786332106
+        medallionDrawableRes = R.drawable.medallion_governo_1796786332106,
+        showInBottomDock = true
     ),
-    RECURSOS(
-        testTag = "hud_btn_recursos",
-        medallionDrawableRes = R.drawable.medallion_recursos_1796786333045
+    FABRICAS(
+        testTag = "hud_btn_fabricas",
+        medallionDrawableRes = R.drawable.img_medallion_factories_1796877248504,
+        showInBottomDock = true
     ),
-    SEGURANCA(
-        testTag = "hud_btn_seguranca",
-        medallionDrawableRes = R.drawable.medallion_seguranca_1796786333063
+    ENERGIA(
+        testTag = "hud_btn_energia",
+        medallionDrawableRes = R.drawable.img_medallion_energy_1796877249638,
+        showInBottomDock = true
     ),
-    FINANCAS(
-        testTag = "hud_btn_financas",
-        medallionDrawableRes = R.drawable.medallion_financas_1796786335077
+    IMPOSTOS(
+        testTag = "hud_btn_impostos",
+        medallionDrawableRes = R.drawable.img_medallion_taxes_1796877250904,
+        showInBottomDock = true
     ),
-    DEFESA_NACIONAL(
-        testTag = "hud_btn_defesa",
-        medallionDrawableRes = R.drawable.medallion_defesa_1796786334627
-    )
+    ONU(
+        testTag = "hud_btn_onu",
+        medallionDrawableRes = R.drawable.img_medallion_un_1796877249974,
+        showInBottomDock = true
+    ),
+    INFRAESTRUTURA(
+        testTag = "hud_btn_infraestrutura",
+        medallionDrawableRes = R.drawable.img_medallion_quick_tools_1796877247846,
+        showInBottomDock = false
+    ),
+    ORCAMENTOS(
+        testTag = "hud_btn_orcamentos",
+        medallionDrawableRes = R.drawable.medallion_financas_1796786335077,
+        showInBottomDock = false
+    );
+
+    companion object {
+        val bottomDockModules: List<HudCommandModule> = entries.filter { it.showInBottomDock }
+    }
 }
 
 /**
- * Widget subcategories inside the Governo (Government) module so everything is organized
- * in clean iOS widget cards with zero vertical scrolling.
+ * Widget subcategories kept for legacy helper compatibility.
  */
 enum class GovernmentWidgetSection {
     HUB,

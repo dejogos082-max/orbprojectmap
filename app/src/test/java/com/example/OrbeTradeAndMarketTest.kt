@@ -65,6 +65,7 @@ class OrbeTradeAndMarketTest {
                 SimSystemPhase.GOVERNMENT,
                 SimSystemPhase.POPULATION,
                 SimSystemPhase.POLITICS,
+                SimSystemPhase.INFRASTRUCTURE,
                 SimSystemPhase.TRADE,
                 SimSystemPhase.DIPLOMACY
             ),

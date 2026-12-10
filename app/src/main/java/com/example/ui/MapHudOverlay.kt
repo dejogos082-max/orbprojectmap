@@ -294,8 +294,8 @@ fun MapHudOverlay(
                     onOpenLoadSaves = { onOpenSettings(SettingsSection.SAVES) }
                 )
             } else if (gameState.playerCountryId != null) {
-                // BOTTOM-LEFT (tucked above separated medallions): Geo Coordinates + Zoom & World Reset.
-                // On compact phones (< 600.dp), automatically hides while a Country Card is open to prevent overlap.
+                // Discreet Geo Coordinates readout tucked above the bottom-left quick radial toolbar
+                // (Zoom + / - buttons hidden per user preference; pinch-to-zoom remains active on WorldMapCanvas).
                 AnimatedVisibility(
                     visible = uiState.activeHudModule == null && (!isCompactScreen || uiState.selectedCountry == null),
                     enter = fadeIn(),
@@ -304,31 +304,7 @@ fun MapHudOverlay(
                         .align(Alignment.BottomStart)
                         .padding(bottom = 58.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        GeoCoordsPill(geoFlow = geoFlow)
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            MapCircleControlButton(
-                                icon = Icons.Filled.Add,
-                                contentDescription = stringResource(R.string.action_zoom_in),
-                                onClick = onZoomIn,
-                                testTag = "zoom_in_button"
-                            )
-                            MapCircleControlButton(
-                                icon = Icons.Filled.Remove,
-                                contentDescription = stringResource(R.string.action_zoom_out),
-                                onClick = onZoomOut,
-                                testTag = "zoom_out_button"
-                            )
-                            MapCircleControlButton(
-                                icon = Icons.Filled.Public,
-                                contentDescription = stringResource(R.string.cd_world_reset),
-                                tint = OrbeColors.AccentGold,
-                                onClick = onWorldReset,
-                                testTag = "world_reset_button"
-                            )
-                        }
-                    }
+                    GeoCoordsPill(geoFlow = geoFlow)
                 }
 
                 // COUNTRY QUICK SWIPE PANEL:
@@ -376,6 +352,19 @@ fun MapHudOverlay(
                     onExecutePresidentialDecision = onExecutePresidentialDecision,
                     onSetPlayerTaxRate = onSetPlayerTaxRate,
                     modifier = Modifier.align(Alignment.BottomCenter)
+                )
+
+                // BOTTOM-LEFT: Unique Metallic Circular Quick Toolbar (Hold-Drag OR Tap curved radial arc)
+                RadialQuickToolbar(
+                    activeModule = uiState.activeHudModule,
+                    onSelectModule = { chosen ->
+                        if (uiState.activeHudModule == chosen) {
+                            onSelectHudModule(null)
+                        } else {
+                            onSelectHudModule(chosen)
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomStart)
                 )
             }
         }

@@ -26,13 +26,15 @@ class EconomySystem : SimTickSystem {
         val updatedCountries = LinkedHashMap<String, CountrySimState>(state.countries.size)
         for ((id, countryState) in state.countries) {
             val govModifiers = GovernmentSystem.computeEconomicModifiers(countryState.government)
+            val devModifiers = NationalDevelopmentSystem.computeEngineModifiers(countryState, state)
+            val combinedGovModifiers = NationalDevelopmentSystem.combineEconomicModifiers(govModifiers, devModifiers)
             val popModifiers = PopulationSystem.computeEconomicModifiers(countryState.populationState)
             val tradeModifiers = TradeSystem.computeEconomicModifiers(countryState.trade, countryState.economy.gdp)
             val diploModifiers = DiplomacySystem.computeEconomicModifiers(state.diplomacy, id)
             val nextEcon = stepMonthlyEconomy(
                 current = countryState.economy,
                 yearMonth = currentYm,
-                modifiers = govModifiers,
+                modifiers = combinedGovModifiers,
                 popModifiers = popModifiers,
                 population = countryState.populationState,
                 tradeModifiers = tradeModifiers,

@@ -62,10 +62,12 @@ class PopulationSystem(
                 continue
             }
             val migNet = migrationBalances[id] ?: 0L
+            val devMods = NationalDevelopmentSystem.computeEngineModifiers(country, state)
             val nextPop = stepMonthlyCountryPopulation(
                 country = country,
                 yearMonth = currentYm,
-                netMigration = migNet
+                netMigration = migNet,
+                developmentPopGrowthAnnualDelta = devMods.populationGrowthAnnualDelta
             )
             updatedCountries[id] = country.copy(
                 population = nextPop.totalPopulation,
@@ -376,7 +378,8 @@ class PopulationSystem(
         fun stepMonthlyCountryPopulation(
             country: CountrySimState,
             yearMonth: Int,
-            netMigration: Long = 0L
+            netMigration: Long = 0L,
+            developmentPopGrowthAnnualDelta: Double = 0.0
         ): PopulationState {
             val cur = country.populationState
             val econ = country.economy
@@ -413,9 +416,14 @@ class PopulationSystem(
             val nextEducation = stepBounded(cur.educationIndex, targetEducation, 0.07, PopulationConfig.MAX_SOCIAL_INDEX_DELTA_PER_MONTH)
                 .coerceIn(PopulationConfig.INDEX_MIN, PopulationConfig.INDEX_MAX)
 
-            // 2) Monthly Births & Deaths
-            val annualBirthRate = computeAnnualBirthRate(cur.livingStandardIndex, nextEducation, 25.0)
-            val annualDeathRate = computeAnnualDeathRate(nextHealth, safeGroups.share65Plus)
+            // 2) Monthly Births & Deaths (coupled with Sanitation, Social Assistants & UN Food/Water Fund)
+            val safeDevPopDelta = if (developmentPopGrowthAnnualDelta.isFinite()) {
+                developmentPopGrowthAnnualDelta.coerceIn(-0.008, 0.010)
+            } else 0.0
+            val annualBirthRate = (computeAnnualBirthRate(cur.livingStandardIndex, nextEducation, 25.0) + max(0.0, safeDevPopDelta * 0.65))
+                .coerceIn(PopulationConfig.MIN_BIRTH_RATE_ANNUAL, PopulationConfig.MAX_BIRTH_RATE_ANNUAL)
+            val annualDeathRate = (computeAnnualDeathRate(nextHealth, safeGroups.share65Plus) - max(0.0, safeDevPopDelta * 0.35))
+                .coerceIn(PopulationConfig.MIN_DEATH_RATE_ANNUAL, PopulationConfig.MAX_DEATH_RATE_ANNUAL)
 
             val births = (safeGroups.age15to64.toDouble() * (annualBirthRate / 12.0) * 1.48)
                 .roundToLong()

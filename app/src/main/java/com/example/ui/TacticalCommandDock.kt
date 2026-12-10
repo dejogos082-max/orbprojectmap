@@ -36,18 +36,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,14 +68,13 @@ import com.example.simulation.GameState
 import com.example.simulation.PresidentialDecisionRequest
 import com.example.ui.theme.OrbeColors
 
-private val MedallionSky = OrbeColors.AccentCyan
-
 /**
- * Map-first ultra-compact bottom command layer (v1.9):
- * - NO wide bottom bar blocking the map!
+ * Map-first ultra-compact bottom command layer (ORBE v1.14):
  * - 5 individually separated circular 3D metallic thematic medallions floating directly above
- *   the interactive map with transparent space between them and ZERO text below.
- * - Lean zero-scroll command drawer slides cleanly above the medallions when one is selected.
+ *   the interactive map: Governo, Fábricas, Energia, Impostos, ONU.
+ * - Cleanly leaves start clearance on compact phones for the bottom-left Radial Quick Toolbar.
+ * - Dark iOS Liquid Glass command drawer slides smoothly above the medallions for all 7 modules
+ *   (the 5 bottom dock panels + Infraestrutura and Orçamentos opened from the radial quick arc).
  */
 @Composable
 fun TacticalBottomHudDock(
@@ -98,11 +91,11 @@ fun TacticalBottomHudDock(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = 480.dp),
+            .widthIn(max = 500.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Lean floating Command Drawer directly above the circular medallions
+        // Dark iOS Liquid Glass Command Drawer directly above the circular medallions
         AnimatedVisibility(
             visible = activeModule != null,
             enter = fadeIn(tween(170)) + slideInVertically(tween(200)) { it / 3 } + expandVertically(),
@@ -114,30 +107,34 @@ fun TacticalBottomHudDock(
                     playerSim = playerSim,
                     gameState = gameState,
                     onClose = { onSelectModule(null) },
-                    onSelectCountryOnMap = onSelectCountryOnMap,
-                    onExecutePresidentialDecision = onExecutePresidentialDecision,
-                    onSetPlayerTaxRate = onSetPlayerTaxRate
+                    onExecutePresidentialDecision = onExecutePresidentialDecision
                 )
             }
         }
 
-        // 5 Separated Floating Circular 3D Metallic Medallions (adaptive spacing for 320dp..tablet)
+        // 5 Separated Floating Circular 3D Metallic Medallions (zero overlap with Bottom-Left Quick Button)
         BoxWithConstraints(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            val isNarrow = maxWidth < 340.dp
-            val gap = if (isNarrow) 5.dp else if (maxWidth < 400.dp) 9.dp else 13.dp
-            val visualDiameter = if (isNarrow) 40.dp else 44.dp
+            val isVeryNarrow = maxWidth < 360.dp
+            val needsQuickClearance = maxWidth < 460.dp
+            val startClearance = if (needsQuickClearance) 52.dp else 0.dp
+            val gap = when {
+                isVeryNarrow -> 2.dp
+                maxWidth < 410.dp -> 5.dp
+                else -> 11.dp
+            }
+            val visualDiameter = if (isVeryNarrow) 38.dp else 43.dp
 
             Row(
                 modifier = Modifier
-                    .padding(horizontal = 2.dp, vertical = 2.dp)
+                    .padding(start = startClearance, end = 2.dp, top = 2.dp, bottom = 2.dp)
                     .testTag("tactical_bottom_hud_dock"),
                 horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HudCommandModule.entries.forEach { module ->
+                HudCommandModule.bottomDockModules.forEach { module ->
                     MedallionCommandButton(
                         module = module,
                         contentDescriptionText = moduleTitle(module),
@@ -177,7 +174,6 @@ private fun MedallionCommandButton(
         label = "medallion_scale"
     )
 
-    // 48.dp touch target housing a sleek 44.dp sculpted circular 3D metallic medallion
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -221,7 +217,6 @@ private fun MedallionCommandButton(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        // Gently zoom past dark outer coin margin so the circular 3D bevel fills edge-to-edge
                         scaleX = 1.16f
                         scaleY = 1.16f
                     }
@@ -250,24 +245,15 @@ private fun TacticalCommandDrawer(
     playerSim: CountrySimState,
     gameState: GameState,
     onClose: () -> Unit,
-    onSelectCountryOnMap: (String) -> Unit,
-    onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit,
-    onSetPlayerTaxRate: (Double) -> Unit
+    onExecutePresidentialDecision: (PresidentialDecisionRequest) -> Unit
 ) {
-    var govSection by remember { mutableStateOf(GovernmentWidgetSection.HUB) }
     val accent = moduleAccentColor(module)
 
-    LaunchedEffect(module) {
-        if (module != HudCommandModule.GOVERNO) {
-            govSection = GovernmentWidgetSection.HUB
-        }
-    }
-
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = OrbeColors.IosGlassSurface,
-        border = BorderStroke(0.9.dp, accent.copy(alpha = 0.62f)),
-        shadowElevation = 16.dp,
+        border = BorderStroke(0.95.dp, iosLiquidGlassBorder(accent, intensity = 1.05f)),
+        shadowElevation = 18.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("tactical_command_drawer")
@@ -275,18 +261,11 @@ private fun TacticalCommandDrawer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            accent.copy(alpha = 0.08f),
-                            Color.Transparent
-                        )
-                    )
-                )
+                .background(iosLiquidGlassSheen(accent))
                 .padding(horizontal = 11.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            // Ultra-compact Drawer Header with Mini 3D Medallion + Title + Close
+            // Ultra-compact iOS Liquid Glass Drawer Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -347,7 +326,6 @@ private fun TacticalCommandDrawer(
                 }
             }
 
-            // Fluid AnimatedContent switching across the 5 organized zero-scroll modules
             AnimatedContent(
                 targetState = module,
                 transitionSpec = {
@@ -357,43 +335,52 @@ private fun TacticalCommandDrawer(
             ) { current ->
                 when (current) {
                     HudCommandModule.GOVERNO -> {
-                        GovernmentWidgetsPanel(
+                        GovernmentAndAssistantsPanel(
                             playerSim = playerSim,
                             gameState = gameState,
-                            section = govSection,
-                            onSelectSection = { govSection = it },
-                            onSelectCountryOnMap = onSelectCountryOnMap,
-                            onExecutePresidentialDecision = onExecutePresidentialDecision
-                        )
-                    }
-                    HudCommandModule.RECURSOS -> {
-                        PlayerResourcesPanel(
-                            countrySim = playerSim,
-                            worldMarket = gameState.worldMarket,
-                            countriesById = gameState.countries,
                             onExecuteDecision = onExecutePresidentialDecision
                         )
                     }
-                    HudCommandModule.SEGURANCA -> {
-                        PlayerSecurityPanel(
-                            countrySim = playerSim,
+                    HudCommandModule.FABRICAS -> {
+                        FactoriesPanel(
+                            playerSim = playerSim,
+                            gameState = gameState,
                             onExecuteDecision = onExecutePresidentialDecision
                         )
                     }
-                    HudCommandModule.FINANCAS -> {
-                        PlayerFinancePanel(
-                            countrySim = playerSim,
-                            onSetPlayerTaxRate = onSetPlayerTaxRate,
+                    HudCommandModule.ENERGIA -> {
+                        EnergyPanel(
+                            playerSim = playerSim,
+                            gameState = gameState,
                             onExecuteDecision = onExecutePresidentialDecision
                         )
                     }
-                    HudCommandModule.DEFESA_NACIONAL -> {
-                        PlayerDefensePanel(
-                            countrySim = playerSim,
-                            diplomacy = gameState.diplomacy,
-                            countriesById = gameState.countries,
-                            onExecuteDecision = onExecutePresidentialDecision,
-                            onSelectCountryOnMap = onSelectCountryOnMap
+                    HudCommandModule.IMPOSTOS -> {
+                        TaxesPanel(
+                            playerSim = playerSim,
+                            gameState = gameState,
+                            onExecuteDecision = onExecutePresidentialDecision
+                        )
+                    }
+                    HudCommandModule.ONU -> {
+                        UnitedNationsPanel(
+                            playerSim = playerSim,
+                            gameState = gameState,
+                            onExecuteDecision = onExecutePresidentialDecision
+                        )
+                    }
+                    HudCommandModule.INFRAESTRUTURA -> {
+                        InfrastructurePanel(
+                            playerSim = playerSim,
+                            gameState = gameState,
+                            onExecuteDecision = onExecutePresidentialDecision
+                        )
+                    }
+                    HudCommandModule.ORCAMENTOS -> {
+                        BudgetPanel(
+                            playerSim = playerSim,
+                            gameState = gameState,
+                            onExecuteDecision = onExecutePresidentialDecision
                         )
                     }
                 }
@@ -405,16 +392,20 @@ private fun TacticalCommandDrawer(
 @Composable
 private fun moduleTitle(module: HudCommandModule): String = when (module) {
     HudCommandModule.GOVERNO -> stringResource(R.string.hud_btn_governo)
-    HudCommandModule.RECURSOS -> stringResource(R.string.hud_btn_recursos)
-    HudCommandModule.SEGURANCA -> stringResource(R.string.hud_btn_seguranca)
-    HudCommandModule.FINANCAS -> stringResource(R.string.hud_btn_financas)
-    HudCommandModule.DEFESA_NACIONAL -> stringResource(R.string.hud_btn_defesa)
+    HudCommandModule.FABRICAS -> stringResource(R.string.hud_btn_fabricas)
+    HudCommandModule.ENERGIA -> stringResource(R.string.hud_btn_energia)
+    HudCommandModule.IMPOSTOS -> stringResource(R.string.hud_btn_impostos)
+    HudCommandModule.ONU -> stringResource(R.string.hud_btn_onu)
+    HudCommandModule.INFRAESTRUTURA -> stringResource(R.string.hud_btn_infraestrutura)
+    HudCommandModule.ORCAMENTOS -> stringResource(R.string.hud_btn_orcamentos)
 }
 
 private fun moduleAccentColor(module: HudCommandModule): Color = when (module) {
     HudCommandModule.GOVERNO -> OrbeColors.AccentGold
-    HudCommandModule.RECURSOS -> OrbeColors.AccentEmerald
-    HudCommandModule.SEGURANCA -> MedallionSky
-    HudCommandModule.FINANCAS -> OrbeColors.AccentGold
-    HudCommandModule.DEFESA_NACIONAL -> OrbeColors.IosCoral
+    HudCommandModule.FABRICAS -> Color(0xFFFFB74D)
+    HudCommandModule.ENERGIA -> OrbeColors.AccentCyanBright
+    HudCommandModule.IMPOSTOS -> OrbeColors.AccentGold
+    HudCommandModule.ONU -> Color(0xFF60A5FA)
+    HudCommandModule.INFRAESTRUTURA -> OrbeColors.AccentCyanBright
+    HudCommandModule.ORCAMENTOS -> OrbeColors.AccentEmerald
 }
