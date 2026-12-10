@@ -23,6 +23,7 @@ import com.example.graphics.BakedWorldTextures
 import com.example.graphics.BaseMapTextures
 import com.example.graphics.CapitalLandmarkRepository
 import com.example.graphics.CountryIntegrityReport
+import com.example.graphics.DiplomaticVehicleRepository
 import com.example.graphics.MapAssetCoordinator
 import com.example.graphics.RegionalTileManager
 import com.example.graphics.WorldTextureBaker
@@ -149,6 +150,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var memoryBudget = cacheManager.estimateMemoryBudget()
     val regionalTileManager = RegionalTileManager(cacheManager, viewModelScope, memoryBudget)
     val capitalLandmarkRepository = CapitalLandmarkRepository(appContext)
+    val diplomaticVehicleRepository = DiplomaticVehicleRepository(appContext)
 
     // Stage 1..7 core subsystems (preserved untouched)
     val saveGameRepository = SaveGameRepository(appContext)
@@ -158,6 +160,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val gameState: StateFlow<GameState> = simulationEngine.gameState
+    val dayProgress: StateFlow<Float> = simulationEngine.dayProgress
 
     private val _autosaveBadge = MutableStateFlow(AutosaveBadgeState.IDLE)
     val autosaveBadge: StateFlow<AutosaveBadgeState> = _autosaveBadge.asStateFlow()
@@ -217,6 +220,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         simulationEngine.stopClock()
         regionalTileManager.clearRamCache()
         capitalLandmarkRepository.release()
+        diplomaticVehicleRepository.release()
         assetCoordinator.releaseAll()
         super.onCleared()
     }
@@ -311,6 +315,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     detailNote = "Recortando miniaturas 3D das capitais mundiais…"
                 )
                 capitalLandmarkRepository.ensureLoaded()
+                diplomaticVehicleRepository.ensureLoaded()
 
                 // Step 4: Bootstrap simulation + autosave restoration & relief atlas
                 bootstrapSimulationAndAtlas(activeDoc)

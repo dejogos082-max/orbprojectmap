@@ -403,19 +403,14 @@ private fun PlayerTariffControlCard(
                     color = OrbeColors.AccentGold
                 )
             }
-            Slider(
+            IosCupertinoSlider(
                 value = draftTariff,
                 onValueChange = onDraftChange,
                 valueRange = TradeConfig.MIN_TARIFF_RATE.toFloat()..TradeConfig.MAX_TARIFF_RATE.toFloat(),
                 steps = 24,
-                colors = SliderDefaults.colors(
-                    thumbColor = OrbeColors.AccentGold,
-                    activeTrackColor = OrbeColors.AccentGold,
-                    inactiveTrackColor = OrbeColors.PanelBorder.copy(alpha = 0.5f)
-                ),
+                activeColor = OrbeColors.AccentGold,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp)
                     .testTag("trade_tariff_slider")
             )
             Row(
@@ -433,16 +428,13 @@ private fun PlayerTariffControlCard(
                     color = if (roundedDraft > 0.12) TradeAmber else OrbeColors.TextSecondary,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(
+                IosTextActionButton(
                     onClick = { onApplyTariff(roundedDraft) },
                     enabled = dirty,
+                    contentColor = OrbeColors.AccentGold,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = OrbeColors.AccentGold,
-                        disabledContentColor = OrbeColors.TextSecondary.copy(alpha = 0.4f)
-                    ),
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
+                        .heightIn(min = 44.dp)
                         .testTag("apply_trade_tariff_button")
                 ) {
                     Text(

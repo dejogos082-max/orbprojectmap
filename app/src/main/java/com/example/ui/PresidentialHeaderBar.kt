@@ -32,15 +32,11 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -622,12 +618,12 @@ fun PresidentProfileEditorDialog(
                             color = OrbeColors.AccentGold
                         )
                     }
-                    TextButton(
+                    IosTextActionButton(
                         onClick = onDismiss,
+                        contentColor = OrbeColors.TextSecondary,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.textButtonColors(contentColor = OrbeColors.TextSecondary),
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = 44.dp)
                             .testTag("profile_editor_close_button")
                     ) {
                         Icon(
@@ -732,14 +728,13 @@ fun PresidentProfileEditorDialog(
                 }
 
                 // Recenter on Player Nation shortcut
-                OutlinedButton(
+                IosGlassButton(
                     onClick = onCenterCountry,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, OrbeColors.AccentEmerald.copy(alpha = 0.65f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = OrbeColors.AccentEmerald),
+                    accent = OrbeColors.AccentEmerald,
+                    contentColor = OrbeColors.AccentEmerald,
+                    minHeight = 46.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 46.dp)
                         .testTag("profile_editor_center_country_button")
                 ) {
                     Icon(
@@ -759,30 +754,24 @@ fun PresidentProfileEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
+                    IosGlassButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, OrbeColors.PanelBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = OrbeColors.TextSecondary),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
+                        contentColor = OrbeColors.TextSecondary,
+                        minHeight = 48.dp,
+                        modifier = Modifier.weight(1f)
                     ) {
                         Text(
                             text = stringResource(R.string.action_cancel),
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp)
                         )
                     }
-                    Button(
+                    IosCapsuleButton(
                         onClick = { onSave(draftName, draftAvatarId) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = OrbeColors.AccentGold,
-                            contentColor = Color(0xFF171206)
-                        ),
+                        containerColor = OrbeColors.AccentGold,
+                        contentColor = Color(0xFF171206),
+                        minHeight = 48.dp,
                         modifier = Modifier
                             .weight(1.3f)
-                            .heightIn(min = 48.dp)
                             .testTag("profile_editor_save_button")
                     ) {
                         Text(

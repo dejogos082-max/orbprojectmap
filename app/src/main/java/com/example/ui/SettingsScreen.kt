@@ -1113,11 +1113,11 @@ private fun SettingsSaveSlotCard(
                                 maxLines = 2
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            IosTextActionButton(
                                 onClick = onCancelPending,
+                                contentColor = OrbeColors.TextSecondary,
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                colors = ButtonDefaults.textButtonColors(contentColor = OrbeColors.TextSecondary),
                                 modifier = Modifier.heightIn(min = 38.dp)
                             ) {
                                 Text(
@@ -1125,17 +1125,14 @@ private fun SettingsSaveSlotCard(
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp)
                                 )
                             }
-                            Button(
+                            IosCapsuleButton(
                                 onClick = { onConfirmPending(pendingConfirm.kind) },
-                                shape = RoundedCornerShape(9.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (pendingConfirm.kind == SettingsSlotConfirmKind.DELETE_SLOT) OrbeColors.IosCoral else OrbeColors.AccentGold,
-                                    contentColor = Color(0xFF171206)
-                                ),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 38.dp)
-                                    .testTag("slot_confirm_action_${summary.slotIndex}")
+                                shape = RoundedCornerShape(10.dp),
+                                containerColor = if (pendingConfirm.kind == SettingsSlotConfirmKind.DELETE_SLOT) OrbeColors.IosCoral else OrbeColors.AccentGold,
+                                contentColor = Color(0xFF171206),
+                                minHeight = 36.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.testTag("slot_confirm_action_${summary.slotIndex}")
                             ) {
                                 Text(
                                     text = stringResource(R.string.gov_decision_confirm),
@@ -1347,15 +1344,14 @@ private fun SettingsGraphicsSubcategory(
             }
         }
 
-        OutlinedButton(
+        IosGlassButton(
             onClick = onRebuildCache,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.7f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = OrbeColors.AccentGold),
+            accent = OrbeColors.AccentGold,
+            contentColor = OrbeColors.AccentGold,
+            minHeight = 48.dp,
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
                 .testTag("rebuild_cache_button")
         ) {
             Icon(
@@ -1611,16 +1607,12 @@ private fun SettingsProfileSubcategory(
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                     color = OrbeColors.TextSecondary
                 )
-                Button(
+                IosCapsuleButton(
                     onClick = onBackToMap,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = OrbeColors.AccentGold,
-                        contentColor = Color(0xFF171206)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
+                    containerColor = OrbeColors.AccentGold,
+                    contentColor = Color(0xFF171206),
+                    minHeight = 48.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = stringResource(R.string.settings_back_to_map),
@@ -1778,14 +1770,13 @@ private fun SettingsProfileSubcategory(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(
+            IosGlassButton(
                 onClick = onCenterOnPlayerCountry,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, OrbeColors.AccentEmerald.copy(alpha = 0.65f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = OrbeColors.AccentEmerald),
+                accent = OrbeColors.AccentEmerald,
+                contentColor = OrbeColors.AccentEmerald,
+                minHeight = 48.dp,
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
                     .testTag("settings_profile_center_button")
             ) {
                 Icon(
@@ -1801,16 +1792,13 @@ private fun SettingsProfileSubcategory(
                 )
             }
 
-            Button(
+            IosCapsuleButton(
                 onClick = { onUpdatePresidentProfile(draftName, draftAvatarId) },
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = OrbeColors.AccentGold,
-                    contentColor = Color(0xFF171206)
-                ),
+                containerColor = OrbeColors.AccentGold,
+                contentColor = Color(0xFF171206),
+                minHeight = 48.dp,
                 modifier = Modifier
                     .weight(1.2f)
-                    .heightIn(min = 48.dp)
                     .testTag("settings_profile_save_button")
             ) {
                 Text(

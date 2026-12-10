@@ -920,26 +920,26 @@ private fun ProposalCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    TextButton(
+                    IosTextActionButton(
                         onClick = { onRespond(true) },
-                        colors = ButtonDefaults.textButtonColors(contentColor = OrbeColors.AccentEmerald),
+                        contentColor = OrbeColors.AccentEmerald,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = 44.dp)
                             .testTag("accept_counter_${proposal.proposalId}")
                     ) {
                         Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Aceitar", style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp))
                     }
-                    TextButton(
+                    IosTextActionButton(
                         onClick = { onRespond(false) },
-                        colors = ButtonDefaults.textButtonColors(contentColor = DiploCoral),
+                        contentColor = DiploCoral,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = 44.dp)
                             .testTag("reject_counter_${proposal.proposalId}")
                     ) {
                         Icon(Icons.Outlined.Cancel, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -948,12 +948,12 @@ private fun ProposalCard(
                     }
                 }
             } else if (canCancel) {
-                TextButton(
+                IosTextActionButton(
                     onClick = onCancel,
-                    colors = ButtonDefaults.textButtonColors(contentColor = DiploAmber),
+                    contentColor = DiploAmber,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
+                        .heightIn(min = 44.dp)
                         .testTag("cancel_proposal_${proposal.proposalId}")
                 ) {
                     Text("Retirar proposta", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp))
@@ -1012,12 +1012,12 @@ private fun ActiveTreatyCard(
                 )
             }
             if (canTerminate) {
-                TextButton(
+                IosTextActionButton(
                     onClick = onTerminate,
-                    colors = ButtonDefaults.textButtonColors(contentColor = DiploCoral),
+                    contentColor = DiploCoral,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
+                        .heightIn(min = 44.dp)
                         .testTag("terminate_treaty_${treaty.treatyId}")
                 ) {
                     Text("Encerrar", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp))
@@ -1091,16 +1091,13 @@ private fun TreatyProposalOptionCard(
                 !embassyReady -> "Embaixada"
                 else -> "Propor"
             }
-            TextButton(
+            IosTextActionButton(
                 onClick = onPropose,
                 enabled = enabled,
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = OrbeColors.AccentGold,
-                    disabledContentColor = if (alreadyActive) OrbeColors.AccentEmerald else OrbeColors.TextSecondary.copy(alpha = 0.45f)
-                ),
+                contentColor = if (enabled) OrbeColors.AccentGold else if (alreadyActive) OrbeColors.AccentEmerald else OrbeColors.TextSecondary,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = 44.dp)
                     .testTag("propose_${type.stableId}")
             ) {
                 Text(btnLabel, style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp))

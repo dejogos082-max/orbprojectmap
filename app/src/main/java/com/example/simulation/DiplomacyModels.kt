@@ -42,9 +42,11 @@ object DiplomacyConfig {
     const val WAR_STRIKE_FLOOR_MILLIONS = 25.0
 
     const val ACTION_COOLDOWN_DAYS = 8
-    const val PROPOSAL_MIN_RESPONSE_DAYS = 3
-    const val PROPOSAL_MAX_RESPONSE_DAYS = 7
-    const val PLAYER_COUNTER_EXPIRY_DAYS = 14
+    const val EMBASSY_CONSTRUCTION_DAYS = 30
+    const val DIPLOMATIC_TRANSIT_LEG_DAYS = 7
+    const val PROPOSAL_MIN_RESPONSE_DAYS = 14
+    const val PROPOSAL_MAX_RESPONSE_DAYS = 14
+    const val PLAYER_COUNTER_EXPIRY_DAYS = 21
 
     const val BILATERAL_TARIFF_DISCOUNT_FRACTION = 0.50
     const val MAX_DIPLO_GROWTH_BONUS = 0.008
@@ -55,6 +57,7 @@ object DiplomacyConfig {
     const val MAX_RECENT_EVENTS = 60
     const val MAX_PROPOSALS_STORED = 80
     const val MAX_INACTIVE_TREATIES_STORED = 60
+    const val MAX_ACTIVE_MISSIONS = 48
 
     fun canonicalKey(id1: String, id2: String): String =
         if (id1 <= id2) "$id1|$id2" else "$id2|$id1"
@@ -220,6 +223,9 @@ data class BilateralRelation(
     val tension: Double = DiplomacyConfig.DEFAULT_NEUTRAL_TENSION,
     val embassyEstablished: Boolean = false,
     val embassyBuiltDate: SimCalendarDate? = null,
+    val embassyUnderConstruction: Boolean = false,
+    val embassyConstructionStartDate: SimCalendarDate? = null,
+    val embassyCompletionDate: SimCalendarDate? = null,
     val status: DiplomaticStatus = DiplomaticStatus.NEUTRAL,
     val lastActionDate: SimCalendarDate? = null,
     val recentFactors: List<String> = emptyList(),
@@ -331,6 +337,71 @@ data class DiplomacyActionQuotes(
     val attackCostMillions: Double = 0.0
 )
 
+enum class DiplomaticTransportMode(val labelPt: String) {
+    AIRPLANE("Avião Presidencial"),
+    SHIP("Navio Diplomático");
+
+    companion object {
+        fun fromNameOrDefault(name: String?): DiplomaticTransportMode =
+            entries.firstOrNull { it.name == name } ?: AIRPLANE
+    }
+}
+
+enum class DiplomaticMissionPhase(val labelPt: String) {
+    OUTBOUND("Em rota de ida"),
+    RETURNING("Retornando com resposta");
+
+    companion object {
+        fun fromNameOrDefault(name: String?): DiplomaticMissionPhase =
+            entries.firstOrNull { it.name == name } ?: OUTBOUND
+    }
+}
+
+enum class DiplomaticMissionKind(val labelPt: String) {
+    TREATY_PROPOSAL("Proposta de Tratado"),
+    PROPOSAL_RESPONSE("Resposta Diplomática"),
+    IMPROVE_RELATIONS("Aproximação"),
+    REDUCE_TENSION("Distensão"),
+    SEND_SUPPORT("Apoio Financeiro"),
+    REQUEST_AID("Pedido de Ajuda"),
+    FISCAL_ADJUSTMENT("Ajuste Fiscal");
+
+    companion object {
+        fun fromNameOrDefault(name: String?): DiplomaticMissionKind? =
+            entries.firstOrNull { it.name == name }
+    }
+}
+
+/**
+ * Physical diplomatic courier mission traveling across the interactive world map.
+ * - Outbound leg: 7 simulated days (origin -> destination). Target evaluates upon arrival.
+ * - Return leg: 7 simulated days (destination -> origin). Response is delivered upon return.
+ * - A new mission to the same target country cannot be sent until the courier returns.
+ */
+data class DiplomaticMissionRecord(
+    val missionId: String,
+    val originId: String,
+    val targetId: String,
+    val kind: DiplomaticMissionKind,
+    val transportMode: DiplomaticTransportMode,
+    val phase: DiplomaticMissionPhase = DiplomaticMissionPhase.OUTBOUND,
+    val departedDate: SimCalendarDate,
+    val outboundArrivalDate: SimCalendarDate,
+    val returnArrivalDate: SimCalendarDate,
+    val startWorldX: Float,
+    val startWorldY: Float,
+    val endWorldX: Float,
+    val endWorldY: Float,
+    val arcHeightWorld: Float,
+    val proposalId: String? = null,
+    val proposalAccepted: Boolean = false,
+    val committedCostMillions: Double = 0.0,
+    val pendingSummaryPt: String = ""
+) {
+    fun involvesPair(id1: String, id2: String): Boolean =
+        (originId == id1 && targetId == id2) || (originId == id2 && targetId == id1)
+}
+
 /**
  * Global Diplomacy state held in GameState.
  * Sparse canonical relation map avoids O(N^2) allocations while keeping exact asymmetry.
@@ -340,6 +411,7 @@ data class DiplomacyWorldState(
     val proposals: List<DiplomaticProposal> = emptyList(),
     val treaties: List<TreatyRecord> = emptyList(),
     val events: List<DiplomaticEventRecord> = emptyList(),
+    val activeMissions: List<DiplomaticMissionRecord> = emptyList(),
     val lastDiplomacyProcessedYearMonth: Int = SimCalendarDate.INITIAL.yearMonthKey,
     val diplomacyVersion: Int = DiplomacyConfig.DIPLOMACY_VERSION,
     val dataOrigin: String = DiplomacyConfig.DATA_ORIGIN
@@ -360,6 +432,12 @@ data class DiplomacyWorldState(
 
     fun openProposalsFor(countryId: String): List<DiplomaticProposal> =
         proposals.filter { it.status.isOpen && (it.proposerId == countryId || it.targetId == countryId) }
+
+    fun activeMissionBetween(id1: String, id2: String): DiplomaticMissionRecord? =
+        activeMissions.firstOrNull { it.involvesPair(id1, id2) }
+
+    fun hasActiveMissionBetween(id1: String, id2: String): Boolean =
+        activeMissions.any { it.involvesPair(id1, id2) }
 
     fun hasTariffPreferenceBetween(id1: String, id2: String): Boolean =
         treaties.any { it.status == TreatyStatus.ACTIVE && it.involvesPair(id1, id2) && it.type.grantsTariffPreference }

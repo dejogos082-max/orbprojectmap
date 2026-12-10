@@ -157,19 +157,14 @@ fun CountryEconomyTab(
                     val govModifiers = com.example.simulation.GovernmentSystem.computeEconomicModifiers(countrySim.government)
                     val previewRev = EconomySystem.previewMonthlyRevenue(econ, sliderRate.toDouble(), govModifiers)
                     val previewBal = previewRev.total - econ.expenses.total
-                    Slider(
+                    IosCupertinoSlider(
                         value = sliderRate,
                         onValueChange = { sliderRate = it },
                         onValueChangeFinished = { onSetPlayerTaxRate(sliderRate.toDouble()) },
                         valueRange = EconomyConfig.MIN_TAX_RATE.toFloat()..EconomyConfig.MAX_TAX_RATE.toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = OrbeColors.AccentGold,
-                            activeTrackColor = OrbeColors.AccentGold,
-                            inactiveTrackColor = OrbeColors.PanelBorder
-                        ),
+                        activeColor = OrbeColors.AccentGold,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(28.dp)
                             .testTag("economy_tax_slider")
                     )
                     Text(

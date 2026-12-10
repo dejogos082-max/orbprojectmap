@@ -21,13 +21,10 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -212,9 +209,8 @@ private fun AutosaveMicroIndicator(state: AutosaveBadgeState) {
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier.testTag("sim_autosave_badge")
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(9.dp),
-                    strokeWidth = 1.4.dp,
+                IosActivityIndicator(
+                    size = 10.dp,
                     color = OrbeColors.AccentGold
                 )
                 Text(
@@ -305,10 +301,10 @@ fun SaveRecoveryBanner(
                         modifier = Modifier.weight(1f)
                     )
                     if (n.canStartFreshPreservingCorrupt || n.isFatalToActiveSave) {
-                        TextButton(
+                        IosTextActionButton(
                             onClick = onStartFresh,
+                            contentColor = OrbeColors.AccentGold,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            colors = ButtonDefaults.textButtonColors(contentColor = OrbeColors.AccentGold),
                             modifier = Modifier
                                 .heightIn(min = 40.dp)
                                 .testTag("save_recovery_start_fresh_button")
@@ -319,10 +315,10 @@ fun SaveRecoveryBanner(
                             )
                         }
                     }
-                    TextButton(
+                    IosTextActionButton(
                         onClick = onDismiss,
+                        contentColor = OrbeColors.TextSecondary,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.textButtonColors(contentColor = OrbeColors.TextSecondary),
                         modifier = Modifier
                             .heightIn(min = 40.dp)
                             .testTag("save_recovery_dismiss_button")

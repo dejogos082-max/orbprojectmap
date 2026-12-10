@@ -25,6 +25,9 @@ internal object DiplomacySaveCodec {
                 put("tn", rel.tension)
                 put("emb", rel.embassyEstablished)
                 rel.embassyBuiltDate?.let { put("ed", serializeDate(it)) }
+                if (rel.embassyUnderConstruction) put("emb_uc", true)
+                rel.embassyConstructionStartDate?.let { put("emb_sd", serializeDate(it)) }
+                rel.embassyCompletionDate?.let { put("emb_cd", serializeDate(it)) }
                 put("st", rel.status.name)
                 rel.lastActionDate?.let { put("lad", serializeDate(it)) }
                 val fArr = JSONArray()
@@ -91,6 +94,31 @@ internal object DiplomacySaveCodec {
             })
         }
         put("events", evArr)
+
+        val misArr = JSONArray()
+        for (m in d.activeMissions.take(DiplomacyConfig.MAX_ACTIVE_MISSIONS)) {
+            misArr.put(JSONObject().apply {
+                put("id", m.missionId)
+                put("o", m.originId)
+                put("t", m.targetId)
+                put("k", m.kind.name)
+                put("tr", m.transportMode.name)
+                put("ph", m.phase.name)
+                put("dep", serializeDate(m.departedDate))
+                put("oa", serializeDate(m.outboundArrivalDate))
+                put("ra", serializeDate(m.returnArrivalDate))
+                put("sx", m.startWorldX.toDouble())
+                put("sy", m.startWorldY.toDouble())
+                put("ex", m.endWorldX.toDouble())
+                put("ey", m.endWorldY.toDouble())
+                put("arc", m.arcHeightWorld.toDouble())
+                m.proposalId?.let { put("pid", it) }
+                if (m.proposalAccepted) put("pacc", true)
+                if (m.committedCostMillions > 0.0) put("cost", m.committedCostMillions)
+                if (m.pendingSummaryPt.isNotBlank()) put("sum", m.pendingSummaryPt)
+            })
+        }
+        put("missions", misArr)
     }
 
     fun deserializeDiplomacy(
@@ -125,6 +153,9 @@ internal object DiplomacySaveCodec {
                     tension = finiteOr(r.optDouble("tn", DiplomacyConfig.DEFAULT_NEUTRAL_TENSION), DiplomacyConfig.DEFAULT_NEUTRAL_TENSION),
                     embassyEstablished = r.optBoolean("emb", false),
                     embassyBuiltDate = r.optJSONObject("ed")?.let { deserializeDate(it) },
+                    embassyUnderConstruction = r.optBoolean("emb_uc", false),
+                    embassyConstructionStartDate = r.optJSONObject("emb_sd")?.let { deserializeDate(it) },
+                    embassyCompletionDate = r.optJSONObject("emb_cd")?.let { deserializeDate(it) },
                     status = DiplomaticStatus.fromNameOrDefault(r.optString("st", "")),
                     lastActionDate = r.optJSONObject("lad")?.let { deserializeDate(it) },
                     recentFactors = factors,
@@ -222,11 +253,49 @@ internal object DiplomacySaveCodec {
             }
         }
 
+        val missionsList = ArrayList<DiplomaticMissionRecord>()
+        val misArr = obj.optJSONArray("missions")
+        if (misArr != null) {
+            for (i in 0 until misArr.length()) {
+                val m = misArr.optJSONObject(i) ?: continue
+                val id = m.optString("id", "").ifBlank { continue }
+                val originId = m.optString("o", "").ifBlank { continue }
+                val targetId = m.optString("t", "").ifBlank { continue }
+                val kind = DiplomaticMissionKind.fromNameOrDefault(m.optString("k", "")) ?: continue
+                val dep = m.optJSONObject("dep")?.let { deserializeDate(it) } ?: SimCalendarDate.INITIAL
+                val oa = m.optJSONObject("oa")?.let { deserializeDate(it) } ?: dep
+                val ra = m.optJSONObject("ra")?.let { deserializeDate(it) } ?: oa
+                missionsList.add(
+                    DiplomaticMissionRecord(
+                        missionId = id,
+                        originId = originId,
+                        targetId = targetId,
+                        kind = kind,
+                        transportMode = DiplomaticTransportMode.fromNameOrDefault(m.optString("tr", "")),
+                        phase = DiplomaticMissionPhase.fromNameOrDefault(m.optString("ph", "")),
+                        departedDate = dep,
+                        outboundArrivalDate = oa,
+                        returnArrivalDate = ra,
+                        startWorldX = finiteOr(m.optDouble("sx", 0.0), 0.0).toFloat(),
+                        startWorldY = finiteOr(m.optDouble("sy", 0.0), 0.0).toFloat(),
+                        endWorldX = finiteOr(m.optDouble("ex", 0.0), 0.0).toFloat(),
+                        endWorldY = finiteOr(m.optDouble("ey", 0.0), 0.0).toFloat(),
+                        arcHeightWorld = finiteOr(m.optDouble("arc", 0.0), 0.0).toFloat(),
+                        proposalId = m.optString("pid", "").ifBlank { null },
+                        proposalAccepted = m.optBoolean("pacc", false),
+                        committedCostMillions = finiteOr(m.optDouble("cost", 0.0), 0.0).coerceAtLeast(0.0),
+                        pendingSummaryPt = m.optString("sum", "")
+                    )
+                )
+            }
+        }
+
         val raw = DiplomacyWorldState(
             relations = relationsMap,
             proposals = proposalsList,
             treaties = treatiesList,
             events = eventsList,
+            activeMissions = missionsList,
             lastDiplomacyProcessedYearMonth = lastYm,
             diplomacyVersion = obj.optInt("ver", DiplomacyConfig.DIPLOMACY_VERSION),
             dataOrigin = obj.optString("origin", DiplomacyConfig.DATA_ORIGIN)

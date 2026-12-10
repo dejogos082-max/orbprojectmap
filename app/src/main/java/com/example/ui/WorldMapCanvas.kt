@@ -54,9 +54,11 @@ import com.example.geo.WorldRect
 import com.example.graphics.BakedWorldTextures
 import com.example.graphics.BaseMapTextures
 import com.example.graphics.CapitalLandmarkRepository
+import com.example.graphics.DiplomaticVehicleRepository
 import com.example.graphics.MapShaders
 import com.example.graphics.RegionalTileManager
 import com.example.graphics.WorldTextureBaker
+import com.example.simulation.GameState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -95,6 +97,9 @@ fun WorldMapCanvas(
     tileRevisionFlow: StateFlow<Int>,
     capitalLandmarkRepository: CapitalLandmarkRepository? = null,
     landmarksLoadedFlow: StateFlow<Boolean>? = null,
+    diplomaticVehicleRepository: DiplomaticVehicleRepository? = null,
+    gameStateFlow: StateFlow<GameState>? = null,
+    dayProgressFlow: StateFlow<Float>? = null,
     selectedCountryId: String?,
     qualityMode: QualityMode,
     displayRefreshHz: Float,
@@ -250,6 +255,7 @@ fun WorldMapCanvas(
     }
 
     val labelEngine = remember { ScreenSpaceLabelEngine() }
+    val diplomaticMissionRenderer = remember { DiplomaticMissionOverlayRenderer() }
 
     val normalTypeface = remember { Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL) }
     val boldTypeface = remember { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
@@ -1144,6 +1150,31 @@ fun WorldMapCanvas(
         val observedLandmarks = landmarksLoaded
         drawIntoCanvas { canvas ->
             drawLandLayer(canvas.nativeCanvas, doc, w, h, zoomRel, visibleWorld)
+        }
+
+        // 2b) Discreet diplomatic routes & animated Presidential Jet / Diplomatic Vessel overlay
+        val currentSim = gameStateFlow?.value
+        val activeMissions = currentSim?.diplomacy?.activeMissions
+        if (!activeMissions.isNullOrEmpty()) {
+            val dayFrac = dayProgressFlow?.value ?: 0f
+            val vehicleSprites = diplomaticVehicleRepository?.currentSprites()
+            drawIntoCanvas { canvas ->
+                diplomaticMissionRenderer.drawMissions(
+                    canvas = canvas.nativeCanvas,
+                    missions = activeMissions,
+                    currentDate = currentSim.calendar,
+                    dayProgress = dayFrac,
+                    sprites = vehicleSprites,
+                    camX = camX,
+                    camY = camY,
+                    camZoom = camZoom,
+                    zoomRel = zoomRel,
+                    viewWidth = w,
+                    viewHeight = h,
+                    density = density,
+                    shaderTime = shaderTime
+                )
+            }
         }
 
         // 3) Drastically reduced atmospheric veil ONLY at wide global zoom (keeps ocean crystal clean)

@@ -1,10 +1,20 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -12,29 +22,43 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-// Refined Midnight Sapphire, Soft Champagne Gold & Luminous Cyan strategy HUD palette for ORBE
+// Dark iOS Liquid Glass + Midnight Sapphire, Champagne Gold & Luminous Cyan palette for ORBE
 object OrbeColors {
     val OceanClear = Color(0xFF050F1E)
-    val PanelSurface = Color(0xE3081326)       // Deep midnight sapphire frosted glass
-    val PanelSurfaceSubtle = Color(0xBF0A172D)
+    val PanelSurface = Color(0xDE071324)       // Dark iOS Liquid Glass translucent midnight
+    val PanelSurfaceSubtle = Color(0xB80A172B)
     val PanelSurfaceSolid = Color(0xFF0A162B)
-    val PanelBorder = Color(0x7A38BDF8)        // Luminous midnight-cyan hairline border
-    val InputSurface = Color(0xD9061020)
-    val TextPrimary = Color(0xFFF3F8FF)
-    val TextSecondary = Color(0xFF93AFC8)
-    val TextMeta = Color(0xFFC8E0F4)
+    val PanelBorder = Color(0x66A8E4FF)        // Crisp specular hairline glass rim
+    val InputSurface = Color(0xCC06101F)
+    val TextPrimary = Color(0xFFF5F9FF)
+    val TextSecondary = Color(0xFF9BB4CC)
+    val TextMeta = Color(0xFFCFE4F7)
     val AccentGold = Color(0xFFECC474)         // Soft Champagne Gold
     val AccentCyan = Color(0xFF38BDF8)         // Luminous Sky Cyan
-    val AccentCyanBright = Color(0xFF5CE1E6)   // Crisp Electric Cyan Highlight
-    val AccentEmerald = Color(0xFF34D399)      // Emerald Harmony
-    val ButtonSurface = Color(0xE00F223D)
+    val AccentCyanBright = Color(0xFF64E6EE)   // Crisp Liquid Cyan Highlight
+    val AccentEmerald = Color(0xFF34D399)      // iOS Mint Emerald
+    val ButtonSurface = Color(0xD90E213A)
 
-    // Dedicated midnight-glass HUD vibrancy tokens
-    val IosGlassSurface = Color(0xE8081427)
-    val IosGlassHairline = Color(0x475CE1E6)
-    val IosWidgetTile = Color(0xD60E203A)
-    val IosWidgetTileActive = Color(0x3338BDF8)
-    val IosCoral = Color(0xFFF46A7A)
+    // Dedicated dark iOS Liquid Glass vibrancy tokens
+    val IosGlassSurface = Color(0xDE071325)
+    val IosGlassHairline = Color(0x52B8ECFF)
+    val IosWidgetTile = Color(0xCC0E2038)
+    val IosWidgetTileActive = Color(0x3838BDF8)
+    val IosCoral = Color(0xFFFF5E73)
+}
+
+/**
+ * Zero-ripple indication so Android Material ink splashes never appear across ORBE's iOS-native HUD.
+ */
+private object NoRippleIndication : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = object : Modifier.Node(), DrawModifierNode {
+        override fun ContentDrawScope.draw() {
+            drawContent()
+        }
+    }
+
+    override fun hashCode(): Int = 0
+    override fun equals(other: Any?): Boolean = other === this
 }
 
 val SpaceGroteskFont = FontFamily(
@@ -111,11 +135,17 @@ val OrbeTypography = Typography(
     )
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrbeTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = OrbeDarkColorScheme,
-        typography = OrbeTypography,
-        content = content
-    )
+        typography = OrbeTypography
+    ) {
+        CompositionLocalProvider(
+            LocalIndication provides NoRippleIndication,
+            LocalRippleConfiguration provides null,
+            content = content
+        )
+    }
 }

@@ -19,10 +19,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.GppGood
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -206,7 +203,7 @@ fun PlayerResourcesPanel(
                                     color = OrbeColors.AccentGold
                                 )
                             }
-                            Slider(
+                            IosCupertinoSlider(
                                 value = draftTariff,
                                 onValueChange = { draftTariff = it },
                                 onValueChangeFinished = {
@@ -218,14 +215,9 @@ fun PlayerResourcesPanel(
                                     )
                                 },
                                 valueRange = TradeConfig.MIN_TARIFF_RATE.toFloat()..TradeConfig.MAX_TARIFF_RATE.toFloat(),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = OrbeColors.AccentGold,
-                                    activeTrackColor = OrbeColors.AccentGold,
-                                    inactiveTrackColor = OrbeColors.PanelBorder
-                                ),
+                                activeColor = OrbeColors.AccentGold,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(28.dp)
                                     .testTag("trade_tariff_slider")
                             )
                             Text(
@@ -555,19 +547,14 @@ fun PlayerFinancePanel(
                                 color = OrbeColors.AccentGold
                             )
                         }
-                        Slider(
+                        IosCupertinoSlider(
                             value = sliderRate,
                             onValueChange = { sliderRate = it },
                             onValueChangeFinished = { onSetPlayerTaxRate(sliderRate.toDouble()) },
                             valueRange = EconomyConfig.MIN_TAX_RATE.toFloat()..EconomyConfig.MAX_TAX_RATE.toFloat(),
-                            colors = SliderDefaults.colors(
-                                thumbColor = OrbeColors.AccentGold,
-                                activeTrackColor = OrbeColors.AccentGold,
-                                inactiveTrackColor = OrbeColors.PanelBorder
-                            ),
+                            activeColor = OrbeColors.AccentGold,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(26.dp)
                                 .testTag("economy_tax_slider")
                         )
                         Text(
@@ -877,55 +864,12 @@ internal fun TacticalSubTabStrip(
     selectedIndex: Int,
     onSelect: (Int) -> Unit
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val isCompact = maxWidth < 320.dp
-        Surface(
-            shape = RoundedCornerShape(11.dp),
-            color = OrbeColors.InputSurface,
-            border = BorderStroke(0.8.dp, OrbeColors.IosGlassHairline.copy(alpha = 0.55f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(2.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                tabs.forEachIndexed { idx, (label, tag) ->
-                    val selected = idx == selectedIndex
-                    Surface(
-                        onClick = { onSelect(idx) },
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (selected) OrbeColors.AccentCyan.copy(alpha = 0.22f) else Color.Transparent,
-                        border = if (selected) BorderStroke(0.9.dp, OrbeColors.AccentCyanBright.copy(alpha = 0.85f)) else null,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = if (isCompact) 29.dp else 32.dp)
-                            .testTag(tag)
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(
-                                horizontal = if (isCompact) 2.dp else 4.dp,
-                                vertical = 4.dp
-                            ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontSize = if (isCompact) 9.5.sp else 10.5.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (selected) OrbeColors.AccentCyanBright else OrbeColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    IosSegmentedControl(
+        tabs = tabs,
+        selectedIndex = selectedIndex,
+        onSelect = onSelect,
+        accent = OrbeColors.AccentCyanBright
+    )
 }
 
 @Composable
@@ -969,14 +913,10 @@ private fun CompactResourceWidget(
                     color = OrbeColors.AccentGold
                 )
             }
-            LinearProgressIndicator(
-                progress = { ratio },
+            IosSlimProgressBar(
+                progress = ratio,
                 color = if (net >= 0.0) OrbeColors.AccentEmerald else OrbeColors.IosCoral,
-                trackColor = OrbeColors.PanelBorder.copy(alpha = 0.35f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(3.dp))
+                height = 3.5.dp
             )
             val sign = if (net > 0.05) "+" else ""
             Text(

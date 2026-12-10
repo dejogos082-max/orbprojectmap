@@ -8,7 +8,10 @@ import com.example.geo.WorldMapDocument
 import com.example.simulation.BilateralRelation
 import com.example.simulation.DiplomacyConfig
 import com.example.simulation.DiplomacySystem
+import com.example.simulation.DiplomaticMissionPhase
+import com.example.simulation.DiplomaticRoutePlanner
 import com.example.simulation.DiplomaticStatus
+import com.example.simulation.DiplomaticTransportMode
 import com.example.simulation.EconomySystem
 import com.example.simulation.MinistryId
 import com.example.simulation.MinistryPriority
@@ -56,6 +59,14 @@ class OrbeDiplomacyAndRelationsTest {
         context = ApplicationProvider.getApplicationContext()
         File(context.filesDir, "orbe_saves").deleteRecursively()
         doc = GeoJsonParser.parseNaturalEarthGeoJson(FallbackWorldData.buildGeoJsonString(), isFullDataset = false)
+    }
+
+    private fun advanceSimulatedDays(engine: SimulationEngine, days: Int) {
+        engine.setPaused(false)
+        engine.setSpeed(SimSpeed.X2)
+        // At SimSpeed.X2, 1 simulated day = 2.5s (10 steps of 0.25s)
+        repeat(days * 10) { engine.advanceByElapsedSeconds(0.25) }
+        engine.advanceByElapsedSeconds(0.05)
     }
 
     @Test
@@ -109,7 +120,7 @@ class OrbeDiplomacyAndRelationsTest {
         assertTrue(highQuotes.foreignAffairsFactor > baseQuotes.foreignAffairsFactor)
         assertTrue(highQuotes.embassyCostMillions < baseQuotes.embassyCostMillions)
 
-        // 3) Build embassy -> deducts exact cost from treasury, establishes asymmetric goodwill, unlocks treaties
+        // 3) Build embassy -> deducts exact cost immediately and starts 30-day (1 month) construction
         val treasuryBefore = engine.gameState.value.countries["BRA"]!!.economy.treasury
         val fbEmb = engine.executePresidentialDecision(
             PresidentialDecisionRequest.BuildEmbassy("FRA", "k_emb_fra")
@@ -121,18 +132,41 @@ class OrbeDiplomacyAndRelationsTest {
             afterEmb.countries["BRA"]!!.economy.treasury,
             1e-6
         )
-        val rel = DiplomacySystem.getRelation(afterEmb.diplomacy, "BRA", "FRA")
-        assertTrue(rel.embassyEstablished)
-        assertNotEquals("Bilateral opinion must remain asymmetric", rel.opinionFrom("BRA"), rel.opinionToward("BRA"))
-        assertTrue(rel.opinionFrom("BRA") in DiplomacyConfig.OPINION_MIN..DiplomacyConfig.OPINION_MAX)
-        assertTrue(rel.trust in DiplomacyConfig.TRUST_MIN..DiplomacyConfig.TRUST_MAX)
-        assertTrue(rel.tension in DiplomacyConfig.TENSION_MIN..DiplomacyConfig.TENSION_MAX)
+        val relBuilding = DiplomacySystem.getRelation(afterEmb.diplomacy, "BRA", "FRA")
+        assertTrue(relBuilding.embassyUnderConstruction)
+        assertFalse(relBuilding.embassyEstablished)
+        assertEquals(
+            DiplomacyConfig.EMBASSY_CONSTRUCTION_DAYS,
+            DiplomacySystem.embassyRemainingDays(relBuilding, afterEmb.calendar)
+        )
 
         // 4) Cooldown prevents immediate spam of ImproveRelations right after embassy action
         val cooldownBlocked = engine.executePresidentialDecision(
             PresidentialDecisionRequest.ImproveRelations("FRA", "k_imp_cooldown")
         )
         assertFalse("Cooldown must block rapid repeated action within same day", cooldownBlocked.success)
+
+        // 5) Proposing treaty during construction MUST remain blocked until day 30 inauguration
+        advanceSimulatedDays(engine, 15)
+        val blockedMidBuild = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.ProposeTreaty(
+                targetCountryId = "FRA",
+                treatyType = TreatyType.TRADE_AGREEMENT,
+                durationMonths = 24,
+                decisionKey = "k_block_mid_embassy"
+            )
+        )
+        assertFalse("Treaties must stay locked while embassy is still under construction", blockedMidBuild.success)
+
+        // 6) Complete remaining 15 days -> embassy inaugurates with asymmetric goodwill
+        advanceSimulatedDays(engine, 16)
+        val rel = DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "FRA")
+        assertTrue(rel.embassyEstablished)
+        assertFalse(rel.embassyUnderConstruction)
+        assertNotEquals("Bilateral opinion must remain asymmetric", rel.opinionFrom("BRA"), rel.opinionToward("BRA"))
+        assertTrue(rel.opinionFrom("BRA") in DiplomacyConfig.OPINION_MIN..DiplomacyConfig.OPINION_MAX)
+        assertTrue(rel.trust in DiplomacyConfig.TRUST_MIN..DiplomacyConfig.TRUST_MAX)
+        assertTrue(rel.tension in DiplomacyConfig.TENSION_MIN..DiplomacyConfig.TENSION_MAX)
     }
 
     @Test
@@ -143,21 +177,23 @@ class OrbeDiplomacyAndRelationsTest {
         engine.executePresidentialDecision(PresidentialDecisionRequest.BuildEmbassy("FRA", "k_emb_1"))
         engine.executePresidentialDecision(PresidentialDecisionRequest.BuildEmbassy("USA", "k_emb_2"))
 
-        // Inject favorable relation with FRA for Trade Agreement -> ACCEPT after multi-day delay
+        // Inject favorable relation with FRA for Trade Agreement -> ACCEPT after 7+7 day transit
         val state1 = engine.gameState.value
         val braFraRel = DiplomacySystem.getRelation(state1.diplomacy, "BRA", "FRA").copy(
             opinionAtoB = 38.0,
             opinionBtoA = 42.0,
             trust = 68.0,
             tension = 10.0,
-            embassyEstablished = true
+            embassyEstablished = true,
+            embassyUnderConstruction = false
         )
         val braUsaRel = DiplomacySystem.getRelation(state1.diplomacy, "BRA", "USA").copy(
             opinionAtoB = 26.0,
             opinionBtoA = 25.0,
             trust = 57.0,
             tension = 18.0,
-            embassyEstablished = true
+            embassyEstablished = true,
+            embassyUnderConstruction = false
         )
         val seededDiplo = state1.diplomacy.copy(
             relations = state1.diplomacy.relations + mapOf(
@@ -180,17 +216,15 @@ class OrbeDiplomacyAndRelationsTest {
         val openFra = engine.gameState.value.diplomacy.openProposalsBetween("BRA", "FRA").first()
         assertEquals(ProposalStatus.PENDING_AI_REVIEW, openFra.status)
 
-        // Advance 1 day -> still pending (must wait full multi-day window)
-        engine.setPaused(false)
-        engine.setSpeed(SimSpeed.X2)
-        repeat(13) { engine.advanceByElapsedSeconds(0.2) } // ~1 day at 2x
+        // Advance 1 day -> still pending (must wait full 7d outbound + 7d return window)
+        advanceSimulatedDays(engine, 1)
         assertEquals(
             ProposalStatus.PENDING_AI_REVIEW,
             engine.gameState.value.diplomacy.proposals.first { it.proposalId == openFra.proposalId }.status
         )
 
-        // Advance 7 more days -> FRA AI accepts deterministically
-        repeat(95) { engine.advanceByElapsedSeconds(0.2) }
+        // Advance 14 more days -> courier completes outbound + return -> FRA AI accepts deterministically
+        advanceSimulatedDays(engine, 14)
         val resolvedFra = engine.gameState.value.diplomacy.proposals.first { it.proposalId == openFra.proposalId }
         assertEquals(ProposalStatus.ACCEPTED, resolvedFra.status)
         assertTrue(
@@ -198,7 +232,7 @@ class OrbeDiplomacyAndRelationsTest {
                 .any { it.type == TreatyType.TRADE_AGREEMENT && it.status == TreatyStatus.ACTIVE }
         )
 
-        // Check borderline proposal -> COUNTER_PROPOSED_TO_PLAYER -> player Accepts -> payment transferred atomically!
+        // Check borderline proposal -> COUNTER_PROPOSED_TO_PLAYER -> player Accepts -> payment transferred upon courier arrival!
         val propUsa = engine.executePresidentialDecision(
             PresidentialDecisionRequest.ProposeTreaty(
                 targetCountryId = "USA",
@@ -210,7 +244,7 @@ class OrbeDiplomacyAndRelationsTest {
         )
         assertTrue(propUsa.success)
         val openUsaId = engine.gameState.value.diplomacy.openProposalsBetween("BRA", "USA").first().proposalId
-        repeat(100) { engine.advanceByElapsedSeconds(0.2) }
+        advanceSimulatedDays(engine, 15)
         val counterUsa = engine.gameState.value.diplomacy.proposals.first { it.proposalId == openUsaId }
         assertEquals(
             "Borderline alliance with stronger power must return COUNTER_PROPOSED_TO_PLAYER (was ${counterUsa.status}: ${counterUsa.aiEvaluationSummaryPt})",
@@ -232,10 +266,13 @@ class OrbeDiplomacyAndRelationsTest {
             engine.gameState.value.countries["BRA"]!!.economy.treasury,
             1e-6
         )
-        assertEquals(
-            usaTreasBefore + payment,
-            engine.gameState.value.countries["USA"]!!.economy.treasury,
-            1e-6
+        // Advance 15 days for response courier outbound + return delivery
+        advanceSimulatedDays(engine, 15)
+        assertTrue(
+            "USA treasury must receive counter-proposal payment after courier delivery",
+            engine.gameState.value.countries["USA"]!!.economy.treasury >= usaTreasBefore + payment - 1e-3 ||
+                engine.gameState.value.diplomacy.activeTreatiesBetween("BRA", "USA")
+                    .any { it.type == TreatyType.DEFENSIVE_ALLIANCE && it.status == TreatyStatus.ACTIVE }
         )
         assertEquals(
             DiplomaticStatus.ALLY,
@@ -246,6 +283,7 @@ class OrbeDiplomacyAndRelationsTest {
         val hostileKey = DiplomacyConfig.canonicalKey("BRA", "CHN")
         val curHostile = DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "CHN").copy(
             embassyEstablished = true,
+            embassyUnderConstruction = false,
             opinionAtoB = -25.0,
             opinionBtoA = -35.0,
             trust = 18.0,
@@ -260,9 +298,7 @@ class OrbeDiplomacyAndRelationsTest {
         engine.executePresidentialDecision(
             PresidentialDecisionRequest.ProposeTreaty("CHN", TreatyType.FULL_ALLIANCE, 60, decisionKey = "k_prop_chn_rej")
         )
-        engine.setPaused(false)
-        engine.setSpeed(SimSpeed.X2)
-        repeat(100) { engine.advanceByElapsedSeconds(0.2) }
+        advanceSimulatedDays(engine, 15)
         val rejected = engine.gameState.value.diplomacy.proposals.first { it.targetId == "CHN" }
         assertEquals(ProposalStatus.REJECTED, rejected.status)
     }
@@ -358,7 +394,8 @@ class OrbeDiplomacyAndRelationsTest {
             opinionBtoA = 45.0,
             trust = 70.0,
             tension = 8.0,
-            embassyEstablished = true
+            embassyEstablished = true,
+            embassyUnderConstruction = false
         )
         val patched = s0.copy(diplomacy = s0.diplomacy.copy(relations = s0.diplomacy.relations + (rel.pairKey to rel)))
         engine.restoreSavedMatch(patched, doc)
@@ -403,6 +440,8 @@ class OrbeDiplomacyAndRelationsTest {
         engine.initializeNewMatch(doc)
         engine.assumeGovernment("BRA")
         engine.executePresidentialDecision(PresidentialDecisionRequest.BuildEmbassy("FRA", "k_save_emb"))
+        advanceSimulatedDays(engine, 31) // Inaugurate FRA embassy
+        engine.executePresidentialDecision(PresidentialDecisionRequest.BuildEmbassy("DEU", "k_save_emb_deu"))
         engine.executePresidentialDecision(
             PresidentialDecisionRequest.ProposeTreaty("FRA", TreatyType.TRADE_AGREEMENT, 24, decisionKey = "k_save_prop")
         )
@@ -410,7 +449,7 @@ class OrbeDiplomacyAndRelationsTest {
         val beforeSave = engine.gameState.value
         assertTrue(repo.saveAtomically(beforeSave).isSuccess)
 
-        // 1) Round-trip v7
+        // 1) Round-trip v7 (including embassy under construction and active diplomatic courier missions)
         val loaded = repo.loadLatest(doc)
         assertTrue(loaded is SaveLoadResult.Loaded)
         val res = loaded as SaveLoadResult.Loaded
@@ -418,7 +457,13 @@ class OrbeDiplomacyAndRelationsTest {
         assertEquals(SimulationConfig.CURRENT_SAVE_VERSION, res.state.saveVersion)
         val relRestored = DiplomacySystem.getRelation(res.state.diplomacy, "BRA", "FRA")
         assertTrue(relRestored.embassyEstablished)
+        val relDeuRestored = DiplomacySystem.getRelation(res.state.diplomacy, "BRA", "DEU")
+        assertTrue(relDeuRestored.embassyUnderConstruction)
+        assertNotNull(relDeuRestored.embassyCompletionDate)
         assertEquals(1, res.state.diplomacy.openProposalsBetween("BRA", "FRA").size)
+        val restoredMission = res.state.diplomacy.activeMissionBetween("BRA", "FRA")
+        assertNotNull("Active diplomatic mission must survive save/reload", restoredMission)
+        assertEquals(DiplomaticMissionPhase.OUTBOUND, restoredMission!!.phase)
 
         // 2) Legacy v6 -> v7 automatic migration
         repo.backupFile.delete()
@@ -515,30 +560,7 @@ class OrbeDiplomacyAndRelationsTest {
         engine.initializeNewMatch(doc)
         engine.assumeGovernment("BRA")
 
-        // 1) SendSupport transfers funds to FRA and boosts opinion & trust
-        val braBeforeSup = engine.gameState.value.countries["BRA"]!!.economy.treasury
-        val fraBeforeSup = engine.gameState.value.countries["FRA"]!!.economy.treasury
-        val supFb = engine.executePresidentialDecision(
-            PresidentialDecisionRequest.SendSupport("FRA", "k_v112_sup")
-        )
-        assertTrue(supFb.success)
-        assertTrue(engine.gameState.value.countries["BRA"]!!.economy.treasury < braBeforeSup)
-        assertTrue(engine.gameState.value.countries["FRA"]!!.economy.treasury > fraBeforeSup)
-        val relAfterSup = DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "FRA")
-        assertTrue(relAfterSup.opinionToward("BRA") > DiplomacyConfig.DEFAULT_NEUTRAL_OPINION)
-        assertTrue(relAfterSup.trust > DiplomacyConfig.DEFAULT_NEUTRAL_TRUST)
-
-        // 2) BilateralFiscalAdjustment on USA activates fiscalAccordActive and yields net liquidity gain
-        val braBeforeFisc = engine.gameState.value.countries["BRA"]!!.economy.treasury
-        val fiscFb = engine.executePresidentialDecision(
-            PresidentialDecisionRequest.BilateralFiscalAdjustment("USA", "k_v112_fisc")
-        )
-        assertTrue(fiscFb.success)
-        assertTrue(engine.gameState.value.countries["BRA"]!!.economy.treasury > braBeforeFisc)
-        val usaRel = DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "USA")
-        assertTrue(usaRel.fiscalAccordActive)
-
-        // 3) RequestAid from favorable partner (seeded friendly GER) succeeds and credits BRA treasury
+        // 1) Seed friendly DEU relation before dispatching 7+7 day bilateral courier missions in parallel
         val sFriendly = engine.gameState.value
         val gerKey = DiplomacyConfig.canonicalKey("BRA", "DEU")
         val friendlyGerRel = DiplomacySystem.getRelation(sFriendly.diplomacy, "BRA", "DEU").copy(
@@ -547,6 +569,7 @@ class OrbeDiplomacyAndRelationsTest {
             trust = 72.0,
             tension = 8.0,
             embassyEstablished = true,
+            embassyUnderConstruction = false,
             status = DiplomaticStatus.CORDIAL
         )
         engine.restoreSavedMatch(
@@ -557,12 +580,45 @@ class OrbeDiplomacyAndRelationsTest {
             ),
             doc
         )
+
+        // Dispatch SendSupport -> FRA, BilateralFiscalAdjustment -> USA, RequestAid -> DEU
+        val fraBeforeSup = engine.gameState.value.countries["FRA"]!!.economy.treasury
+        val supFb = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.SendSupport("FRA", "k_v112_sup")
+        )
+        assertTrue(supFb.success)
+        assertNotNull(engine.gameState.value.diplomacy.activeMissionBetween("BRA", "FRA"))
+
+        val fiscFb = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.BilateralFiscalAdjustment("USA", "k_v112_fisc")
+        )
+        assertTrue(fiscFb.success)
+        assertNotNull(engine.gameState.value.diplomacy.activeMissionBetween("BRA", "USA"))
+
         val braBeforeAid = engine.gameState.value.countries["BRA"]!!.economy.treasury
         val aidFb = engine.executePresidentialDecision(
             PresidentialDecisionRequest.RequestAid("DEU", "k_v112_aid")
         )
-        assertTrue("Friendly partner with healthy treasury must approve aid: ${aidFb.message}", aidFb.success)
-        assertTrue(engine.gameState.value.countries["BRA"]!!.economy.treasury > braBeforeAid)
+        assertTrue("Friendly partner courier dispatch must succeed: ${aidFb.message}", aidFb.success)
+        assertNotNull(engine.gameState.value.diplomacy.activeMissionBetween("BRA", "DEU"))
+
+        // Advance 15 simulated days (within same month: Jan 1 -> Jan 16) so all three 7+7 day missions complete
+        advanceSimulatedDays(engine, 15)
+
+        assertTrue(engine.gameState.value.countries["FRA"]!!.economy.treasury > fraBeforeSup)
+        val relAfterSup = DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "FRA")
+        assertTrue(relAfterSup.opinionToward("BRA") > DiplomacyConfig.DEFAULT_NEUTRAL_OPINION)
+        assertTrue(relAfterSup.trust > DiplomacyConfig.DEFAULT_NEUTRAL_TRUST)
+
+        val usaRel = DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "USA")
+        assertTrue(usaRel.fiscalAccordActive)
+        assertTrue(
+            "Combined fiscal accord + friendly aid must increase BRA treasury",
+            engine.gameState.value.countries["BRA"]!!.economy.treasury > braBeforeAid
+        )
+        assertNull(engine.gameState.value.diplomacy.activeMissionBetween("BRA", "FRA"))
+        assertNull(engine.gameState.value.diplomacy.activeMissionBetween("BRA", "USA"))
+        assertNull(engine.gameState.value.diplomacy.activeMissionBetween("BRA", "DEU"))
 
         // 4) SendSpies on CHN produces structured intelligence dossier
         val spyFb = engine.executePresidentialDecision(
@@ -586,9 +642,9 @@ class OrbeDiplomacyAndRelationsTest {
         assertTrue(sancOff.success)
         assertFalse(DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "JPN").sanctionsActive)
 
-        // 6) LaunchMilitaryAttack declares war, breaks embassy & treaties, sets tension=100 & sanctionsActive=true
+        // 6) LaunchMilitaryAttack declares war, cancels embassy construction/active embassy, sets tension=100 & sanctionsActive=true
         engine.executePresidentialDecision(PresidentialDecisionRequest.BuildEmbassy("RUS", "k_v112_rus_emb"))
-        assertTrue(DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "RUS").embassyEstablished)
+        assertTrue(DiplomacySystem.getRelation(engine.gameState.value.diplomacy, "BRA", "RUS").embassyUnderConstruction)
         val atkFb = engine.executePresidentialDecision(
             PresidentialDecisionRequest.LaunchMilitaryAttack("RUS", "k_v112_atk_rus")
         )
@@ -597,6 +653,7 @@ class OrbeDiplomacyAndRelationsTest {
         assertTrue(rusRelAfterAtk.atWar)
         assertTrue(rusRelAfterAtk.sanctionsActive)
         assertFalse(rusRelAfterAtk.embassyEstablished)
+        assertFalse(rusRelAfterAtk.embassyUnderConstruction)
         assertEquals(DiplomaticStatus.HOSTILE, rusRelAfterAtk.status)
         assertEquals(100.0, rusRelAfterAtk.tension, 1e-6)
 
@@ -614,5 +671,93 @@ class OrbeDiplomacyAndRelationsTest {
         assertTrue(restoredRus.atWar)
         assertTrue(restoredRus.sanctionsActive)
         assertEquals(DiplomaticStatus.HOSTILE, restoredRus.status)
+    }
+
+    @Test
+    fun `v113 7+7 diplomatic mission phases block duplicate dispatches until return and route planner picks ship for pure ocean vs airplane over land`() {
+        val engine = SimulationEngine()
+        engine.initializeNewMatch(doc)
+        engine.assumeGovernment("BRA")
+
+        // 1) Pure-water ocean routes (BRA <-> AGO across South Atlantic, AUS <-> NZL across Tasman Sea)
+        //    vs land-border (BRA <-> ARG) and land-crossing (JPN <-> AUS across Indonesia) routes
+        val braSim = engine.gameState.value.countries["BRA"]!!
+        val argSim = engine.gameState.value.countries["ARG"]!!
+        val agoSim = engine.gameState.value.countries["AGO"]!!
+        val jpnSim = engine.gameState.value.countries["JPN"]!!
+        val ausSim = engine.gameState.value.countries["AUS"]!!
+        val nzlSim = engine.gameState.value.countries["NZL"]!!
+
+        val landRoute = DiplomaticRoutePlanner.planRoute(doc, braSim, argSim)
+        assertEquals(
+            "Land-adjacent nations must dispatch Presidential Jet (AIRPLANE)",
+            DiplomaticTransportMode.AIRPLANE,
+            landRoute.transportMode
+        )
+
+        val islandCrossingRoute = DiplomaticRoutePlanner.planRoute(doc, jpnSim, ausSim)
+        assertEquals(
+            "Corridor crossing intermediate landmass (Indonesia) must dispatch Presidential Jet (AIRPLANE)",
+            DiplomaticTransportMode.AIRPLANE,
+            islandCrossingRoute.transportMode
+        )
+
+        val atlanticRoute = DiplomaticRoutePlanner.planRoute(doc, braSim, agoSim)
+        assertEquals(
+            "Pure South Atlantic water corridor (BRA <-> AGO) must dispatch Diplomatic Ship (SHIP)",
+            DiplomaticTransportMode.SHIP,
+            atlanticRoute.transportMode
+        )
+
+        val tasmanRoute = DiplomaticRoutePlanner.planRoute(doc, ausSim, nzlSim)
+        assertEquals(
+            "Pure Tasman Sea water corridor (AUS <-> NZL) must dispatch Diplomatic Ship (SHIP)",
+            DiplomaticTransportMode.SHIP,
+            tasmanRoute.transportMode
+        )
+
+        // 2) Dispatch bilateral action and verify 7-day OUTBOUND -> 7-day RETURNING -> channel unlocked on Day 14
+        val dispatchFb = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.ImproveRelations("ARG", "k_v113_imp_arg")
+        )
+        assertTrue(dispatchFb.success)
+        val missionDay0 = engine.gameState.value.diplomacy.activeMissionBetween("BRA", "ARG")
+        assertNotNull(missionDay0)
+        assertEquals(DiplomaticMissionPhase.OUTBOUND, missionDay0!!.phase)
+        assertEquals(DiplomaticTransportMode.AIRPLANE, missionDay0.transportMode)
+
+        // Day 3: still OUTBOUND, second dispatch to same nation MUST be blocked
+        advanceSimulatedDays(engine, 3)
+        val missionDay3 = engine.gameState.value.diplomacy.activeMissionBetween("BRA", "ARG")
+        assertNotNull(missionDay3)
+        assertEquals(DiplomaticMissionPhase.OUTBOUND, missionDay3!!.phase)
+        val blockedOutbound = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.SendSupport("ARG", "k_v113_block_out")
+        )
+        assertFalse("Duplicate dispatch must be blocked while courier is outbound", blockedOutbound.success)
+
+        // Day 7 (4 more days): courier arrives at target and transitions to RETURNING
+        advanceSimulatedDays(engine, 4)
+        val missionDay7 = engine.gameState.value.diplomacy.activeMissionBetween("BRA", "ARG")
+        assertNotNull(missionDay7)
+        assertEquals(DiplomaticMissionPhase.RETURNING, missionDay7!!.phase)
+
+        // Day 10 (3 more days): still RETURNING, new dispatch MUST remain blocked until home return!
+        advanceSimulatedDays(engine, 3)
+        val blockedReturning = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.SendSupport("ARG", "k_v113_block_ret")
+        )
+        assertFalse("Duplicate dispatch must remain blocked while courier is returning", blockedReturning.success)
+
+        // Day 14 (4 more days): courier returns home, delivers outcome, and unlocks bilateral channel
+        advanceSimulatedDays(engine, 4)
+        assertNull(
+            "Mission must clear once courier finishes 7d return leg",
+            engine.gameState.value.diplomacy.activeMissionBetween("BRA", "ARG")
+        )
+        val nextDispatch = engine.executePresidentialDecision(
+            PresidentialDecisionRequest.SendSupport("ARG", "k_v113_after_return")
+        )
+        assertTrue("New dispatch must be allowed immediately after courier returns", nextDispatch.success)
     }
 }

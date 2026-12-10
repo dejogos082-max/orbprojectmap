@@ -198,15 +198,12 @@ fun StartupLoadingOverlay(
                             )
                         }
 
-                        LinearProgressIndicator(
-                            progress = { animatedProgress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .testTag("startup_progress_bar"),
+                        IosSlimProgressBar(
+                            progress = animatedProgress,
                             color = OrbeColors.AccentGold,
-                            trackColor = OrbeColors.InputSurface
+                            trackColor = OrbeColors.InputSurface,
+                            height = 6.dp,
+                            modifier = Modifier.testTag("startup_progress_bar")
                         )
 
                         if (startupState.detailNote.isNotEmpty()) {
@@ -224,12 +221,10 @@ fun StartupLoadingOverlay(
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                             color = Color(0xFFE57373)
                         )
-                        Button(
+                        IosCapsuleButton(
                             onClick = onRetry,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = OrbeColors.AccentGold,
-                                contentColor = Color(0xFF071625)
-                            ),
+                            containerColor = OrbeColors.AccentGold,
+                            contentColor = Color(0xFF071625),
                             modifier = Modifier.testTag("startup_retry_button")
                         ) {
                             Text(text = stringResource(R.string.action_retry))

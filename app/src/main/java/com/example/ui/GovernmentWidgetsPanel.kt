@@ -1124,7 +1124,7 @@ internal fun CompactPolicyWidgetCard(
                 )
 
                 if (active != null && policy.canBeDeactivatedEarly) {
-                    OutlinedButton(
+                    IosGlassButton(
                         onClick = {
                             onExecuteDecision(
                                 PresidentialDecisionRequest.DeactivatePolicy(
@@ -1133,13 +1133,12 @@ internal fun CompactPolicyWidgetCard(
                                 )
                             )
                         },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(0.9.dp, OrbeColors.IosCoral.copy(alpha = 0.7f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = OrbeColors.IosCoral),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 1.dp),
-                        modifier = Modifier
-                            .heightIn(min = 30.dp)
-                            .testTag("policy_deactivate_${policy.policyId}")
+                        accent = OrbeColors.IosCoral,
+                        contentColor = OrbeColors.IosCoral,
+                        shape = RoundedCornerShape(9.dp),
+                        minHeight = 30.dp,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.testTag("policy_deactivate_${policy.policyId}")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Cancel,
@@ -1153,7 +1152,7 @@ internal fun CompactPolicyWidgetCard(
                         )
                     }
                 } else if (active == null) {
-                    Button(
+                    IosCapsuleButton(
                         onClick = {
                             onExecuteDecision(
                                 PresidentialDecisionRequest.ActivatePolicy(
@@ -1163,17 +1162,12 @@ internal fun CompactPolicyWidgetCard(
                             )
                         },
                         enabled = validation.canActivate,
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = OrbeColors.AccentGold,
-                            contentColor = Color(0xFF171206),
-                            disabledContainerColor = OrbeColors.InputSurface,
-                            disabledContentColor = OrbeColors.TextSecondary
-                        ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 1.dp),
-                        modifier = Modifier
-                            .heightIn(min = 30.dp)
-                            .testTag("policy_activate_${policy.policyId}")
+                        shape = RoundedCornerShape(9.dp),
+                        containerColor = if (validation.canActivate) OrbeColors.AccentGold else OrbeColors.InputSurface,
+                        contentColor = if (validation.canActivate) Color(0xFF171206) else OrbeColors.TextSecondary,
+                        minHeight = 30.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp),
+                        modifier = Modifier.testTag("policy_activate_${policy.policyId}")
                     ) {
                         Text(
                             text = stringResource(R.string.hud_action_enact_policy),
@@ -1221,14 +1215,10 @@ private fun CompactProgressRow(
                 color = barColor
             )
         }
-        LinearProgressIndicator(
-            progress = { (clamped / 100.0).toFloat() },
+        IosSlimProgressBar(
+            progress = (clamped / 100.0).toFloat(),
             color = barColor,
-            trackColor = OrbeColors.PanelBorder.copy(alpha = 0.35f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(4.dp))
+            height = 4.dp
         )
     }
 }

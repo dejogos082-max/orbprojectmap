@@ -40,6 +40,9 @@ class SimulationEngine(
     private val _gameState = MutableStateFlow(GameState())
     val gameState: StateFlow<GameState> = _gameState.asStateFlow()
 
+    private val _dayProgress = MutableStateFlow(0f)
+    val dayProgress: StateFlow<Float> = _dayProgress.asStateFlow()
+
     private val decisionLock = Any()
     private val processedDecisionKeys = LinkedHashSet<String>()
     private var feedbackCounter: Long = 0L
@@ -60,6 +63,7 @@ class SimulationEngine(
             val initialWorldMarket = TradeSystem.createInitialWorldMarket(countriesMap)
             val initialDiplomacy = DiplomacySystem.createInitialDiplomacyState()
             accumulatorSec = 0.0
+            _dayProgress.value = 0f
             ticksSinceLastAutosave = 0L
             hasUnsavedChanges = false
             _gameState.value = GameState(
@@ -98,6 +102,7 @@ class SimulationEngine(
                 fallbackYearMonth = savedState.lastProcessedYearMonth
             )
             accumulatorSec = 0.0
+            _dayProgress.value = 0f
             ticksSinceLastAutosave = 0L
             hasUnsavedChanges = false
             _gameState.value = savedState.copy(
@@ -706,7 +711,7 @@ class SimulationEngine(
                 }
 
                 is PresidentialDecisionRequest.ImproveRelations -> {
-                    val (nextState, rawFb) = DiplomacySystem.executeImproveRelations(current, playerId, request.targetCountryId)
+                    val (nextState, rawFb) = DiplomacySystem.executeImproveRelations(current, playerId, request.targetCountryId, latestDocument)
                     if (rawFb.success) {
                         recordDecisionKey(request.decisionKey)
                         _gameState.value = nextState
@@ -718,7 +723,7 @@ class SimulationEngine(
                 }
 
                 is PresidentialDecisionRequest.ReduceTension -> {
-                    val (nextState, rawFb) = DiplomacySystem.executeReduceTension(current, playerId, request.targetCountryId)
+                    val (nextState, rawFb) = DiplomacySystem.executeReduceTension(current, playerId, request.targetCountryId, latestDocument)
                     if (rawFb.success) {
                         recordDecisionKey(request.decisionKey)
                         _gameState.value = nextState
@@ -730,7 +735,7 @@ class SimulationEngine(
                 }
 
                 is PresidentialDecisionRequest.ProposeTreaty -> {
-                    val (nextState, rawFb) = DiplomacySystem.executeProposeTreaty(current, playerId, request)
+                    val (nextState, rawFb) = DiplomacySystem.executeProposeTreaty(current, playerId, request, latestDocument)
                     if (rawFb.success) {
                         recordDecisionKey(request.decisionKey)
                         _gameState.value = nextState
@@ -742,7 +747,7 @@ class SimulationEngine(
                 }
 
                 is PresidentialDecisionRequest.RespondDiplomaticProposal -> {
-                    val (nextState, rawFb) = DiplomacySystem.executeRespondProposal(current, playerId, request.proposalId, request.accept)
+                    val (nextState, rawFb) = DiplomacySystem.executeRespondProposal(current, playerId, request.proposalId, request.accept, latestDocument)
                     if (rawFb.success) {
                         recordDecisionKey(request.decisionKey)
                         _gameState.value = nextState
@@ -778,7 +783,7 @@ class SimulationEngine(
                 }
 
                 is PresidentialDecisionRequest.SendSupport -> {
-                    val (nextState, rawFb) = DiplomacySystem.executeSendSupport(current, playerId, request.targetCountryId)
+                    val (nextState, rawFb) = DiplomacySystem.executeSendSupport(current, playerId, request.targetCountryId, latestDocument)
                     if (rawFb.success) {
                         recordDecisionKey(request.decisionKey)
                         _gameState.value = nextState
@@ -790,7 +795,7 @@ class SimulationEngine(
                 }
 
                 is PresidentialDecisionRequest.RequestAid -> {
-                    val (nextState, rawFb) = DiplomacySystem.executeRequestAid(current, playerId, request.targetCountryId)
+                    val (nextState, rawFb) = DiplomacySystem.executeRequestAid(current, playerId, request.targetCountryId, latestDocument)
                     if (rawFb.success) {
                         recordDecisionKey(request.decisionKey)
                         _gameState.value = nextState
@@ -802,7 +807,7 @@ class SimulationEngine(
                 }
 
                 is PresidentialDecisionRequest.BilateralFiscalAdjustment -> {
-                    val (nextState, rawFb) = DiplomacySystem.executeBilateralFiscalAdjustment(current, playerId, request.targetCountryId)
+                    val (nextState, rawFb) = DiplomacySystem.executeBilateralFiscalAdjustment(current, playerId, request.targetCountryId, latestDocument)
                     if (rawFb.success) {
                         recordDecisionKey(request.decisionKey)
                         _gameState.value = nextState
@@ -896,6 +901,9 @@ class SimulationEngine(
                     stateForAutosave = working
                 }
             }
+            _dayProgress.value = (accumulatorSec / SimulationConfig.BASE_TICK_DURATION_SEC)
+                .toFloat()
+                .coerceIn(0f, 0.9999f)
             ticksExecuted
         }
         stateForAutosave?.let { onAutosaveRequested(it) }

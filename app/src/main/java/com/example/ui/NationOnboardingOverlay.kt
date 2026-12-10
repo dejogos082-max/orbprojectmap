@@ -766,15 +766,12 @@ private fun OnboardingStepTwoPresidentialCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(
+                IosGlassButton(
                     onClick = onBackToPick,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, OrbeColors.IosGlassHairline),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = OrbeColors.TextPrimary),
+                    contentColor = OrbeColors.TextPrimary,
+                    minHeight = 48.dp,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("onboarding_change_country_button")
+                    modifier = Modifier.testTag("onboarding_change_country_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -788,17 +785,14 @@ private fun OnboardingStepTwoPresidentialCard(
                     )
                 }
 
-                Button(
+                IosCapsuleButton(
                     onClick = onConfirmAssume,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = OrbeColors.AccentGold,
-                        contentColor = Color(0xFF171206)
-                    ),
+                    containerColor = OrbeColors.AccentGold,
+                    contentColor = Color(0xFF171206),
+                    minHeight = 48.dp,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
                         .testTag("onboarding_confirm_assume_button")
                 ) {
                     Icon(

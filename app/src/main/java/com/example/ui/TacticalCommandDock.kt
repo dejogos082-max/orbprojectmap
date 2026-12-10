@@ -331,10 +331,10 @@ private fun TacticalCommandDrawer(
                     }
                 }
 
-                TextButton(
+                IosTextActionButton(
                     onClick = onClose,
+                    contentColor = OrbeColors.TextSecondary,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                    colors = ButtonDefaults.textButtonColors(contentColor = OrbeColors.TextSecondary),
                     modifier = Modifier
                         .heightIn(min = 36.dp)
                         .testTag("close_command_drawer_button")

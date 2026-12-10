@@ -444,14 +444,10 @@ private fun PoliticalIndexMeter(
                 color = barColor
             )
         }
-        LinearProgressIndicator(
-            progress = { (clamped / 100.0).toFloat() },
+        IosSlimProgressBar(
+            progress = (clamped / 100.0).toFloat(),
             color = barColor,
-            trackColor = OrbeColors.PanelBorder.copy(alpha = 0.45f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(5.dp)
-                .clip(RoundedCornerShape(4.dp))
+            height = 5.dp
         )
     }
 }
@@ -536,8 +532,9 @@ private fun ActivePolicyRowCard(
                     )
                 }
                 if (isPlayer && policy.canBeDeactivatedEarly) {
-                    TextButton(
+                    IosTextActionButton(
                         onClick = onRequestDeactivate,
+                        contentColor = AlertCoral,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier
                             .heightIn(min = 38.dp)
@@ -845,149 +842,106 @@ private fun PresidentialDecisionConfirmDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = OrbeColors.PanelSurface,
-        titleContentColor = OrbeColors.TextPrimary,
-        textContentColor = OrbeColors.TextMeta,
-        icon = {
-            Icon(
-                imageVector = Icons.Filled.Gavel,
-                contentDescription = null,
-                tint = OrbeColors.AccentGold
-            )
-        },
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = OrbeColors.TextPrimary
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OrbeColors.TextSecondary
-                )
-                HorizontalDivider(color = OrbeColors.PanelBorder.copy(alpha = 0.5f))
-                details.forEach { (k, v) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = k,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OrbeColors.TextSecondary
-                        )
-                        Text(
-                            text = v,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = OrbeColors.TextPrimary
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = OrbeColors.InputSurface,
-                    border = BorderStroke(1.dp, OrbeColors.PanelBorder.copy(alpha = 0.45f))
+    IosAlertDialog(
+        title = title,
+        message = subtitle,
+        confirmLabel = stringResource(R.string.gov_decision_confirm),
+        dismissLabel = stringResource(R.string.action_cancel),
+        confirmColor = if (canConfirm && !confirmConsumed) OrbeColors.AccentGold else OrbeColors.TextSecondary,
+        confirmTestTag = "decision_confirm_button",
+        dismissTestTag = "decision_cancel_button",
+        onDismiss = onDismiss,
+        onConfirm = {
+            if (canConfirm && !confirmConsumed) {
+                confirmConsumed = true
+                onConfirm()
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            HorizontalDivider(color = Color.White.copy(alpha = 0.14f), thickness = 0.65.dp)
+            details.forEach { (k, v) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.gov_decision_expected_effects),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OrbeColors.AccentGold
-                        )
-                        Text(
-                            text = effectsText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = OrbeColors.TextPrimary
-                        )
-                    }
+                    Text(
+                        text = k,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OrbeColors.TextSecondary
+                    )
+                    Text(
+                        text = v,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = OrbeColors.TextPrimary
+                    )
                 }
-                if (blockers.isNotEmpty()) {
-                    blockers.forEach { reason ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Cancel,
-                                contentDescription = null,
-                                tint = AlertCoral,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = reason,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AlertCoral
-                            )
-                        }
-                    }
-                } else {
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = OrbeColors.InputSurface,
+                border = BorderStroke(0.8.dp, iosLiquidGlassBorder(OrbeColors.AccentGold, intensity = 0.7f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.gov_decision_expected_effects),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OrbeColors.AccentGold
+                    )
+                    Text(
+                        text = effectsText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OrbeColors.TextPrimary
+                    )
+                }
+            }
+            if (blockers.isNotEmpty()) {
+                blockers.forEach { reason ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Schedule,
+                            imageVector = Icons.Outlined.Cancel,
                             contentDescription = null,
-                            tint = OrbeColors.AccentEmerald,
-                            modifier = Modifier.size(14.dp)
+                            tint = AlertCoral,
+                            modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = stringResource(R.string.gov_decision_immediate_note),
+                            text = reason,
                             style = MaterialTheme.typography.labelSmall,
-                            color = OrbeColors.AccentEmerald
+                            color = AlertCoral
                         )
                     }
                 }
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("decision_cancel_button")
-            ) {
-                Text(
-                    text = stringResource(R.string.action_cancel),
-                    color = OrbeColors.TextSecondary
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (!confirmConsumed) {
-                        confirmConsumed = true
-                        onConfirm()
-                    }
-                },
-                enabled = canConfirm && !confirmConsumed,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = OrbeColors.AccentGold,
-                    contentColor = Color(0xFF0E1621)
-                ),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("decision_confirm_button")
-            ) {
-                Text(
-                    text = stringResource(R.string.gov_decision_confirm),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                )
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Schedule,
+                        contentDescription = null,
+                        tint = OrbeColors.AccentEmerald,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.gov_decision_immediate_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OrbeColors.AccentEmerald
+                    )
+                }
             }
         }
-    )
+    }
 }
 
 /**
@@ -1001,67 +955,21 @@ fun SwitchGovernmentConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = OrbeColors.PanelSurface,
-        titleContentColor = OrbeColors.TextPrimary,
-        textContentColor = OrbeColors.TextMeta,
-        icon = {
-            Icon(
-                imageVector = Icons.Filled.Warning,
-                contentDescription = null,
-                tint = OrbeColors.AccentGold
-            )
-        },
-        title = {
-            Text(
-                text = stringResource(R.string.gov_switch_title, targetCountryName),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = OrbeColors.TextPrimary
-            )
-        },
-        text = {
-            val body = if (currentCountryName != null) {
-                stringResource(R.string.gov_switch_body_existing, currentCountryName, targetCountryName)
-            } else {
-                stringResource(R.string.gov_switch_body_fresh, targetCountryName)
-            }
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodySmall,
-                color = OrbeColors.TextMeta
-            )
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("switch_gov_cancel_button")
-            ) {
-                Text(
-                    text = stringResource(R.string.action_cancel),
-                    color = OrbeColors.TextSecondary
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = OrbeColors.AccentGold,
-                    contentColor = Color(0xFF0E1621)
-                ),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("switch_gov_confirm_button")
-            ) {
-                Text(
-                    text = stringResource(R.string.gov_switch_confirm),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                )
-            }
-        }
+    val body = if (currentCountryName != null) {
+        stringResource(R.string.gov_switch_body_existing, currentCountryName, targetCountryName)
+    } else {
+        stringResource(R.string.gov_switch_body_fresh, targetCountryName)
+    }
+    IosAlertDialog(
+        title = stringResource(R.string.gov_switch_title, targetCountryName),
+        message = body,
+        confirmLabel = stringResource(R.string.gov_switch_confirm),
+        dismissLabel = stringResource(R.string.action_cancel),
+        confirmColor = OrbeColors.AccentGold,
+        confirmTestTag = "switch_gov_confirm_button",
+        dismissTestTag = "switch_gov_cancel_button",
+        onDismiss = onDismiss,
+        onConfirm = onConfirm
     )
 }
 

@@ -349,4 +349,15 @@
     <string name="country_attack_confirm_body">Atacar %1$s encerrará embaixada e tratados ativos, elevará a tensão ao máximo (100) e custará %2$s do tesouro.</string>
     <string name="country_attack_confirm_action">Lançar Ataque</string>
     <string name="country_intel_prefix">Inteligência:</string>
+
+    <!-- v1.13: HUD iOS Liquid Glass, Embaixada 30 Dias e Missões Diplomáticas Avião/Navio 7+7 Dias -->
+    <string name="country_action_embassy_building">Em Construção</string>
+    <string name="country_action_embassy_days_left">Obra · %1$dd</string>
+    <string name="country_action_embassy_one_month">1 mês · %1$s</string>
+    <string name="country_mission_plane_outbound">Jato em ida · %1$dd</string>
+    <string name="country_mission_plane_returning">Jato retornando · %1$dd</string>
+    <string name="country_mission_ship_outbound">Navio em ida · %1$dd</string>
+    <string name="country_mission_ship_returning">Navio retornando · %1$dd</string>
+    <string name="country_mission_wait_return">Aguarde o retorno para novo envio</string>
+    <string name="country_mission_channel_busy">Em trânsito (%1$dd)</string>
 </resources>

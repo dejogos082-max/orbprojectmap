@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -206,16 +205,15 @@ fun MapHudOverlay(
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = OrbeColors.IosGlassSurface,
-                        border = BorderStroke(1.dp, OrbeColors.IosGlassHairline)
+                        border = BorderStroke(0.9.dp, iosLiquidGlassBorder(OrbeColors.AccentCyanBright))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(11.dp),
-                                strokeWidth = 1.6.dp,
+                            IosActivityIndicator(
+                                size = 12.dp,
                                 color = OrbeColors.AccentCyanBright
                             )
                             Text(
@@ -235,7 +233,7 @@ fun MapHudOverlay(
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = OrbeColors.IosGlassSurface,
-                        border = BorderStroke(1.dp, OrbeColors.AccentGold.copy(alpha = 0.6f)),
+                        border = BorderStroke(0.9.dp, iosLiquidGlassBorder(OrbeColors.AccentGold)),
                         modifier = Modifier.testTag("quality_switch_chip")
                     ) {
                         Row(
@@ -243,9 +241,8 @@ fun MapHudOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(11.dp),
-                                strokeWidth = 1.6.dp,
+                            IosActivityIndicator(
+                                size = 12.dp,
                                 color = OrbeColors.AccentGold
                             )
                             Text(
@@ -410,17 +407,19 @@ private fun SettingsCornerButton(
         modifier = modifier.size(48.dp)
     ) {
         Surface(
-            onClick = onClick,
             shape = CircleShape,
             color = if (isOpen) OrbeColors.PanelSurfaceSolid else OrbeColors.IosGlassSurface,
             border = BorderStroke(
-                1.dp,
-                if (isOpen) OrbeColors.AccentGold.copy(alpha = 0.88f)
-                else OrbeColors.AccentCyan.copy(alpha = 0.45f)
+                0.95.dp,
+                iosLiquidGlassBorder(
+                    accent = if (isOpen) OrbeColors.AccentGold else OrbeColors.AccentCyanBright,
+                    intensity = if (isOpen) 1.25f else 0.95f
+                )
             ),
             shadowElevation = if (isOpen) 10.dp else 6.dp,
             modifier = Modifier
                 .size(40.dp)
+                .iosPressClickable(pressedScale = 0.92f, onClick = onClick)
                 .testTag("settings_button")
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -496,13 +495,13 @@ private fun MapCircleControlButton(
         modifier = Modifier.size(48.dp)
     ) {
         Surface(
-            onClick = onClick,
             shape = CircleShape,
             color = OrbeColors.IosGlassSurface,
-            border = BorderStroke(0.95.dp, OrbeColors.AccentCyan.copy(alpha = 0.42f)),
+            border = BorderStroke(0.9.dp, iosLiquidGlassBorder(OrbeColors.AccentCyanBright, intensity = 0.9f)),
             shadowElevation = 5.dp,
             modifier = Modifier
                 .size(38.dp)
+                .iosPressClickable(pressedScale = 0.92f, onClick = onClick)
                 .testTag(testTag)
         ) {
             Box(contentAlignment = Alignment.Center) {
